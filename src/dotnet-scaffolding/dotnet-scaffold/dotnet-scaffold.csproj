@@ -62,7 +62,6 @@
       - MinimalApi\*.tt (MinimalApi, MinimalApiEf)
       - RazorPages\*.tt (CRUD pages)
       - Views\*.tt (MVC views)
-      - BlazorIdentity\Pages\AccessDenied.tt
       - Files\ApplicationUser.tt, _ValidationScriptsPartial.cshtml
       - CodeModificationConfigs (efControllerChanges.json, identityChanges.json, razorPagesChanges.json)
     -->
@@ -71,7 +70,6 @@
     <None Pack="true" Include="AspNet\Templates\net9.0\MinimalApi\*.tt" PackagePath="AspNet\Templates\net8.0\MinimalApi\" />
     <None Pack="true" Include="AspNet\Templates\net9.0\RazorPages\*.tt" PackagePath="AspNet\Templates\net8.0\RazorPages\" />
     <None Pack="true" Include="AspNet\Templates\net9.0\Views\*.tt" PackagePath="AspNet\Templates\net8.0\Views\" />
-    <None Pack="true" Include="AspNet\Templates\net9.0\BlazorIdentity\Pages\AccessDenied.tt" PackagePath="AspNet\Templates\net8.0\BlazorIdentity\Pages\" />
     <None Pack="true" Include="AspNet\Templates\net9.0\Files\ApplicationUser.tt" PackagePath="AspNet\Templates\net8.0\Files\" />
     <!-- _ValidationScriptsPartial.cshtml for net8.0 is handled in a later ItemGroup to avoid
          the net9.0 Update glob overriding its PackagePath (see below) -->
@@ -88,6 +86,11 @@
     </None>
     <None Pack="true" Include="AspNet\Templates\net11.0\CodeModificationConfigs\*.json">
       <PackagePath>AspNet\CodeModificationConfigs\net11.0</PackagePath>
+    </None>
+    <None Include="AspNet\Templates\Shared\CodeBlocks\*" Pack="true" PackagePath="AspNet\Shared\CodeBlocks\">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+      <Link>Aspnet\Shared\CodeBlocks\%(Filename)%(Extension)</Link>
     </None>
     <!-- Pack Aspire CodeModificationConfigs into Aspire folder -->
     <None Pack="true" Include="Aspire\CodeModificationConfigs\net8.0\**\*.json">
@@ -136,10 +139,6 @@
     <None Include="AspNet\Templates\net9.0\Identity\Pages\**\*.tt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>AspNet\Templates\net8.0\Identity\Pages\%(RecursiveDir)%(Filename)%(Extension)</Link>
-    </None>
-    <None Include="AspNet\Templates\net9.0\BlazorIdentity\Pages\AccessDenied.tt">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Link>AspNet\Templates\net8.0\BlazorIdentity\Pages\AccessDenied.tt</Link>
     </None>
     <None Include="AspNet\Templates\net9.0\Files\ApplicationUser.tt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -327,6 +326,10 @@
       <Generator>TextTemplatingFilePreprocessor</Generator>
     </None>
     <None Update="AspNet\Templates\net11.0\BlazorIdentity\IdentityRevalidatingAuthenticationStateProvider.tt">
+      <LastGenOutput>%(Filename).cs</LastGenOutput>
+      <Generator>TextTemplatingFilePreprocessor</Generator>
+    </None>
+    <None Update="AspNet\Templates\net11.0\BlazorIdentity\PasskeyAuthenticators.tt">
       <LastGenOutput>%(Filename).cs</LastGenOutput>
       <Generator>TextTemplatingFilePreprocessor</Generator>
     </None>
@@ -871,6 +874,11 @@
     </Compile>
     <Compile Update="AspNet\Templates\net11.0\BlazorIdentity\IdentityRevalidatingAuthenticationStateProvider.cs">
       <DependentUpon>IdentityRevalidatingAuthenticationStateProvider.tt</DependentUpon>
+      <DesignTime>True</DesignTime>
+      <AutoGen>True</AutoGen>
+    </Compile>
+    <Compile Update="AspNet\Templates\net11.0\BlazorIdentity\PasskeyAuthenticators.cs">
+      <DependentUpon>PasskeyAuthenticators.tt</DependentUpon>
       <DesignTime>True</DesignTime>
       <AutoGen>True</AutoGen>
     </Compile>

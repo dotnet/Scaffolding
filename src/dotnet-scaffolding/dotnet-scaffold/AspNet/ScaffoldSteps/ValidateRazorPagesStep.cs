@@ -190,11 +190,24 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         string projectPath, string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken = default,
         Func<CancellationToken, Task<Project>>? loadProject = null)
     {
-        // A missing local context remains a new-context scenario unless evaluated references exist.
-        if (!string.IsNullOrEmpty(contextName) &&
-            (!new MSBuildProjectService(Path.GetFullPath(projectPath)).TryGetProjectReferences(out var references, out _) || references.Count == 0))
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!string.IsNullOrEmpty(contextName))
         {
-            contextName = null;
+            if (!new MSBuildProjectService(Path.GetFullPath(projectPath)).TryGetProjectReferences(out var references, out var error))
+            {
+                logger.LogWarning($"Referenced project lookup failed: {error}");
+                var failed = new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.LookupFailed);
+                var model = string.IsNullOrEmpty(modelName)
+                    ? new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.NotFound)
+                    : failed;
+                return Task.FromResult((model, failed));
+            }
+
+            // Only a successful evaluation with no references permits a new context without lookup.
+            if (references.Count == 0)
+            {
+                contextName = null;
+            }
         }
 
         return ReferencedProjectModelResolver.ResolveAsync(projectPath, modelName, contextName, logger, cancellationToken, loadProject);
@@ -268,7 +281,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
                 var setName = ReferencedProjectModelResolver.FindDbSetName(symbol, modelInfo.ModelFullName);
                 if (setName is null)
                 {
-                    _logger.LogError($"Referenced DbContext '{symbol.ToDisplayString()}' from project '{symbol.ContainingAssembly.Name}' has no DbSet for '{modelInfo.ModelFullName}'. Add a DbSet<{modelInfo.ModelFullName}> to that DbContext before scaffolding.");
+                    _logger.LogError($"Referenced DbContext '{symbol.ToDisplayString()}' from project '{symbol.ContainingAssembly.Name}' has no DbSet for '{modelInfo.ModelFullName}' accessible as an instance property with a public getter. Add a DbSet<{modelInfo.ModelFullName}> as a public instance property with a public getter to that DbContext before scaffolding.");
                     return null;
                 }
 

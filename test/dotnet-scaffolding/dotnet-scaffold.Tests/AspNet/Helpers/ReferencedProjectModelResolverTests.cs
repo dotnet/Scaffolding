@@ -227,19 +227,15 @@ public class ReferencedProjectModelResolverTests : IDisposable
         Assert.Equal(ReferencedProjectLookupStatus.NotFound, result.Context.Status);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task RazorPages_LocalModelMissingContextWithoutEvaluatedReferencesKeepsNewContextWithoutLoading(bool evaluationFails)
+    [Fact]
+    public async Task RazorPages_LocalModelMissingContextWithoutReferencesKeepsNewContextWithoutLoading()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
             var projectPath = Path.Combine(directory, "Web.csproj");
-            File.WriteAllText(projectPath, evaluationFails
-                ? "<Project><Import Project=\"missing.props\" /></Project>"
-                : "<Project />");
+            File.WriteAllText(projectPath, "<Project />");
             var web = CreateSolution(("Web", "public class Product { public int Id { get; set; } }", []));
             var model = (await web.GetCompilationAsync())!.GetTypeByMetadataName("Product")!;
             var loads = 0;
@@ -324,6 +320,93 @@ public class ReferencedProjectModelResolverTests : IDisposable
             loadProject: _ => throw new OperationCanceledException()));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Product")]
+    public async Task RazorPages_ReferenceEvaluationFailureFailsWithoutLoadingAndLogsWarning(string? modelName)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var projectPath = Path.Combine(directory, "Web.csproj");
+            File.WriteAllText(projectPath, "<Project><Import Project=\"missing.props\" /></Project>");
+            var logger = new ListLogger();
+            var loads = 0;
+            var result = await ValidateRazorPagesStep.ResolveReferencedProjectsAsync(projectPath, modelName, "NewContext", logger,
+                loadProject: _ => { loads++; throw new InvalidOperationException("Workspace must not load"); });
+
+            Assert.Equal(0, loads);
+            Assert.Equal(ReferencedProjectLookupStatus.LookupFailed, result.Context.Status);
+            Assert.Equal(modelName is null ? ReferencedProjectLookupStatus.NotFound : ReferencedProjectLookupStatus.LookupFailed, result.Model.Status);
+            Assert.Null(result.Context.Symbol);
+            Assert.Null(result.Model.Symbol);
+            var warning = Assert.Single(logger.Warnings);
+            Assert.Contains("Referenced project lookup failed", warning);
+            Assert.Contains("missing.props", warning);
+            Assert.Empty(Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("private Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", null)]
+    [InlineData("protected Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", null)]
+    [InlineData("internal Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", null)]
+    [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { private get; set; }", null)]
+    [InlineData("public static Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", null)]
+    [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> this[int index] { get => null; set {} }", null)]
+    [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { set {} }", null)]
+    [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; private set; }", "Products")]
+    [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", "Products")]
+    public async Task FindDbSetName_RequiresAccessibleInstancePropertyWithPublicGetter(string member, string? expected)
+    {
+        var web = CreateSolution(("Web", "", ["DataAccess"]),
+            ("DataAccess", EfSource + " public class Product {} public class StoreContext : Microsoft.EntityFrameworkCore.DbContext { " + member + " }", []));
+        var result = await ReferencedProjectModelResolver.ResolveAsync("unused", null, "StoreContext", new ListLogger(),
+            loadProject: _ => Task.FromResult(web));
+
+        var compilation = await web.GetCompilationAsync();
+        Assert.Empty(compilation!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        Assert.Equal(expected, ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Product"));
+    }
+
+    [Theory]
+    [InlineData("public new string Products { get; set; }", null)]
+    [InlineData("public new string Products;", null)]
+    [InlineData("public new void Products() {}", null)]
+    [InlineData("private new string Products { get; set; }", null)]
+    [InlineData("public new Microsoft.EntityFrameworkCore.DbSet<Product> Products { private get; set; }", null)]
+    [InlineData("public new Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; private set; }", "Products")]
+    [InlineData("", "Products")]
+    public async Task FindDbSetName_DerivedMembersHideBaseSet(string member, string? expected)
+    {
+        var web = CreateSolution(("Web", "", ["DataAccess"]),
+            ("DataAccess", EfSource + " public class Product {} public class BaseContext : Microsoft.EntityFrameworkCore.DbContext { public Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; } } public class StoreContext : BaseContext { " + member + " }", []));
+        var result = await ReferencedProjectModelResolver.ResolveAsync("unused", null, "StoreContext", new ListLogger(),
+            loadProject: _ => Task.FromResult(web));
+
+        var compilation = await web.GetCompilationAsync();
+        Assert.Empty(compilation!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        Assert.Equal(expected, ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Product"));
+    }
+
+    [Fact]
+    public async Task RazorPages_ReferenceGatePropagatesCancellationBeforeEvaluationFailure()
+    {
+        var loads = 0;
+        var logger = new ListLogger();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ValidateRazorPagesStep.ResolveReferencedProjectsAsync(
+            Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "Missing.csproj"), null, "NewContext", logger,
+            new System.Threading.CancellationToken(canceled: true),
+            loadProject: _ => { loads++; throw new InvalidOperationException("Workspace must not load"); }));
+        Assert.Equal(0, loads);
+        Assert.Empty(logger.Warnings);
+    }
+
     private Project CreateSolution(params (string Name, string Source, string[] References)[] projects)
     {
         var solution = _workspace.CurrentSolution;
@@ -360,6 +443,7 @@ public class ReferencedProjectModelResolverTests : IDisposable
     private sealed class ListLogger : ILogger
     {
         public List<string> Errors { get; } = [];
+        public List<string> Warnings { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
@@ -367,6 +451,11 @@ public class ReferencedProjectModelResolverTests : IDisposable
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            if (logLevel == LogLevel.Warning)
+            {
+                Warnings.Add(formatter(state, exception));
+            }
+
             if (logLevel == LogLevel.Error)
             {
                 Errors.Add(formatter(state, exception));

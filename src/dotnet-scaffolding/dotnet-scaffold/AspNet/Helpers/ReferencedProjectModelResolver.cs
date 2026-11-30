@@ -165,17 +165,25 @@ internal static class ReferencedProjectModelResolver
 
     internal static string? FindDbSetName(INamedTypeSymbol context, string? modelFullName)
     {
+        var hiddenNames = new HashSet<string>(StringComparer.Ordinal);
         for (INamedTypeSymbol? type = context; type is not null; type = type.BaseType)
         {
-            foreach (var property in type.GetMembers().OfType<IPropertySymbol>())
+            var members = type.GetMembers();
+            foreach (var property in members.OfType<IPropertySymbol>())
             {
-                if (property.Type is INamedTypeSymbol propertyType && propertyType.Arity == 1 &&
+                // Require access from an unrelated web assembly, without relying on friend assemblies.
+                if (!hiddenNames.Contains(property.Name) && !property.IsStatic && !property.IsIndexer &&
+                    property.DeclaredAccessibility == Accessibility.Public &&
+                    property.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+                    property.Type is INamedTypeSymbol propertyType && propertyType.Arity == 1 &&
                     propertyType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>" &&
                     propertyType.TypeArguments[0].ToDisplayString() == modelFullName)
                 {
                     return property.Name;
                 }
             }
+
+            hiddenNames.UnionWith(members.Select(member => member.Name));
         }
 
         return null;

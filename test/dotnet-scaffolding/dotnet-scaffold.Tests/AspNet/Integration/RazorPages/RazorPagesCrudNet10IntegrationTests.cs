@@ -99,10 +99,17 @@ public class RazorPagesCrudNet10IntegrationTests : RazorPagesCrudIntegrationTest
     public Task Scaffold_RazorPagesCrud_Net10_ReferencedContextExistingDbSet()
         => AssertReferencedContextScenarioAsync();
 
+    [Fact]
+    public Task Scaffold_RazorPagesCrud_Net10_ReferencedContextPublicGetterPrivateSetter()
+        => AssertReferencedContextScenarioAsync("PrivateSetter");
+
     [Theory]
     [InlineData("MissingSet")]
     [InlineData("AmbiguousModel")]
     [InlineData("LocalModelMissingSet")]
+    [InlineData("InaccessibleSet")]
+    [InlineData("InaccessibleGetter")]
+    [InlineData("HiddenSet")]
     public Task Scaffold_RazorPagesCrud_Net10_ReferencedContextValidationBeforeMutation(string scenario)
         => AssertReferencedContextScenarioAsync(scenario);
 

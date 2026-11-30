@@ -490,11 +490,24 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
         var package = $"<PackageReference Include=\"Microsoft.EntityFrameworkCore.Sqlite\" Version=\"{packageVersion}\" />";
         File.WriteAllText(Path.Combine(dataDir, "DataAccess.csproj"), string.Format(libraryProject,
             $"<ItemGroup><ProjectReference Include=\"../Entities/Entities.csproj\" />{package}</ItemGroup>"));
-        var hasSet = scenario == "Success";
-        File.WriteAllText(Path.Combine(dataDir, "StoreContext.cs"),
-            "using Microsoft.EntityFrameworkCore; namespace DataAccess; public class StoreContext : DbContext { " +
-            "public StoreContext(DbContextOptions<StoreContext> options) : base(options) {} " +
-            (hasSet ? "public DbSet<Entities.Product> Products { get; set; }" : "") + " }");
+        var hasSet = scenario is "Success" or "PrivateSetter";
+        var dbSet = scenario switch
+        {
+            "Success" => "public DbSet<Entities.Product> Products { get; set; }",
+            "PrivateSetter" => "public DbSet<Entities.Product> Products { get; private set; }",
+            "InaccessibleSet" => "protected DbSet<Entities.Product> Products { get; set; }",
+            "InaccessibleGetter" => "public DbSet<Entities.Product> Products { private get; set; }",
+            _ => string.Empty
+        };
+        var contextSource = "using Microsoft.EntityFrameworkCore; namespace DataAccess; public class StoreContext : DbContext { " +
+            "public StoreContext(DbContextOptions<StoreContext> options) : base(options) {} " + dbSet + " }";
+        if (scenario == "HiddenSet")
+        {
+            contextSource = "using Microsoft.EntityFrameworkCore; namespace DataAccess; " +
+                "public class BaseContext : DbContext { protected BaseContext(DbContextOptions options) : base(options) {} public DbSet<Entities.Product> Products { get; set; } } " +
+                "public class StoreContext : BaseContext { public StoreContext(DbContextOptions<StoreContext> options) : base(options) {} public new string Products { get; set; } }";
+        }
+        File.WriteAllText(Path.Combine(dataDir, "StoreContext.cs"), contextSource);
         File.WriteAllText(_testProjectPath, ProjectContent.Replace("</Project>",
             $"<ItemGroup><ProjectReference Include=\"../Entities/Entities.csproj\" /><ProjectReference Include=\"../DataAccess/DataAccess.csproj\" />{package}</ItemGroup></Project>"));
         if (scenario == "LocalModelMissingSet")
@@ -520,7 +533,8 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
             .ToDictionary(p => p, p => Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
         var webSources = Directory.GetFiles(_testProjectDir, "*", SearchOption.AllDirectories)
             .Where(p => !p.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) &&
-                !p.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)).OrderBy(p => p).ToArray();
+                !p.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)).OrderBy(p => p)
+            .ToDictionary(p => p, p => Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
 
         var cli = await ScaffoldCliHelper.RunScaffoldAsync(TargetFramework, "razorpages-crud",
             "--project", _testProjectPath, "--model", "Product", "--dataContext", "StoreContext", "--dbProvider", "sqlite-efcore", "--page", "CRUD");
@@ -552,9 +566,13 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
                 Assert.Contains("DataAccess.StoreContext", output);
                 Assert.Contains("Add a DbSet<", output);
             }
-            Assert.Equal(webSources, Directory.GetFiles(_testProjectDir, "*", SearchOption.AllDirectories)
+            Assert.Equal(webSources.Keys, Directory.GetFiles(_testProjectDir, "*", SearchOption.AllDirectories)
                 .Where(p => !p.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) &&
                     !p.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)).OrderBy(p => p).ToArray());
+            foreach (var source in webSources)
+            {
+                Assert.Equal(source.Value, Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(source.Key))));
+            }
         }
         Assert.False(Directory.Exists(Path.Combine(_testProjectDir, "Data")), output);
         Assert.Equal(program, File.ReadAllText(programPath));

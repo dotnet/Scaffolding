@@ -188,29 +188,59 @@ internal class ValidateRazorPagesStep : ScaffoldStep
 
     internal static Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)> ResolveReferencedProjectsAsync(
         string projectPath, string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken = default,
-        Func<CancellationToken, Task<Project>>? loadProject = null)
+        Func<CancellationToken, Task<Project>>? loadProject = null, string? targetFramework = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!string.IsNullOrEmpty(contextName))
+        projectPath = Path.GetFullPath(projectPath);
+        if (!string.IsNullOrEmpty(contextName) && !HasProjectReferences(projectPath, targetFramework))
         {
-            if (!new MSBuildProjectService(Path.GetFullPath(projectPath)).TryGetProjectReferences(out var references, out var error))
-            {
-                logger.LogWarning($"Referenced project lookup failed: {error}");
-                var failed = new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.LookupFailed);
-                var model = string.IsNullOrEmpty(modelName)
-                    ? new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.NotFound)
-                    : failed;
-                return Task.FromResult((model, failed));
-            }
-
-            // Only a successful evaluation with no references permits a new context without lookup.
-            if (references.Count == 0)
-            {
-                contextName = null;
-            }
+            contextName = null;
         }
 
-        return ReferencedProjectModelResolver.ResolveAsync(projectPath, modelName, contextName, logger, cancellationToken, loadProject);
+        return ReferencedProjectModelResolver.ResolveAsync(projectPath, modelName, contextName, logger, cancellationToken, loadProject, targetFramework);
+    }
+
+    private static bool HasProjectReferences(string projectPath, string? targetFramework)
+    {
+        using var collection = new Microsoft.Build.Evaluation.ProjectCollection();
+        var properties = new Dictionary<string, string>();
+        if (!string.IsNullOrEmpty(targetFramework))
+        {
+            properties["TargetFramework"] = targetFramework;
+        }
+
+        return collection.LoadProject(projectPath, properties, null).GetItems("ProjectReference").Count != 0;
+    }
+
+    internal Func<string, ILogger, Task<(ProjectInfo Info, IEnumerable<Microsoft.CodeAnalysis.ISymbol> Classes)>>? LoadLocalProject { get; set; }
+    internal Func<CancellationToken, Task<Project>>? LoadReferencedProject { get; set; }
+
+    // Called after local project initialization, keeping MSBuild types off the initializer's JIT path.
+    private async Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)?> ResolveAtBoundaryAsync(
+        string projectPath, string? modelName, string? contextName, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(modelName) && string.IsNullOrEmpty(contextName))
+        {
+            return await ReferencedProjectModelResolver.ResolveAsync(projectPath, null, null, _logger, cancellationToken);
+        }
+
+        try
+        {
+            var targetFramework = new Microsoft.DotNet.Scaffolding.Roslyn.Services.MSBuildProjectService(Path.GetFullPath(projectPath)).GetLowestTargetFramework();
+            return await ResolveReferencedProjectsAsync(projectPath, modelName, contextName, _logger, cancellationToken, LoadReferencedProject, targetFramework);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Build.Exceptions.InvalidProjectFileException)
+        {
+            _logger.LogError(ex, "Referenced project lookup failed for {Project}", projectPath);
+        }
+        return null;
+    }
+
+    private async Task<(ProjectInfo Info, IEnumerable<Microsoft.CodeAnalysis.ISymbol> Classes)> LoadLocalProjectAsync(string projectPath)
+    {
+        var info = ClassAnalyzers.GetProjectInfo(projectPath, _logger);
+        var classes = info.CodeService is null ? [] : await info.CodeService.GetAllClassSymbolsAsync();
+        return (info, classes);
     }
 
     /// <summary>
@@ -222,7 +252,10 @@ internal class ValidateRazorPagesStep : ScaffoldStep
     /// <returns>A task that represents the asynchronous operation, with the RazorPageModel as the result.</returns>
     private async Task<RazorPageModel?> GetRazorPageModelAsync(ScaffolderContext context, CrudSettings settings, CancellationToken cancellationToken)
     {
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+        var local = LoadLocalProject is null
+            ? await LoadLocalProjectAsync(settings.Project)
+            : await LoadLocalProject(settings.Project, _logger);
+        var projectInfo = local.Info;
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         var projectDirectory = Path.GetDirectoryName(projectInfo.ProjectPath);
         if (projectInfo is null || projectInfo.CodeService is null || string.IsNullOrEmpty(projectDirectory))
@@ -232,21 +265,26 @@ internal class ValidateRazorPagesStep : ScaffoldStep
 
         //find and set --model class properties
         ModelInfo? modelInfo = null;
-        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
+        var allClasses = local.Classes;
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
         var localContext = allClasses.FirstOrDefault(x => x.Name.Equals(settings.DataContext, StringComparison.OrdinalIgnoreCase));
-        var referenced = await ResolveReferencedProjectsAsync(settings.Project,
+        var lookup = await ResolveAtBoundaryAsync(settings.Project,
             modelClassSymbol is null ? settings.Model : null,
-            localContext is null ? settings.DataContext : null, _logger, cancellationToken);
-        if (referenced.Model.Status is ReferencedProjectLookupStatus.Ambiguous or ReferencedProjectLookupStatus.LookupFailed ||
-            referenced.Context.Status is ReferencedProjectLookupStatus.Ambiguous or ReferencedProjectLookupStatus.LookupFailed)
+            localContext is null ? settings.DataContext : null, cancellationToken);
+        if (lookup is null)
         {
             if (modelClassSymbol is null)
             {
                 _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             }
 
-            _logger.LogError("Unable to resolve model or DbContext from referenced projects.");
+            return null;
+        }
+
+        var referenced = lookup.Value;
+        if (referenced.Model.Status == ReferencedProjectLookupStatus.Ambiguous ||
+            referenced.Context.Status == ReferencedProjectLookupStatus.Ambiguous)
+        {
             return null;
         }
 

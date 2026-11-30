@@ -103,6 +103,14 @@ public class RazorPagesCrudNet10IntegrationTests : RazorPagesCrudIntegrationTest
     public Task Scaffold_RazorPagesCrud_Net10_ReferencedContextPublicGetterPrivateSetter()
         => AssertReferencedContextScenarioAsync("PrivateSetter");
 
+    [Fact]
+    public Task Scaffold_RazorPagesCrud_Net10_ReferencedContextKeywordDbSet()
+        => AssertReferencedContextScenarioAsync("KeywordSet");
+
+    [Fact]
+    public Task Scaffold_RazorPagesCrud_Net10_ConditionalTargetFrameworkReference()
+        => AssertReferencedContextScenarioAsync("ConditionalReference");
+
     [Theory]
     [InlineData("MissingSet")]
     [InlineData("AmbiguousModel")]

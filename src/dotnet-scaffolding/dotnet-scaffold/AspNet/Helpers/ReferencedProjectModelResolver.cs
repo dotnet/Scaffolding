@@ -11,8 +11,7 @@ internal enum ReferencedProjectLookupStatus
 {
     Found,
     NotFound,
-    Ambiguous,
-    LookupFailed
+    Ambiguous
 }
 
 internal sealed record ReferencedProjectLookupResult(ReferencedProjectLookupStatus Status, INamedTypeSymbol? Symbol = null);
@@ -31,7 +30,7 @@ internal static class ReferencedProjectModelResolver
     // Resolve both local misses together, so at most one MSBuild workspace is opened.
     internal static async Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)> ResolveAsync(
         string projectPath, string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken = default,
-        Func<CancellationToken, Task<Project>>? loadProject = null)
+        Func<CancellationToken, Task<Project>>? loadProject = null, string? targetFramework = null)
     {
         var notFound = new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.NotFound);
         if (string.IsNullOrEmpty(modelName) && string.IsNullOrEmpty(contextName))
@@ -39,49 +38,49 @@ internal static class ReferencedProjectModelResolver
             return (notFound, notFound);
         }
 
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        if (loadProject is not null)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (loadProject is not null)
-            {
-                return await ResolveProjectAsync(await loadProject(cancellationToken), modelName, contextName, logger, cancellationToken);
-            }
+            return await ResolveProjectAsync(await loadProject(cancellationToken), modelName, contextName, logger, cancellationToken);
+        }
 
-            return await ResolveWithMSBuildAsync(Path.GetFullPath(projectPath), modelName, contextName, logger, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning($"Referenced project lookup failed: {ex.Message}");
-            var failed = new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.LookupFailed);
-            return (failed, failed);
-        }
+        return await ResolveWithMSBuildAsync(Path.GetFullPath(projectPath), modelName, contextName, logger, cancellationToken, targetFramework);
     }
 
     // Keep MSBuild workspace types off the local-only path.
     private static async Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)> ResolveWithMSBuildAsync(
-        string projectPath, string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken)
+        string projectPath, string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken, string? targetFramework)
     {
-        using var workspace = MSBuildWorkspace.Create();
+        var properties = new Dictionary<string, string>();
+        if (!string.IsNullOrEmpty(targetFramework))
+        {
+            properties["TargetFramework"] = targetFramework;
+        }
+
+        using var workspace = MSBuildWorkspace.Create(properties);
         workspace.LoadMetadataForReferencedProjects = false;
-        var failed = 0;
+        return await ResolveWorkspaceAsync(workspace,
+            token => workspace.OpenProjectAsync(projectPath, cancellationToken: token),
+            modelName, contextName, logger, cancellationToken);
+    }
+
+    internal static async Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)> ResolveWorkspaceAsync(
+        MSBuildWorkspace workspace, Func<CancellationToken, Task<Project>> loadProject,
+        string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken = default)
+    {
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var registration = workspace.RegisterWorkspaceFailedHandler(e =>
         {
             if (e.Diagnostic.Kind == WorkspaceDiagnosticKind.Failure)
             {
-                Interlocked.Exchange(ref failed, 1);
-                logger.LogWarning($"Referenced project could not be loaded: {e.Diagnostic.Message}");
+                failures.Enqueue(e.Diagnostic.Message);
             }
         });
-        var project = await workspace.OpenProjectAsync(projectPath, cancellationToken: cancellationToken);
+        var project = await loadProject(cancellationToken);
         var results = await ResolveProjectAsync(project, modelName, contextName, logger, cancellationToken);
-        if (Volatile.Read(ref failed) != 0)
+        if (!failures.IsEmpty)
         {
-            var failure = new ReferencedProjectLookupResult(ReferencedProjectLookupStatus.LookupFailed);
-            return (failure, failure);
+            throw new InvalidOperationException($"Referenced project could not be loaded: {string.Join(Environment.NewLine, failures)}");
         }
 
         return results;
@@ -113,6 +112,11 @@ internal static class ReferencedProjectModelResolver
         var types = new List<INamedTypeSymbol>();
         foreach (var reference in compilation.References.OfType<CompilationReference>())
         {
+            if (!reference.Properties.Aliases.IsDefaultOrEmpty && !reference.Properties.Aliases.Contains("global"))
+            {
+                continue;
+            }
+
             if (compilation.GetAssemblyOrModuleSymbol(reference) is not IAssemblySymbol assembly)
             {
                 throw new InvalidOperationException("Referenced project assembly is unavailable.");
@@ -179,7 +183,9 @@ internal static class ReferencedProjectModelResolver
                     propertyType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>" &&
                     propertyType.TypeArguments[0].ToDisplayString() == modelFullName)
                 {
-                    return property.Name;
+                    return Microsoft.CodeAnalysis.CSharp.SyntaxFacts.GetKeywordKind(property.Name) != Microsoft.CodeAnalysis.CSharp.SyntaxKind.None
+                        ? "@" + property.Name
+                        : property.Name;
                 }
             }
 

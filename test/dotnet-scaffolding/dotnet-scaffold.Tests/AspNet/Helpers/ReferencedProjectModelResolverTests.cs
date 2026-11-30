@@ -303,14 +303,10 @@ public class ReferencedProjectModelResolverTests : IDisposable
     }
 
     [Fact]
-    public async Task Resolve_LoadFailureReturnsLookupFailedForBothWithoutPartialResults()
+    public async Task Resolve_LoadFailurePropagates()
     {
-        var result = await ReferencedProjectModelResolver.ResolveAsync("unused", "Product", "StoreContext", new ListLogger(),
-            loadProject: _ => throw new InvalidOperationException("Simulated workspace load failure"));
-        Assert.Equal(ReferencedProjectLookupStatus.LookupFailed, result.Model.Status);
-        Assert.Equal(ReferencedProjectLookupStatus.LookupFailed, result.Context.Status);
-        Assert.Null(result.Model.Symbol);
-        Assert.Null(result.Context.Symbol);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => ReferencedProjectModelResolver.ResolveAsync("unused", "Product", "StoreContext", new ListLogger(),
+            loadProject: _ => throw new InvalidOperationException("Simulated workspace load failure")));
     }
 
     [Fact]
@@ -323,7 +319,7 @@ public class ReferencedProjectModelResolverTests : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData("Product")]
-    public async Task RazorPages_ReferenceEvaluationFailureFailsWithoutLoadingAndLogsWarning(string? modelName)
+    public async Task RazorPages_ReferenceEvaluationFailurePropagatesWithoutLoadingOrLogging(string? modelName)
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -333,17 +329,11 @@ public class ReferencedProjectModelResolverTests : IDisposable
             File.WriteAllText(projectPath, "<Project><Import Project=\"missing.props\" /></Project>");
             var logger = new ListLogger();
             var loads = 0;
-            var result = await ValidateRazorPagesStep.ResolveReferencedProjectsAsync(projectPath, modelName, "NewContext", logger,
-                loadProject: _ => { loads++; throw new InvalidOperationException("Workspace must not load"); });
-
+            await Assert.ThrowsAsync<Microsoft.Build.Exceptions.InvalidProjectFileException>(() =>
+                ValidateRazorPagesStep.ResolveReferencedProjectsAsync(projectPath, modelName, "NewContext", logger,
+                    loadProject: _ => { loads++; throw new InvalidOperationException("Workspace must not load"); }));
             Assert.Equal(0, loads);
-            Assert.Equal(ReferencedProjectLookupStatus.LookupFailed, result.Context.Status);
-            Assert.Equal(modelName is null ? ReferencedProjectLookupStatus.NotFound : ReferencedProjectLookupStatus.LookupFailed, result.Model.Status);
-            Assert.Null(result.Context.Symbol);
-            Assert.Null(result.Model.Symbol);
-            var warning = Assert.Single(logger.Warnings);
-            Assert.Contains("Referenced project lookup failed", warning);
-            Assert.Contains("missing.props", warning);
+            Assert.Empty(logger.Warnings);
             Assert.Empty(Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories));
         }
         finally
@@ -361,6 +351,7 @@ public class ReferencedProjectModelResolverTests : IDisposable
     [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> this[int index] { get => null; set {} }", null)]
     [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { set {} }", null)]
     [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; private set; }", "Products")]
+    [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> @class { get; set; }", "@class")]
     [InlineData("public Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", "Products")]
     public async Task FindDbSetName_RequiresAccessibleInstancePropertyWithPublicGetter(string member, string? expected)
     {

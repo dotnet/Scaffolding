@@ -125,6 +125,22 @@ internal class ValidateViewsStep : ScaffoldStep
         };
     }
 
+    // Called only after local project initialization has registered MSBuild.
+    private async Task<ReferencedProjectLookupResult?> ResolveAtBoundaryAsync(string projectPath, string modelName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var targetFramework = new Microsoft.DotNet.Scaffolding.Roslyn.Services.MSBuildProjectService(Path.GetFullPath(projectPath)).GetLowestTargetFramework();
+            var result = await ReferencedProjectModelResolver.ResolveAsync(projectPath, modelName, null, _logger, cancellationToken, targetFramework: targetFramework);
+            return result.Model;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Build.Exceptions.InvalidProjectFileException)
+        {
+            _logger.LogError(ex, "Referenced project lookup failed for {Project}", projectPath);
+        }
+        return null;
+    }
+
     /// <summary>
     /// Initializes and returns the ViewModel for scaffolding.
     /// </summary>
@@ -147,8 +163,9 @@ internal class ValidateViewsStep : ScaffoldStep
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
         if (modelClassSymbol is null && !string.IsNullOrEmpty(settings.Model))
         {
-            var result = await ReferencedProjectModelResolver.FindModelAsync(settings.Project, settings.Model, _logger, cancellationToken);
-            modelClassSymbol = result.Status == ReferencedProjectLookupStatus.Found ? result.Symbol : null;
+            var result = await ResolveAtBoundaryAsync(settings.Project, settings.Model,
+                cancellationToken);
+            modelClassSymbol = result?.Status == ReferencedProjectLookupStatus.Found ? result.Symbol : null;
         }
 
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)

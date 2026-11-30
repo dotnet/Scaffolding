@@ -490,10 +490,11 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
         var package = $"<PackageReference Include=\"Microsoft.EntityFrameworkCore.Sqlite\" Version=\"{packageVersion}\" />";
         File.WriteAllText(Path.Combine(dataDir, "DataAccess.csproj"), string.Format(libraryProject,
             $"<ItemGroup><ProjectReference Include=\"../Entities/Entities.csproj\" />{package}</ItemGroup>"));
-        var hasSet = scenario is "Success" or "PrivateSetter";
+        var hasSet = scenario is "Success" or "PrivateSetter" or "KeywordSet" or "ConditionalReference";
         var dbSet = scenario switch
         {
-            "Success" => "public DbSet<Entities.Product> Products { get; set; }",
+            "Success" or "ConditionalReference" => "public DbSet<Entities.Product> Products { get; set; }",
+            "KeywordSet" => "public DbSet<Entities.Product> @class { get; set; }",
             "PrivateSetter" => "public DbSet<Entities.Product> Products { get; private set; }",
             "InaccessibleSet" => "protected DbSet<Entities.Product> Products { get; set; }",
             "InaccessibleGetter" => "public DbSet<Entities.Product> Products { private get; set; }",
@@ -510,6 +511,12 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
         File.WriteAllText(Path.Combine(dataDir, "StoreContext.cs"), contextSource);
         File.WriteAllText(_testProjectPath, ProjectContent.Replace("</Project>",
             $"<ItemGroup><ProjectReference Include=\"../Entities/Entities.csproj\" /><ProjectReference Include=\"../DataAccess/DataAccess.csproj\" />{package}</ItemGroup></Project>"));
+        if (scenario == "ConditionalReference")
+        {
+            File.WriteAllText(_testProjectPath, File.ReadAllText(_testProjectPath)
+                .Replace("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")
+                .Replace("<ItemGroup>", "<ItemGroup Condition=\"'$(TargetFramework)' == 'net10.0'\">"));
+        }
         if (scenario == "LocalModelMissingSet")
         {
             File.WriteAllText(Path.Combine(_testProjectDir, "Product.cs"), "namespace WebModels; public class Product { public int Id { get; set; } }");
@@ -552,7 +559,7 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
                 var code = File.ReadAllText(Path.Combine(pagesDir, page + ".cshtml.cs"));
                 Assert.Contains("using Entities;", code);
                 Assert.Contains("using DataAccess;", code);
-                Assert.Contains("_context.Products", code);
+                Assert.Contains(scenario == "KeywordSet" ? "_context.@class" : "_context.Products", code);
             }
             var after = await RunReferencedSolutionBuildAsync();
             Assert.True(after.ExitCode == 0, after.Output + after.Error);

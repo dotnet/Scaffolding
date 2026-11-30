@@ -5,6 +5,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Resources;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -85,10 +88,29 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
                     Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
                     var context = new Mock<IProjectContext>();
                     context.SetupGet(c => c.AssemblyFullPath).Returns(assemblyPath);
+                    var loader = new Mock<ICodeGenAssemblyLoadContext>();
+                    var inspectedResources = false;
+                    loader.Setup(l => l.LoadStream(It.IsAny<Stream>(), It.IsAny<Stream>()))
+                        .Returns((Stream assembly, Stream symbols) =>
+                        {
+                            using (var peReader = new PEReader(assembly, PEStreamOptions.LeaveOpen))
+                            {
+                                var metadata = peReader.GetMetadataReader();
+                                var resources = metadata.ManifestResources.Select(metadata.GetManifestResource)
+                                    .ToDictionary(r => metadata.GetString(r.Name), r => r.Attributes);
+                                Assert.Equal(isPublic ? ManifestResourceAttributes.Public : ManifestResourceAttributes.Private,
+                                    resources["SampleProject.WebApi.Properties.Resources.resources"]);
+                                Assert.Equal(ManifestResourceAttributes.Private, resources["Custom.Logical.Name"]);
+                                inspectedResources = true;
+                            }
+                            assembly.Position = 0;
+                            return new DefaultAssemblyLoadContext().LoadStream(assembly, symbols);
+                        });
                     var provider = new ReflectedTypesProvider(compilation,
                         modifyCompilation ? c => c.ReplaceSyntaxTree(c.SyntaxTrees.Single(),
                             CSharpSyntaxTree.ParseText(source.Replace("original", "modified"))) : null,
-                        context.Object, new DefaultAssemblyLoadContext(), new ConsoleLogger());
+                        context.Object, loader.Object, new ConsoleLogger());
+                    Assert.True(inspectedResources);
 
                     var type = provider.GetReflectedType("Startup");
                     Assert.NotNull(type);
@@ -138,6 +160,47 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
             {
                 File.Delete(path);
             }
+        }
+
+        [Fact]
+        public void Constructor_PropagatesBadImageFormatExceptionForCorruptBuildOutput()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dll");
+            var compilation = CSharpCompilation.Create("CorruptOutput",
+                new[] { CSharpSyntaxTree.ParseText("public class Startup { public static void Main() { } }") },
+                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+            var context = new Mock<IProjectContext>();
+            context.SetupGet(c => c.AssemblyFullPath).Returns(path);
+            try
+            {
+                File.WriteAllBytes(path, new byte[] { 0, 1, 2, 3 });
+                Assert.Throws<BadImageFormatException>(() => new ReflectedTypesProvider(compilation, null,
+                    context.Object, new DefaultAssemblyLoadContext(), new ConsoleLogger()));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public void GetReflectedType_FailedIsolatedCompilationReturnsDiagnostics()
+        {
+            var compilation = CSharpCompilation.Create("FailedCompilation",
+                new[] { CSharpSyntaxTree.ParseText("public class Startup { public static void Main() { MissingMethod(); } }") },
+                new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+            var context = new Mock<IProjectContext>();
+            context.SetupGet(c => c.AssemblyFullPath).Returns(
+                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dll"));
+            var loader = new Mock<ICodeGenAssemblyLoadContext>(MockBehavior.Strict);
+            var provider = new ReflectedTypesProvider(compilation, null, context.Object,
+                loader.Object, new ConsoleLogger());
+
+            Assert.Null(provider.GetReflectedType("Startup"));
+            Assert.Null(provider.GetReflectedType("Startup", true));
+            Assert.Null(provider.GetAllTypesInProject());
+            Assert.Contains(provider.GetCompilationErrors(), error => error.Contains("CS0103") && error.Contains("MissingMethod"));
+            loader.Verify(l => l.LoadStream(It.IsAny<Stream>(), It.IsAny<Stream>()), Times.Never);
         }
 
         [Fact(Skip = "Disable tests on CI that need to load assemblies")]

@@ -45,12 +45,12 @@ namespace @(thisNamespace)
 
     if (!Model.IsUsingExistingDbContext)
     {
-        if (Model.UseSQLite)
+        if (Model.DatabaseProvider == Microsoft.DotNet.Scaffolding.Shared.DbProvider.SQLite)
         {
 @:                services.AddDbContext<@Model.DbContextClass>(options =>
 @:                    options.UseSqlite(
 @:                        context.Configuration.GetConnectionString("@(Model.DbContextClass)Connection")));
-        } // End if Model.UseSQLite
+        } // End if SQLite
         else
         {
 @:                services.AddDbContext<@Model.DbContextClass>(options =>

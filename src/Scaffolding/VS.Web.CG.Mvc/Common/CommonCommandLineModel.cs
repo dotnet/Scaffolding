@@ -18,6 +18,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'.")]
         public string DatabaseProviderString { get; set; }
+
+        [Option(Name = "useSqlite", ShortName = "sqlite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        public bool UseSqlite { get; set; }
+
         public DbProvider DatabaseProvider { get; set; }
 
         [Option(Name = "referenceScriptLibraries", ShortName = "scripts", Description = "Switch to specify whether to reference script libraries in the generated views")]
@@ -55,6 +59,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             RelativeFolderPath = copyFrom.RelativeFolderPath;
             ControllerNamespace = copyFrom.ControllerNamespace;
             DatabaseProvider = copyFrom.DatabaseProvider;
+            UseSqlite = copyFrom.UseSqlite;
         }
     }
 
@@ -65,6 +70,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             if (model == null)
             {
                 throw new ArgumentNullException(nameof(model));
+            }
+
+            if (model.UseSqlite && string.IsNullOrEmpty(model.DatabaseProviderString))
+            {
+                model.DatabaseProviderString = "sqlite";
             }
 
             if (!string.IsNullOrEmpty(model.DatabaseProviderString) && EfConstants.AllDbProviders.TryGetValue(model.DatabaseProviderString, out var dbProvider))

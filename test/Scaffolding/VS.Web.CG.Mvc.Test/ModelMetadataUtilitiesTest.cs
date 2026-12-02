@@ -156,6 +156,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
         }
 
         [Fact]
+        public void ValidateCommandline_UseSqlite_SetsDatabaseProviderToSqlite()
+        {
+            model = new TestCommandLineModel { UseSqlite = true };
+
+            model.ValidateCommandline(logger.Object);
+
+            Assert.Equal("sqlite", model.DatabaseProviderString);
+            Assert.Equal(DbProvider.SQLite, model.DatabaseProvider);
+        }
+
+        [Fact]
         public async Task TestGetModelEFMetadataMinimalAsync()
         {
             var modelTypes = new List<ModelType>();

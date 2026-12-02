@@ -15,6 +15,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'.")]
         public string DatabaseProviderString { get; set; }
+
+        [Option(Name = "useSqlite", ShortName = "sqlite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        public bool UseSqlite { get; set; }
+
         public DbProvider DatabaseProvider { get; set; }
 
         [Option(Name = "dataContext", ShortName = "dc", Description = "DbContext class to use")]
@@ -48,6 +52,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             DatabaseProvider = copyFrom.DatabaseProvider;
             Files = copyFrom.Files;
             ExcludeFiles = copyFrom.ExcludeFiles;
+            UseSqlite = copyFrom.UseSqlite;
         }
 
         public BlazorIdentityCommandLineModel Clone()

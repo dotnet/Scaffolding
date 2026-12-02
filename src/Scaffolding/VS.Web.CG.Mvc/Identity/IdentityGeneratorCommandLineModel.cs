@@ -15,6 +15,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'.")]
         public string DatabaseProviderString { get; set; }
+
+        [Option(Name = "useSqlite", ShortName = "sqlite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        public bool UseSqlite { get; set; }
+
         public DbProvider DatabaseProvider { get; set; }
 
         [Option(Name = "dbContext", ShortName = "dc", Description = "Name of the DbContext to use, or generate (if it does not exist).")]

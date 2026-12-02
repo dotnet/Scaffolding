@@ -29,6 +29,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
 
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options (without quotes) include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'. Example: -dbProvider sqlite")]
         public string DatabaseProviderString { get; set; }
+
+        [Option(Name = "useSqlite", ShortName = "sqlite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        public bool UseSqlite { get; set; }
+
         public DbProvider DatabaseProvider { get; set; }
 
         [Option(Name = "noTypedResults", ShortName = "ntr", Description = "Flag to not use TypedResults for minimal apis.")]
@@ -47,6 +51,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
             EndpointsNamespace = copyFrom.EndpointsNamespace;
             DatabaseProvider = copyFrom.DatabaseProvider;
             NoTypedResults = copyFrom.NoTypedResults;
+            UseSqlite = copyFrom.UseSqlite;
         }
 
         public MinimalApiGeneratorCommandLineModel Clone()
@@ -62,6 +67,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
             if (model == null)
             {
                 throw new ArgumentNullException(nameof(model));
+            }
+
+            if (model.UseSqlite && string.IsNullOrEmpty(model.DatabaseProviderString))
+            {
+                model.DatabaseProviderString = "sqlite";
             }
 
             if (!string.IsNullOrEmpty(model.DatabaseProviderString) && EfConstants.AllDbProviders.TryGetValue(model.DatabaseProviderString, out var dbProvider))

@@ -12,6 +12,7 @@ using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Internal;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Spectre.Console;
 using Spectre.Console.Flow;
@@ -23,6 +24,44 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 
 public class ParameterDiscoveryTests
 {
+    [Theory]
+    [InlineData(InteractivePickerType.ProjectPicker, "--project", "Project File", "Run 'dotnet scaffold' from a directory containing a .NET project")]
+    [InlineData(InteractivePickerType.ClassPicker, "--model", "Model Class", "No options were found for the required parameter")]
+    public async Task RequiredPicker_WithNoChoices_FailsWithoutPrompting(
+        InteractivePickerType pickerType, string name, string displayName, string expectedGuidance)
+    {
+        var workingDirectory = Path.GetTempPath();
+        var environment = new Mock<IEnvironmentService>();
+        environment.SetupGet(x => x.CurrentDirectory).Returns(workingDirectory);
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.Setup(x => x.DirectoryExists(workingDirectory)).Returns(true);
+        fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, It.IsAny<string>(), It.IsAny<SearchOption>()))
+            .Returns(Array.Empty<string>());
+        var step = new ParameterBasedFlowStep(
+            new Parameter { Name = name, DisplayName = displayName, Required = true, Type = CliTypes.String, PickerType = pickerType },
+            nextStep: null, environment.Object, fileSystem.Object, NullLogger.Instance);
+        var flow = new FlowRunner([step], new Dictionary<string, object>(), nonInteractive: false);
+
+        var result = await step.RunAsync(flow.Context, CancellationToken.None);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains(displayName, result.Message);
+        Assert.Contains(expectedGuidance, result.Message);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OptionalPicker_AllowsSkippingWithoutDuplicateNoneOptions(bool hasNoneOption)
+    {
+        List<StepOption> options = hasNoneOption ? [new() { Name = "None", Value = string.Empty }] : [];
+
+        var (result, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], required: false);
+
+        Assert.Equal(string.Empty, result?.Value);
+        Assert.Single(Regex.Matches(Assert.Single(frames), "None"));
+    }
+
     [Theory]
     [InlineData(80, 25, 0)]
     [InlineData(80, 25, 60)]
@@ -108,20 +147,20 @@ public class ParameterDiscoveryTests
             })
             .ToList();
 
-    private static ParameterDiscovery CreateDiscovery() =>
+    private static ParameterDiscovery CreateDiscovery(bool required = true) =>
         new(
             new Parameter
             {
                 DisplayName = "Select Existing Application",
                 Name = "application",
-                Required = true,
+                Required = required,
                 Type = CliTypes.String
             },
             Mock.Of<IFileSystem>(),
             Mock.Of<IEnvironmentService>());
 
     private static (StepOption? Result, List<string> Frames) ShowPicker(
-        List<StepOption> options, int width, int height, ConsoleKey[] inputKeys)
+        List<StepOption> options, int width, int height, ConsoleKey[] inputKeys, bool required = true)
     {
         using var output = new StringWriter();
         var realConsole = AnsiConsole.Create(new AnsiConsoleSettings
@@ -160,7 +199,7 @@ public class ParameterDiscoveryTests
                 realConsole.Write(renderable);
             });
 
-        var prompt = CreateDiscovery().CreateSelectionPrompt(
+        var prompt = CreateDiscovery(required).CreateSelectionPrompt(
             options, new FlowNavigation { Back = true, Exit = true }, console: console.Object);
         var result = prompt.Raw.Show(console.Object);
 

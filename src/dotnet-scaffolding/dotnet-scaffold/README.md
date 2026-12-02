@@ -1,6 +1,13 @@
 New and improved scaffolding experience. 
 More details coming soon!
 
+### Running interactively without a project
+
+If the selected scaffolder requires a project and none is found, the interactive
+flow stops with an error instead of showing an empty project picker. Run
+`dotnet scaffold` again from a directory containing a .NET project. Scaffolders
+that do not require a project can still run from an empty directory.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

@@ -43,6 +43,8 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// </summary>
         public FlowStepState State { get; private set; }
 
+        public FlowStepResult? FailureResult { get; private set; }
+
         /// <summary>
         /// Discovers the value for the parameter, prompting the user as needed.
         /// </summary>
@@ -157,9 +159,16 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                     break;
             }
 
-            if (ShouldAddNoneOption(pickerType, stepOptions))
+            if (_parameter.Required && stepOptions.Count == 0)
             {
-                stepOptions.Insert(0, new StepOption() { Name = "None", Value = string.Empty });
+                var message = $"No options were found for the required parameter '{_parameter.DisplayName}'.";
+                if (pickerType is InteractivePickerType.ProjectPicker)
+                {
+                    message += " Run 'dotnet scaffold' from a directory containing a .NET project.";
+                }
+
+                FailureResult = FlowStepResult.Failure(message);
+                return null;
             }
 
             var prompt = CreateSelectionPrompt(stepOptions, context.Navigation, converter);
@@ -178,6 +187,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             console ??= AnsiConsole.Console;
             converter ??= GetDisplayName;
             var choices = stepOptions.ToList();
+            if (!_parameter.Required && _parameter.PickerType is not InteractivePickerType.YesNo &&
+                !choices.Any(option => option.Name.Equals("None", StringComparison.OrdinalIgnoreCase) && option.Value == string.Empty))
+            {
+                choices.Insert(0, new StepOption { Name = "None", Value = string.Empty });
+            }
+
             var title = $"[lightseagreen]{_parameter.DisplayName}: [/]";
             var prompt = new FlowSelectionPrompt<StepOption>()
                 .Title(title)
@@ -236,16 +251,6 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             int pageSize = Math.Clamp((console.Profile.Height - reservedRows) / Math.Max(1, choiceHeight), 3, prompt.Raw.PageSize);
 
             return prompt.PageSize(pageSize);
-        }
-
-        /// <summary>
-        /// Determines if a 'None' option should be added to the picker.
-        /// </summary>
-        private bool ShouldAddNoneOption(InteractivePickerType? pickerType, List<StepOption> stepOptions)
-        {
-            return pickerType is not InteractivePickerType.YesNo && // Don't add it for Yes/No
-                   !_parameter.Required && // Only add it if its not required
-                   stepOptions.Any(x => x.Name.Equals("None")); // Don't add it if its already in the list
         }
 
         private static List<StepOption> GetDynamicValues(IFlowContext context, Parameter parameter)
@@ -320,6 +325,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// </summary>
         private string GetDisplayNameForProjects(StepOption stepOption)
         {
+            if (string.IsNullOrEmpty(stepOption.Value))
+            {
+                return GetDisplayName(stepOption);
+            }
+
             var pathDisplay = stepOption.Value.MakeRelativePath(_environmentService.CurrentDirectory) ?? stepOption.Value;
             return $"{stepOption.Name} {pathDisplay.ToSuggestion(withBrackets: true)}";
         }

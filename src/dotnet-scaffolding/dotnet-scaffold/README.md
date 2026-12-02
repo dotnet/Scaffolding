@@ -11,6 +11,19 @@ or `Views` are left untouched and do not prevent generation of the shared
 partial required by Identity pages. Blazor Identity scaffolding uses Razor
 components instead of this partial.
 
+### Existing template files and failures
+
+When a template file already exists, scaffolding compares its decoded text,
+allowing equivalent files with or without a Unicode byte order mark. Matching
+files are preserved without rewriting their encoding. Different text remains a
+conflict unless the step explicitly enables overwriting.
+When overwriting is disabled, files that cannot be decoded for comparison are
+also reported as conflicts and preserved.
+
+Interactive ASP.NET and Aspire failures include logged errors along with the
+command exit code. A failed operation may have already modified the project;
+review those changes before retrying.
+
 ### Entra ID account selection
 
 The interactive **Select Existing Application** picker displays each application's

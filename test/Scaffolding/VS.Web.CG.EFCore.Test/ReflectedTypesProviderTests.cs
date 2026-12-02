@@ -163,6 +163,29 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
         }
 
         [Fact]
+        public void Constructor_ReportsRequiredBuildOutputWhenProjectHasEmbeddedResources()
+        {
+            var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dll");
+            var context = new Mock<IProjectContext>();
+            context.SetupGet(c => c.EmbededItems).Returns(new[] { "Properties/Resources.resx" });
+            context.SetupGet(c => c.ProjectFullPath).Returns("ResourceProject.csproj");
+            context.SetupGet(c => c.AssemblyFullPath).Returns(path);
+            var compilation = CSharpCompilation.Create("ResourceProject");
+
+            var missingOutput = Assert.Throws<InvalidOperationException>(() => new ReflectedTypesProvider(
+                compilation, null, context.Object, new DefaultAssemblyLoadContext(), new ConsoleLogger()));
+            Assert.Contains(path, missingOutput.Message);
+            Assert.Contains("Rebuild the project", missingOutput.Message);
+
+            context.SetupGet(c => c.AssemblyFullPath).Returns((string)null);
+            var missingPath = Assert.Throws<InvalidOperationException>(() => new ReflectedTypesProvider(
+                compilation, null, context.Object, new DefaultAssemblyLoadContext(), new ConsoleLogger()));
+            Assert.Contains("ResourceProject.csproj", missingPath.Message);
+            Assert.Contains("build output assembly path", missingPath.Message);
+            Assert.Contains("Rebuild the project", missingPath.Message);
+        }
+
+        [Fact]
         public void Constructor_PropagatesBadImageFormatExceptionForCorruptBuildOutput()
         {
             var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".dll");

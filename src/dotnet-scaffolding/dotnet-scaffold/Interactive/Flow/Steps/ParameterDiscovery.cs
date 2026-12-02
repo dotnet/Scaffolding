@@ -190,7 +190,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             if (!_parameter.Required && _parameter.PickerType is not InteractivePickerType.YesNo &&
                 !choices.Any(option => option.Name.Equals("None", StringComparison.OrdinalIgnoreCase) && option.Value == string.Empty))
             {
-                choices.Insert(0, new StepOption { Name = "None", Value = string.Empty });
+                choices.Add(new StepOption { Name = "None", Value = string.Empty });
             }
 
             var title = $"[lightseagreen]{_parameter.DisplayName}: [/]";

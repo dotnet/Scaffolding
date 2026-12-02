@@ -63,6 +63,27 @@ public class ParameterDiscoveryTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PopulatedOptionalPicker_PreservesFirstChoiceAndOffersOneSkipChoice(bool hasNoneOption)
+    {
+        var firstOption = new StepOption { Name = "SQL Server", Value = "sqlserver" };
+        List<StepOption> options = [firstOption, new() { Name = "SQLite", Value = "sqlite" }];
+        if (hasNoneOption)
+        {
+            options.Add(new StepOption { Name = "None", Value = string.Empty });
+        }
+
+        var (defaultResult, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], required: false);
+        var (skipResult, _) = ShowPicker(options, 80, 25,
+            [ConsoleKey.DownArrow, ConsoleKey.DownArrow, ConsoleKey.Enter], required: false);
+
+        Assert.Same(firstOption, defaultResult);
+        Assert.Single(Regex.Matches(Assert.Single(frames), "None"));
+        Assert.Equal(string.Empty, skipResult?.Value);
+    }
+
+    [Theory]
     [InlineData(80, 25, 0)]
     [InlineData(80, 25, 60)]
     [InlineData(80, 25, 220)]

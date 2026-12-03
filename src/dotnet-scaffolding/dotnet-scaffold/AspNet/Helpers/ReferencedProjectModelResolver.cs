@@ -14,7 +14,10 @@ internal enum ReferencedProjectLookupStatus
     Ambiguous
 }
 
-internal sealed record ReferencedProjectLookupResult(ReferencedProjectLookupStatus Status, INamedTypeSymbol? Symbol = null);
+internal sealed record ReferencedProjectLookupResult(ReferencedProjectLookupStatus Status, INamedTypeSymbol? Symbol = null)
+{
+    internal Compilation? Compilation { get; init; }
+}
 
 /// <summary>
 /// Fallback lookup in source projects visible to the target project's compilation.
@@ -97,7 +100,7 @@ internal static class ReferencedProjectModelResolver
         var contextMatches = types.Where(t => !string.IsNullOrEmpty(contextName) &&
             t.Name.Equals(contextName, StringComparison.OrdinalIgnoreCase) && IsDbContext(t)).ToList();
         return (SelectSingleMatch(modelMatches, modelName ?? string.Empty, logger),
-            SelectSingleMatch(contextMatches, contextName ?? string.Empty, logger, isContext: true));
+            SelectSingleMatch(contextMatches, contextName ?? string.Empty, logger, isContext: true) with { Compilation = compilation });
     }
 
     internal static async Task<IReadOnlyList<INamedTypeSymbol>> FindMatchesAsync(Project rootProject, string modelName, CancellationToken cancellationToken = default)
@@ -167,18 +170,18 @@ internal static class ReferencedProjectModelResolver
         return false;
     }
 
-    internal static string? FindDbSetName(INamedTypeSymbol context, string? modelFullName)
+    internal static string? FindDbSetName(INamedTypeSymbol context, string? modelFullName, Compilation compilation)
     {
         var hiddenNames = new HashSet<string>(StringComparer.Ordinal);
         for (INamedTypeSymbol? type = context; type is not null; type = type.BaseType)
         {
-            var members = type.GetMembers();
+            var members = type.GetMembers()
+                .Where(member => compilation.IsSymbolAccessibleWithin(member, compilation.Assembly)).ToArray();
             foreach (var property in members.OfType<IPropertySymbol>())
             {
-                // Require access from an unrelated web assembly, without relying on friend assemblies.
                 if (!hiddenNames.Contains(property.Name) && !property.IsStatic && !property.IsIndexer &&
-                    property.DeclaredAccessibility == Accessibility.Public &&
-                    property.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+                    property.GetMethod is not null &&
+                    compilation.IsSymbolAccessibleWithin(property.GetMethod, compilation.Assembly) &&
                     property.Type is INamedTypeSymbol propertyType && propertyType.Arity == 1 &&
                     propertyType.OriginalDefinition.ToDisplayString() == "Microsoft.EntityFrameworkCore.DbSet<TEntity>" &&
                     propertyType.TypeArguments[0].ToDisplayString() == modelFullName)

@@ -5,6 +5,7 @@
 <#@  import namespace="System.Linq" #>
 <#
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelTypeFullName ?? modelName;
     string modelNameCapitalized = Model.ModelInfo.ModelTypeNameCapitalized;
     string modelNameLowerVariant = modelName.ToLowerInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
@@ -49,7 +50,7 @@ public class DeleteModel : PageModel
     }
 
     [BindProperty]
-    public <#= modelName #> <#= modelNameCapitalized #> { get; set; } = default!;
+    public <#= modelTypeName #> <#= modelNameCapitalized #> { get; set; } = default!;
 
     public async Task<IActionResult> OnGetAsync(<#= primaryKeyTypeName #>? <#= primaryKeyNameLowerInv #>)
     {

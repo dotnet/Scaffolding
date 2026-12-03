@@ -13,6 +13,11 @@ internal class RazorPageModel : CrudModel
     /// </summary>
     public string? RazorPageNamespace { get; set; }
 
+    /// <summary>
+    /// Gets or sets the resolved, global-qualified model name for generated type references.
+    /// </summary>
+    public string? ModelTypeFullName { get; set; }
+
     internal bool UsesReferencedDbContext { get; set; }
 
     /// <summary>

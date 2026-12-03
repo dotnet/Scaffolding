@@ -490,10 +490,10 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
         var package = $"<PackageReference Include=\"Microsoft.EntityFrameworkCore.Sqlite\" Version=\"{packageVersion}\" />";
         File.WriteAllText(Path.Combine(dataDir, "DataAccess.csproj"), string.Format(libraryProject,
             $"<ItemGroup><ProjectReference Include=\"../Entities/Entities.csproj\" />{package}</ItemGroup>"));
-        var hasSet = scenario is "Success" or "PrivateSetter" or "KeywordSet" or "ConditionalReference";
+        var hasSet = scenario is "Success" or "PrivateSetter" or "KeywordSet" or "ConditionalReference" or "QualifiedModel";
         var dbSet = scenario switch
         {
-            "Success" or "ConditionalReference" => "public DbSet<Entities.Product> Products { get; set; }",
+            "Success" or "ConditionalReference" or "QualifiedModel" => "public DbSet<Entities.Product> Products { get; set; }",
             "KeywordSet" => "public DbSet<Entities.Product> @class { get; set; }",
             "PrivateSetter" => "public DbSet<Entities.Product> Products { get; private set; }",
             "InaccessibleSet" => "protected DbSet<Entities.Product> Products { get; set; }",
@@ -521,7 +521,7 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
         {
             File.WriteAllText(Path.Combine(_testProjectDir, "Product.cs"), "namespace WebModels; public class Product { public int Id { get; set; } }");
         }
-        if (scenario == "AmbiguousModel")
+        if (scenario is "AmbiguousModel" or "QualifiedModel")
         {
             File.WriteAllText(Path.Combine(dataDir, "Product.cs"), "namespace DataAccess; public class Product { public int Id { get; set; } }");
         }
@@ -544,7 +544,8 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
             .ToDictionary(p => p, p => Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))));
 
         var cli = await ScaffoldCliHelper.RunScaffoldAsync(TargetFramework, "razorpages-crud",
-            "--project", _testProjectPath, "--model", "Product", "--dataContext", "StoreContext", "--dbProvider", "sqlite-efcore", "--page", "CRUD");
+            "--project", _testProjectPath, "--model", scenario == "QualifiedModel" ? "Entities.Product" : "Product",
+            "--dataContext", "StoreContext", "--dbProvider", "sqlite-efcore", "--page", "CRUD");
         var output = cli.Output + cli.Error;
         if (hasSet)
         {
@@ -560,6 +561,14 @@ public abstract class RazorPagesCrudIntegrationTestsBase : IDisposable
                 Assert.Contains("using Entities;", code);
                 Assert.Contains("using DataAccess;", code);
                 Assert.Contains(scenario == "KeywordSet" ? "_context.@class" : "_context.Products", code);
+                if (scenario == "QualifiedModel")
+                {
+                    Assert.Contains(page == "Index"
+                        ? "public IList<global::Entities.Product> Product"
+                        : "public global::Entities.Product Product", code);
+                    Assert.DoesNotContain("public Product ", code);
+                    Assert.DoesNotContain("IList<Product>", code);
+                }
             }
             var after = await RunReferencedSolutionBuildAsync();
             Assert.True(after.ExitCode == 0, after.Output + after.Error);

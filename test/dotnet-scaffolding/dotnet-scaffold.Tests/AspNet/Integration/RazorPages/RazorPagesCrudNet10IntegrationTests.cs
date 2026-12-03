@@ -100,6 +100,10 @@ public class RazorPagesCrudNet10IntegrationTests : RazorPagesCrudIntegrationTest
         => AssertReferencedContextScenarioAsync();
 
     [Fact]
+    public Task Scaffold_RazorPagesCrud_Net10_QualifiedModelWithConflictingContextType()
+        => AssertReferencedContextScenarioAsync("QualifiedModel");
+
+    [Fact]
     public Task Scaffold_RazorPagesCrud_Net10_ReferencedContextPublicGetterPrivateSetter()
         => AssertReferencedContextScenarioAsync("PrivateSetter");
 

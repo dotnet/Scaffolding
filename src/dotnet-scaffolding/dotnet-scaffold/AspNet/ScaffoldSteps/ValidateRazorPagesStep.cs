@@ -316,10 +316,10 @@ internal class ValidateRazorPagesStep : ScaffoldStep
             if (referenced.Context.Status == ReferencedProjectLookupStatus.Found)
             {
                 var symbol = referenced.Context.Symbol!;
-                var setName = ReferencedProjectModelResolver.FindDbSetName(symbol, modelInfo.ModelFullName);
+                var setName = ReferencedProjectModelResolver.FindDbSetName(symbol, modelInfo.ModelFullName, referenced.Context.Compilation!);
                 if (setName is null)
                 {
-                    _logger.LogError($"Referenced DbContext '{symbol.ToDisplayString()}' from project '{symbol.ContainingAssembly.Name}' has no DbSet for '{modelInfo.ModelFullName}' accessible as an instance property with a public getter. Add a DbSet<{modelInfo.ModelFullName}> as a public instance property with a public getter to that DbContext before scaffolding.");
+                    _logger.LogError($"Referenced DbContext '{symbol.ToDisplayString()}' from project '{symbol.ContainingAssembly.Name}' has no DbSet for '{modelInfo.ModelFullName}' accessible as an instance property with an accessible getter. Add a DbSet<{modelInfo.ModelFullName}> as a public instance property with a public getter to that DbContext before scaffolding.");
                     return null;
                 }
 
@@ -351,6 +351,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         {
             ProjectInfo = projectInfo,
             ModelInfo = modelInfo,
+            ModelTypeFullName = modelClassSymbol.ToDisplayString(Microsoft.CodeAnalysis.SymbolDisplayFormat.FullyQualifiedFormat),
             DbContextInfo = dbContextInfo,
             UsesReferencedDbContext = referenced.Context.Status == ReferencedProjectLookupStatus.Found,
             PageType = settings.Page,

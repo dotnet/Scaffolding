@@ -197,8 +197,8 @@ public class ReferencedProjectModelResolverTests : IDisposable
         Assert.Equal(1, loads);
         Assert.Equal(ReferencedProjectLookupStatus.Found, result.Model.Status);
         Assert.Equal(ReferencedProjectLookupStatus.Found, result.Context.Status);
-        Assert.Equal("Products", ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Entities.Product"));
-        Assert.Null(ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Other.Product"));
+        Assert.Equal("Products", ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Entities.Product", result.Context.Compilation!));
+        Assert.Null(ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Other.Product", result.Context.Compilation!));
     }
 
     [Fact]
@@ -211,8 +211,8 @@ public class ReferencedProjectModelResolverTests : IDisposable
         var modelInfo = ClassAnalyzers.GetModelClassInfo(result.Model.Symbol!);
 
         Assert.Equal("Product", modelInfo.ModelFullName);
-        Assert.Equal("Products", ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, modelInfo.ModelFullName));
-        Assert.Null(ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Other.Product"));
+        Assert.Equal("Products", ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, modelInfo.ModelFullName, result.Context.Compilation!));
+        Assert.Null(ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Other.Product", result.Context.Compilation!));
     }
 
     [Fact]
@@ -362,18 +362,19 @@ public class ReferencedProjectModelResolverTests : IDisposable
 
         var compilation = await web.GetCompilationAsync();
         Assert.Empty(compilation!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        Assert.Equal(expected, ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Product"));
+        Assert.Equal(expected, ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Product", compilation));
     }
 
     [Theory]
     [InlineData("public new string Products { get; set; }", null)]
     [InlineData("public new string Products;", null)]
     [InlineData("public new void Products() {}", null)]
-    [InlineData("private new string Products { get; set; }", null)]
+    [InlineData("private new string Products { get; set; }", "Products")]
+    [InlineData("private new Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; }", "Products")]
     [InlineData("public new Microsoft.EntityFrameworkCore.DbSet<Product> Products { private get; set; }", null)]
     [InlineData("public new Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; private set; }", "Products")]
     [InlineData("", "Products")]
-    public async Task FindDbSetName_DerivedMembersHideBaseSet(string member, string? expected)
+    public async Task FindDbSetName_OnlyAccessibleDerivedMembersHideBaseSet(string member, string? expected)
     {
         var web = CreateSolution(("Web", "", ["DataAccess"]),
             ("DataAccess", EfSource + " public class Product {} public class BaseContext : Microsoft.EntityFrameworkCore.DbContext { public Microsoft.EntityFrameworkCore.DbSet<Product> Products { get; set; } } public class StoreContext : BaseContext { " + member + " }", []));
@@ -382,7 +383,7 @@ public class ReferencedProjectModelResolverTests : IDisposable
 
         var compilation = await web.GetCompilationAsync();
         Assert.Empty(compilation!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
-        Assert.Equal(expected, ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Product"));
+        Assert.Equal(expected, ReferencedProjectModelResolver.FindDbSetName(result.Context.Symbol!, "Product", compilation));
     }
 
     [Fact]

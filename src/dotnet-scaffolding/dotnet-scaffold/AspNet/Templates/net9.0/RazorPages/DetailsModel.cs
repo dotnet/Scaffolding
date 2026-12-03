@@ -27,6 +27,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.RazorPages
         {
 
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelTypeFullName ?? modelName;
     string modelNameCapitalized = Model.ModelInfo.ModelTypeNameCapitalized;
     string modelNameLowerVariant = modelName.ToLowerInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
@@ -73,7 +74,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.RazorPages
             this.Write(" _context;\r\n    public DetailsModel(");
             this.Write(this.ToStringHelper.ToStringWithCulture(dbContextName));
             this.Write(" context)\r\n    {\r\n        _context = context;\r\n    }\r\n\r\n    public ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameCapitalized));
             this.Write(" { get; set; } = default!;\r\n\r\n    public async Task<IActionResult> OnGetAsync(");

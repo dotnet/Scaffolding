@@ -30,6 +30,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core
                     "--BooleanWithDefaultValue",
                     true,
                     true)]
+        [InlineData("BooleanWithExplicitOption",
+                    "--NameOverride|-bwo",
+                    "Bool with explicit option",
+                    "--NameAlias",
+                    true,
+                    false)]
         [InlineData("StringOption",
                     "--StringOption|-so",
                     "String with explicit option",
@@ -40,6 +46,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core
                     "--OverridenName",
                     "",
                     "--OverridenName GivenValue",
+                    "GivenValue",
+                    "")]
+        [InlineData("StringOption",
+                    "--StringOption|-so",
+                    "String with explicit option",
+                    "--StringAlias GivenValue",
                     "GivenValue",
                     "")]
         [InlineData("StringOptionWithDefaultValue",
@@ -125,13 +137,13 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core
         {
             public bool BooleanWithoutExplicitOption { get; set; }
 
-            [Option(Description = "Bool with explicit option", Name = "NameOverride", ShortName = "bwo")]
+            [Option(Description = "Bool with explicit option", Name = "NameOverride", ShortName = "bwo", Alias = "NameAlias")]
             public bool BooleanWithExplicitOption { get; set; }
 
             [Option(DefaultValue = true)]
             public bool BooleanWithDefaultValue { get; set; }
 
-            [Option(Description = "String with explicit option", ShortName = "so")]
+            [Option(Description = "String with explicit option", ShortName = "so", Alias = "StringAlias")]
             public string StringOption { get; set; }
 
             [Option(Name = "OverridenName")]

@@ -51,16 +51,20 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                 var optionType = isBoolProperty ? CommandOptionType.NoValue : CommandOptionType.SingleValue;
 
                 var option = command.Option(template, nullSafeOptionAttribute.Description ?? "", optionType);
+                var aliasOption = string.IsNullOrWhiteSpace(nullSafeOptionAttribute.Alias)
+                    ? null
+                    : command.Option("--" + nullSafeOptionAttribute.Alias, nullSafeOptionAttribute.Description ?? "", optionType);
 
                 _valueAccessor = () =>
                 {
+                    var selectedOption = option.HasValue() ? option : aliasOption;
                     if (isBoolProperty)
                     {
-                        return option.HasValue() ? true : (nullSafeOptionAttribute.DefaultValue ?? false);
+                        return selectedOption?.HasValue() == true ? true : (nullSafeOptionAttribute.DefaultValue ?? false);
                     }
                     else
                     {
-                        return option.HasValue() ? option.Value() : (nullSafeOptionAttribute.DefaultValue ?? "");
+                        return selectedOption?.HasValue() == true ? selectedOption.Value() : (nullSafeOptionAttribute.DefaultValue ?? "");
                     }
                 };
             }

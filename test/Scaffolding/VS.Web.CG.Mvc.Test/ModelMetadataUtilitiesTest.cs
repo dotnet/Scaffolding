@@ -3,11 +3,17 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
+using Microsoft.Extensions.CommandLineUtils;
+using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore;
+using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
+using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi;
+using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Razor;
 using Moq;
 using Xunit;
 
@@ -164,6 +170,143 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
 
             Assert.Equal("sqlite", model.DatabaseProviderString);
             Assert.Equal(DbProvider.SQLite, model.DatabaseProvider);
+        }
+
+        [Theory]
+        [InlineData(true, "sqlserver")]
+        [InlineData(true, "postgres")]
+        [InlineData(true, "invalid")]
+        [InlineData(false, "invalid")]
+        [InlineData(false, " ")]
+        public void ValidateCommandline_RejectsInvalidProviderOptions(bool useSqlite, string provider)
+        {
+            var common = new RazorPageGeneratorModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
+            var minimal = new MinimalApiGeneratorCommandLineModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
+            var blazor = new BlazorWebCRUDGeneratorCommandLineModel
+            {
+                ModelClass = "Product",
+                UseSqlite = useSqlite,
+                DatabaseProviderString = provider
+            };
+
+            Assert.Throws<InvalidOperationException>(() => common.ValidateCommandline(logger.Object));
+            Assert.Throws<InvalidOperationException>(() => minimal.ValidateCommandline(logger.Object));
+            Assert.Throws<InvalidOperationException>(() => blazor.ValidateCommandline());
+        }
+
+        [Theory]
+        [InlineData(true, null, DbProvider.SQLite)]
+        [InlineData(true, "SQLITE", DbProvider.SQLite)]
+        [InlineData(false, "postgres", DbProvider.Postgres)]
+        public void Clone_PreservesProviderSelection(bool useSqlite, string provider, DbProvider expected)
+        {
+            var common = new RazorPageGeneratorModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
+            var minimal = new MinimalApiGeneratorCommandLineModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
+
+            var commonClone = common.Clone();
+            var minimalClone = minimal.Clone();
+            Assert.Equal(provider, commonClone.DatabaseProviderString);
+            Assert.Equal(provider, minimalClone.DatabaseProviderString);
+            commonClone.ValidateCommandline(logger.Object);
+            minimalClone.ValidateCommandline(logger.Object);
+
+            Assert.Equal(expected, commonClone.DatabaseProvider);
+            Assert.Equal(expected, minimalClone.DatabaseProvider);
+        }
+
+        [Fact]
+        public void Clone_PreservesConflictingProviderOptions()
+        {
+            var common = new RazorPageGeneratorModel { UseSqlite = true, DatabaseProviderString = "sqlserver" };
+            var minimal = new MinimalApiGeneratorCommandLineModel { UseSqlite = true, DatabaseProviderString = "sqlserver" };
+
+            Assert.Throws<InvalidOperationException>(() => common.Clone().ValidateCommandline(logger.Object));
+            Assert.Throws<InvalidOperationException>(() => minimal.Clone().ValidateCommandline(logger.Object));
+        }
+
+        [Theory]
+        [InlineData("--useSqlite")]
+        [InlineData("--useSqLite")]
+        [InlineData("-sqlite")]
+        public void SqliteOptions_AreParsedForAllGeneratorModels(string option)
+        {
+            Assert.True(ParseOptions<RazorPageGeneratorModel>(option).UseSqlite);
+            Assert.True(ParseOptions<MinimalApiGeneratorCommandLineModel>(option).UseSqlite);
+            Assert.True(ParseOptions<BlazorWebCRUDGeneratorCommandLineModel>(option).UseSqlite);
+            Assert.True(ParseOptions<IdentityGeneratorCommandLineModel>(option).UseSqlite);
+            Assert.True(ParseOptions<BlazorIdentityCommandLineModel>(option).UseSqlite);
+        }
+
+        [Theory]
+        [InlineData("--useSqlite")]
+        [InlineData("--useSqLite")]
+        [InlineData("-sqlite")]
+        public void RazorPageSqliteOptions_RejectConflictingProviderButAllowSqlite(string option)
+        {
+            var conflicting = ParseOptions<RazorPageGeneratorModel>(option, "--databaseProvider", "sqlserver");
+            var matching = ParseOptions<RazorPageGeneratorModel>(option, "--databaseProvider", "SQLITE");
+
+            var error = Assert.Throws<InvalidOperationException>(() => conflicting.ValidateCommandline(logger.Object));
+            Assert.Contains("--databaseProvider", error.Message);
+            matching.ValidateCommandline(logger.Object);
+            Assert.Equal(DbProvider.SQLite, matching.DatabaseProvider);
+        }
+
+        [Theory]
+        [InlineData(true, "sqlserver")]
+        [InlineData(false, "postgres")]
+        [InlineData(false, "invalid")]
+        public void IdentityProviderOptions_RejectUnsupportedOrConflictingInputs(bool useSqlite, string provider)
+        {
+            Assert.Throws<InvalidOperationException>(() =>
+                ModelMetadataUtilities.ResolveDatabaseProviderOptions(provider, useSqlite, isIdentity: true));
+        }
+
+        [Theory]
+        [InlineData("--useSqlite")]
+        [InlineData("--useSqLite")]
+        [InlineData("-sqlite")]
+        [InlineData("--databaseProvider", "sqlite")]
+        public async Task RazorPageSqliteOptions_SelectSqliteForNewContext(string option, string value = null)
+        {
+            var args = value == null ? new[] { option } : new[] { option, value };
+            var page = ParseOptions<RazorPageGeneratorModel>(args);
+            page.ModelClass = "Product";
+            page.DataContextClass = "ProductContext";
+            page.ValidateCommandline(logger.Object);
+            var modelType = new ModelType { Name = "Product", FullName = "Product" };
+            modelTypesLocator.Setup(m => m.GetType("Product")).Returns(new[] { modelType });
+            modelTypesLocator.Setup(m => m.GetType("ProductContext")).Returns(Array.Empty<ModelType>());
+            efService.Setup(e => e.GetModelMetadata("ProductContext", modelType, string.Empty, DbProvider.SQLite, false))
+                .ReturnsAsync(new ContextProcessingResult { ContextProcessingStatus = ContextProcessingStatus.ContextAdded });
+
+            var result = await ModelMetadataUtilities.ValidateModelAndGetEFMetadata(
+                page.Clone(), efService.Object, modelTypesLocator.Object, logger.Object, string.Empty);
+
+            Assert.Equal(DbProvider.SQLite, result.DatabaseProvider);
+            Assert.Equal(ContextProcessingStatus.ContextAdded, result.ContextProcessingResult.ContextProcessingStatus);
+        }
+
+        private static T ParseOptions<T>(params string[] args) where T : new()
+        {
+            var command = new CommandLineApplication();
+            var parameters = typeof(T).GetProperties()
+                .Where(p => p.CanWrite && (p.PropertyType == typeof(string) || p.PropertyType == typeof(bool)))
+                .Select(p => new ParameterDescriptor(p))
+                .ToArray();
+            foreach (var parameter in parameters)
+            {
+                parameter.AddCommandLineParameterTo(command);
+            }
+
+            command.Execute(args);
+            var instance = new T();
+            foreach (var parameter in parameters)
+            {
+                parameter.Property.SetValue(instance, parameter.Value);
+            }
+
+            return instance;
         }
 
         [Fact]

@@ -162,10 +162,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         internal async Task<BlazorIdentityModel> ValidateAndBuild(BlazorIdentityCommandLineModel commandlineModel)
         {
-            if (commandlineModel.UseSqlite && string.IsNullOrEmpty(commandlineModel.DatabaseProviderString))
-            {
-                commandlineModel.DatabaseProviderString = "sqlite";
-            }
+            commandlineModel.DatabaseProviderString = ModelMetadataUtilities.ResolveDatabaseProviderOptions(commandlineModel.DatabaseProviderString, commandlineModel.UseSqlite, isIdentity: true);
 
             commandlineModel.DatabaseProvider = ModelMetadataUtilities.ValidateDatabaseProvider(commandlineModel.DatabaseProviderString, Logger, isIdentity: true);
             ValidateRequiredDependencies(commandlineModel.DatabaseProvider);

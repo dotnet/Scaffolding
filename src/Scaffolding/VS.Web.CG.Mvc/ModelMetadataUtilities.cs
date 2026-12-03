@@ -130,6 +130,25 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 areaName);
         }
 
+        internal static string ResolveDatabaseProviderOptions(string databaseProviderString, bool useSqlite, bool isIdentity = false)
+        {
+            if (!string.IsNullOrEmpty(databaseProviderString))
+            {
+                var providers = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;
+                if (!providers.TryGetValue(databaseProviderString, out var provider))
+                {
+                    throw new InvalidOperationException($"Invalid database provider '{databaseProviderString}' provided.");
+                }
+
+                if (useSqlite && provider != DbProvider.SQLite)
+                {
+                    throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
+                }
+            }
+
+            return useSqlite && string.IsNullOrEmpty(databaseProviderString) ? "sqlite" : databaseProviderString;
+        }
+
         internal static DbProvider ValidateDatabaseProvider(string databaseProviderString, ILogger logger, bool isIdentity = false)
         {
             var dbProviders = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;

@@ -10,3 +10,14 @@ For more information on ASP.NET scaffolding, see the following tutorials:
 * [Scaffold Identity](https://docs.microsoft.com/aspnet/core/security/authentication/scaffold-identity)
 
 This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
+
+## Database provider options
+
+For Entity Framework scaffolding with `dotnet aspnet-codegenerator`, use
+`--databaseProvider sqlite` to select SQLite. The obsolete switches `--useSqlite`,
+`--useSqLite`, and `-sqlite` are also accepted.
+
+Combining a SQLite switch with `--databaseProvider sqlite` is allowed (provider
+names are case-insensitive). Combining it with a different provider is rejected,
+as are unrecognized provider names. When neither option is supplied, the existing
+default behavior is unchanged.

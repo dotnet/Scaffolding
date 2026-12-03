@@ -16,7 +16,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'.")]
         public string DatabaseProviderString { get; set; }
 
-        [Option(Name = "useSqlite", ShortName = "sqlite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        [Option(Name = "useSqlite", ShortName = "sqlite", Alias = "useSqLite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
         public bool UseSqlite { get; set; }
 
         public DbProvider DatabaseProvider { get; set; }

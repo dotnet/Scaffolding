@@ -30,7 +30,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options (without quotes) include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'. Example: -dbProvider sqlite")]
         public string DatabaseProviderString { get; set; }
 
-        [Option(Name = "useSqlite", ShortName = "sqlite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        [Option(Name = "useSqlite", ShortName = "sqlite", Alias = "useSqLite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
         public bool UseSqlite { get; set; }
 
         public DbProvider DatabaseProvider { get; set; }
@@ -50,6 +50,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
             OpenApi = copyFrom.OpenApi;
             EndpointsNamespace = copyFrom.EndpointsNamespace;
             DatabaseProvider = copyFrom.DatabaseProvider;
+            DatabaseProviderString = copyFrom.DatabaseProviderString;
             NoTypedResults = copyFrom.NoTypedResults;
             UseSqlite = copyFrom.UseSqlite;
         }
@@ -69,10 +70,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
                 throw new ArgumentNullException(nameof(model));
             }
 
-            if (model.UseSqlite && string.IsNullOrEmpty(model.DatabaseProviderString))
-            {
-                model.DatabaseProviderString = "sqlite";
-            }
+            model.DatabaseProviderString = ModelMetadataUtilities.ResolveDatabaseProviderOptions(model.DatabaseProviderString, model.UseSqlite);
 
             if (!string.IsNullOrEmpty(model.DatabaseProviderString) && EfConstants.AllDbProviders.TryGetValue(model.DatabaseProviderString, out var dbProvider))
             {

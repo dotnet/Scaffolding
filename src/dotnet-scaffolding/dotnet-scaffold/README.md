@@ -29,6 +29,9 @@ the terminal's available rows, including wrapped labels, to keep the selection
 visible while navigating with the Up and Down arrow keys.
 If three full labels cannot fit, the picker shortens the middle of long display
 labels with `...`. Selecting an application still uses its complete original value.
+If you choose to use an existing application, you must select one. When Azure
+CLI discovery returns no choices for a required picker, the error names the
+missing selection.
 
 Entra ID scaffolding currently uses both `dotnet msidentity` and the Azure CLI.
 Before creating or updating an application, scaffolding verifies that the Azure

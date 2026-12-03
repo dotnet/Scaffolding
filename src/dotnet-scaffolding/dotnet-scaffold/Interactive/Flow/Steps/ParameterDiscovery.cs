@@ -13,6 +13,7 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Spectre.Console;
 using Spectre.Console.Flow;
 using Spectre.Console.Rendering;
+using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
 {
@@ -44,6 +45,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         public FlowStepState State { get; private set; }
 
         public FlowStepResult? FailureResult { get; private set; }
+
+        // The application ID is optional on the command line, but this picker is only shown when reusing an app.
+        private bool RequiresSelection => _parameter.Required ||
+            (_parameter.PickerType is InteractivePickerType.DynamicPicker &&
+                string.Equals(_parameter.Name, AspNetConstants.CliOptions.ApplicationIdOption, StringComparison.Ordinal));
 
         /// <summary>
         /// Discovers the value for the parameter, prompting the user as needed.
@@ -143,10 +149,6 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                         State = FlowStepState.Exit;
                         return null;
                     }
-                    else if (stepOptions.Count == 0)
-                    {
-                        throw new InvalidOperationException("Missing values from az CLI!.");
-                    }
                     break;
                 case InteractivePickerType.ConditionalPicker:
                     var affirmative = _parameter.CustomPickerValues?.FirstOrDefault("");
@@ -159,12 +161,16 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                     break;
             }
 
-            if (_parameter.Required && stepOptions.Count == 0)
+            if (RequiresSelection && stepOptions.Count == 0)
             {
                 var message = $"No options were found for the required parameter '{_parameter.DisplayName}'.";
                 if (pickerType is InteractivePickerType.ProjectPicker)
                 {
                     message += " Run 'dotnet scaffold' from a directory containing a .NET project.";
+                }
+                else if (pickerType is InteractivePickerType.DynamicPicker)
+                {
+                    message += " Check that the Azure CLI is signed in to the intended tenant and that your account has access to the required resource.";
                 }
 
                 FailureResult = FlowStepResult.Failure(message);
@@ -187,7 +193,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             console ??= AnsiConsole.Console;
             converter ??= GetDisplayName;
             var choices = stepOptions.ToList();
-            if (!_parameter.Required && _parameter.PickerType is not InteractivePickerType.YesNo &&
+            if (!RequiresSelection && _parameter.PickerType is not InteractivePickerType.YesNo &&
                 !choices.Any(option => option.Name.Equals("None", StringComparison.OrdinalIgnoreCase) && option.Value == string.Empty))
             {
                 choices.Add(new StepOption { Name = "None", Value = string.Empty });

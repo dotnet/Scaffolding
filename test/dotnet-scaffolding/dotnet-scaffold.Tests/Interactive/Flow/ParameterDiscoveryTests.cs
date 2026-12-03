@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Internal;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Commands;
 using Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -47,6 +48,44 @@ public class ParameterDiscoveryTests
         Assert.Equal(FlowStepState.Failure, result.State);
         Assert.Contains(displayName, result.Message);
         Assert.Contains(expectedGuidance, result.Message);
+    }
+
+    [Theory]
+    [InlineData("entraIdUsernames")]
+    [InlineData("entraIdTenants")]
+    [InlineData("entraIdAppIds")]
+    public async Task EmptyEntraPicker_ReportsWhichRequiredParameterHasNoChoices(string propertyKey)
+    {
+        var options = new AspNetOptions();
+        var parameter = (propertyKey switch
+        {
+            "entraIdUsernames" => options.Username,
+            "entraIdTenants" => options.TenantId,
+            "entraIdAppIds" => options.ApplicationId,
+            _ => throw new ArgumentOutOfRangeException(nameof(propertyKey))
+        }).ToParameter();
+        var step = new ParameterBasedFlowStep(parameter, nextStep: null,
+            Mock.Of<IEnvironmentService>(), Mock.Of<IFileSystem>(), NullLogger.Instance);
+        var flow = new FlowRunner([step], new Dictionary<string, object> { [propertyKey] = new List<string>() },
+            nonInteractive: false);
+
+        var result = await step.RunAsync(flow.Context, CancellationToken.None);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains($"No options were found for the required parameter '{parameter.DisplayName}'.", result.Message);
+        Assert.Contains("Azure CLI", result.Message);
+    }
+
+    [Fact]
+    public void ExistingEntraApplicationPicker_DoesNotOfferSkipChoice()
+    {
+        var options = CreateApplicationOptions().Take(2).ToList();
+        var parameter = new AspNetOptions().ApplicationId.ToParameter();
+
+        var (result, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], parameter: parameter);
+
+        Assert.Same(options[0], result);
+        Assert.DoesNotContain("None", Assert.Single(frames));
     }
 
     [Theory]
@@ -168,9 +207,9 @@ public class ParameterDiscoveryTests
             })
             .ToList();
 
-    private static ParameterDiscovery CreateDiscovery(bool required = true) =>
+    private static ParameterDiscovery CreateDiscovery(bool required = true, Parameter? parameter = null) =>
         new(
-            new Parameter
+            parameter ?? new Parameter
             {
                 DisplayName = "Select Existing Application",
                 Name = "application",
@@ -181,7 +220,7 @@ public class ParameterDiscoveryTests
             Mock.Of<IEnvironmentService>());
 
     private static (StepOption? Result, List<string> Frames) ShowPicker(
-        List<StepOption> options, int width, int height, ConsoleKey[] inputKeys, bool required = true)
+        List<StepOption> options, int width, int height, ConsoleKey[] inputKeys, bool required = true, Parameter? parameter = null)
     {
         using var output = new StringWriter();
         var realConsole = AnsiConsole.Create(new AnsiConsoleSettings
@@ -220,7 +259,7 @@ public class ParameterDiscoveryTests
                 realConsole.Write(renderable);
             });
 
-        var prompt = CreateDiscovery(required).CreateSelectionPrompt(
+        var prompt = CreateDiscovery(required, parameter).CreateSelectionPrompt(
             options, new FlowNavigation { Back = true, Exit = true }, console: console.Object);
         var result = prompt.Raw.Show(console.Object);
 

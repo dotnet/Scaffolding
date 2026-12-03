@@ -132,23 +132,24 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         internal static string ResolveDatabaseProviderOptions(string databaseProviderString, bool useSqlite, bool isIdentity = false)
         {
-            if (!string.IsNullOrEmpty(databaseProviderString))
+            if (!useSqlite)
             {
-                var providers = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;
-                if (!providers.TryGetValue(databaseProviderString, out var provider))
-                {
-                    throw new InvalidOperationException($"Invalid database provider '{databaseProviderString}' provided.");
-                }
-
-                if (useSqlite && provider != DbProvider.SQLite)
-                {
-                    throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
-                }
+                return databaseProviderString;
             }
 
-            return useSqlite && string.IsNullOrEmpty(databaseProviderString) ? "sqlite" : databaseProviderString;
-        }
+            if (string.IsNullOrEmpty(databaseProviderString))
+            {
+                return "sqlite";
+            }
 
+            var providers = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;
+            if (!providers.TryGetValue(databaseProviderString, out var provider) || provider != DbProvider.SQLite)
+            {
+                throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
+            }
+
+            return databaseProviderString;
+        }
         internal static DbProvider ValidateDatabaseProvider(string databaseProviderString, ILogger logger, bool isIdentity = false)
         {
             var dbProviders = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;

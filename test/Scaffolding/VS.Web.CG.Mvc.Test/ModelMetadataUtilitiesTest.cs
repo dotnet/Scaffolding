@@ -181,7 +181,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
         public void ValidateCommandline_RejectsInvalidProviderOptions(bool useSqlite, string provider)
         {
             var common = new RazorPageGeneratorModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
-            var minimal = new MinimalApiGeneratorCommandLineModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
             var blazor = new BlazorWebCRUDGeneratorCommandLineModel
             {
                 ModelClass = "Product",
@@ -190,7 +189,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             };
 
             Assert.Throws<InvalidOperationException>(() => common.ValidateCommandline(logger.Object));
-            Assert.Throws<InvalidOperationException>(() => minimal.ValidateCommandline(logger.Object));
             Assert.Throws<InvalidOperationException>(() => blazor.ValidateCommandline());
         }
 
@@ -201,40 +199,66 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
         public void Clone_PreservesProviderSelection(bool useSqlite, string provider, DbProvider expected)
         {
             var common = new RazorPageGeneratorModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
-            var minimal = new MinimalApiGeneratorCommandLineModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
 
             var commonClone = common.Clone();
-            var minimalClone = minimal.Clone();
             Assert.Equal(provider, commonClone.DatabaseProviderString);
-            Assert.Equal(provider, minimalClone.DatabaseProviderString);
             commonClone.ValidateCommandline(logger.Object);
-            minimalClone.ValidateCommandline(logger.Object);
 
             Assert.Equal(expected, commonClone.DatabaseProvider);
-            Assert.Equal(expected, minimalClone.DatabaseProvider);
         }
 
         [Fact]
         public void Clone_PreservesConflictingProviderOptions()
         {
             var common = new RazorPageGeneratorModel { UseSqlite = true, DatabaseProviderString = "sqlserver" };
-            var minimal = new MinimalApiGeneratorCommandLineModel { UseSqlite = true, DatabaseProviderString = "sqlserver" };
 
             Assert.Throws<InvalidOperationException>(() => common.Clone().ValidateCommandline(logger.Object));
-            Assert.Throws<InvalidOperationException>(() => minimal.Clone().ValidateCommandline(logger.Object));
+        }
+
+        [Fact]
+        public void RazorPageUseSqLiteAlias_IsAvailable()
+        {
+            var command = new CommandLineApplication();
+            var parameters = typeof(RazorPageGeneratorModel).GetProperties()
+                .Where(p => p.CanWrite && (p.PropertyType == typeof(string) || p.PropertyType == typeof(bool)))
+                .Select(p => new ParameterDescriptor(p))
+                .ToArray();
+
+            foreach (var parameter in parameters)
+            {
+                parameter.AddCommandLineParameterTo(command);
+            }
+
+            Assert.Contains(command.Options, option => string.Equals(option.LongName, "useSqLite", StringComparison.Ordinal));
+            command.Execute(new[] { "--useSqLite" });
+            var instance = new RazorPageGeneratorModel();
+            foreach (var parameter in parameters)
+            {
+                parameter.Property.SetValue(instance, parameter.Value);
+            }
+
+            Assert.True(instance.UseSqlite);
         }
 
         [Theory]
         [InlineData("--useSqlite")]
         [InlineData("--useSqLite")]
         [InlineData("-sqlite")]
-        public void SqliteOptions_AreParsedForAllGeneratorModels(string option)
+        public void SqliteOptions_AreParsedForSupportedGeneratorModels(string option)
         {
             Assert.True(ParseOptions<RazorPageGeneratorModel>(option).UseSqlite);
-            Assert.True(ParseOptions<MinimalApiGeneratorCommandLineModel>(option).UseSqlite);
             Assert.True(ParseOptions<BlazorWebCRUDGeneratorCommandLineModel>(option).UseSqlite);
             Assert.True(ParseOptions<IdentityGeneratorCommandLineModel>(option).UseSqlite);
             Assert.True(ParseOptions<BlazorIdentityCommandLineModel>(option).UseSqlite);
+        }
+
+        [Theory]
+        [InlineData("--useSqlite")]
+        [InlineData("--useSqLite")]
+        [InlineData("-sqlite")]
+        public void SqliteOptions_AreRejectedForMinimalApi(string option)
+        {
+            Assert.Throws<CommandParsingException>(() => ParseOptions<MinimalApiGeneratorCommandLineModel>(option));
         }
 
         [Theory]

@@ -15,7 +15,9 @@ This project is part of ASP.NET Core. You can find samples, documentation and ge
 
 For Entity Framework scaffolding with `dotnet aspnet-codegenerator`, use
 `--databaseProvider sqlite` to select SQLite. The obsolete switches `--useSqlite`,
-`--useSqLite`, and `-sqlite` are also accepted.
+`--useSqLite`, and `-sqlite` are accepted by the generators that still expose
+legacy compatibility aliases; the Minimal API scaffolder intentionally does not
+accept them.
 
 Combining a SQLite switch with `--databaseProvider sqlite` is allowed (provider
 names are case-insensitive). Combining it with a different provider is rejected,

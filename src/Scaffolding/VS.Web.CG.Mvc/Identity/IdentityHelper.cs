@@ -4,7 +4,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.VisualStudio.Web.CodeGeneration;
 
 namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 {
@@ -13,6 +16,61 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
     /// </summary>
     internal static class IdentityHelper
     {
+        internal static void AddLoginPartialToLayout(IFileSystem fileSystem, string layoutPath, ILogger logger)
+        {
+            if (fileSystem.FileExists(layoutPath))
+            {
+                string layout = fileSystem.ReadAllText(layoutPath);
+                // Ignore comments without changing offsets into the original layout.
+                string markup = Regex.Replace(layout, @"@\*[\s\S]*?\*@|<!--[\s\S]*?-->",
+                    match => new string(' ', match.Length), RegexOptions.None, TimeSpan.FromSeconds(1));
+                if (markup.Contains("_LoginPartial", StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                // Only edit the standard template's standalone navbar container.
+                var containers = Regex.Matches(markup,
+                    @"^(?<indent>[ \t]*)<div[ \t]+class[ \t]*=[ \t]*(?<quote>[""'])(?<classes>[^""'\r\n]*)\k<quote>[ \t]*>[ \t]*(?=\r?$)",
+                    RegexOptions.Multiline, TimeSpan.FromSeconds(1))
+                    .Cast<Match>()
+                    .Where(match => match.Groups["classes"].Value
+                        .Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Contains("navbar-collapse"))
+                    .ToArray();
+
+                if (containers.Length == 1)
+                {
+                    var container = containers[0];
+                    string newline = layout.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+                    string indent = container.Groups["indent"].Value;
+                    string partial = indent + "    <partial name=\"_LoginPartial\" />";
+                    bool reversed = container.Groups["classes"].Value
+                        .Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Contains("flex-sm-row-reverse");
+                    if (reversed)
+                    {
+                        fileSystem.WriteAllText(layoutPath, layout.Insert(container.Index + container.Length, newline + partial));
+                        return;
+                    }
+
+                    // Normal flex rows need the login links after the growing navigation list.
+                    int contentStart = container.Index + container.Length;
+                    string content = markup.Substring(contentStart);
+                    var closing = Regex.Match(content, "^" + Regex.Escape(indent) + @"</div>[ \t]*(?=\r?$)",
+                        RegexOptions.Multiline, TimeSpan.FromSeconds(1));
+                    if (closing.Success && !Regex.IsMatch(content.Substring(0, closing.Index), @"<div\b",
+                        RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1)))
+                    {
+                        fileSystem.WriteAllText(layoutPath, layout.Insert(contentStart + closing.Index, partial + newline));
+                        return;
+                    }
+                }
+            }
+
+            logger.LogMessage(string.Format(MessageStrings.AddLoginPartialToLayout, layoutPath));
+        }
+
         internal static bool IsTypeDerivedFromIdentityUser(Type type)
         {
             var parentType = type.BaseType;

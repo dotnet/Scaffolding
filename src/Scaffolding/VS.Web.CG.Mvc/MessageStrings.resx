@@ -138,6 +138,9 @@
   <data name="DbContextOptionDesc" xml:space="preserve">
     <value>DbContext class to use.</value>
   </data>
+  <data name="AddLoginPartialToLayout" xml:space="preserve">
+    <value>Unable to automatically update layout '{0}'. Add &lt;partial name="_LoginPartial" /&gt; inside its navigation bar to display the Identity login and registration links.</value>
+  </data>
   <data name="DefaultLayoutSwitchDesc" xml:space="preserve">
     <value>Switch to specify that default layout should be used for the views.</value>
   </data>

@@ -225,6 +225,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 
             await AddTemplateFiles(templateModel);
             await AddStaticFiles(templateModel);
+
+            if (!templateModel.GenerateLayout)
+            {
+                IdentityHelper.AddLoginPartialToLayout(
+                    _fileSystem,
+                    Path.Combine(Path.GetDirectoryName(_projectContext.ProjectFullPath), templateModel.Layout),
+                    _logger);
+            }
         }
 
         /// <summary>

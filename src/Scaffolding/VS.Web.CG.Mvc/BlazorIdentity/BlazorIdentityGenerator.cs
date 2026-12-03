@@ -147,8 +147,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 return;
             }
 
-            var blazorTemplateModel = await ValidateAndBuild(model);
+            // Resolve files to modify before ValidateAndBuild, which writes the user class, DbContext and connection string.
             PrepareFileModifications();
+            var blazorTemplateModel = await ValidateAndBuild(model);
             ExecuteTemplates(blazorTemplateModel);
             AddStaticFiles(blazorTemplateModel);
             AddReadmeFile(blazorTemplateModel.BaseOutputPath);

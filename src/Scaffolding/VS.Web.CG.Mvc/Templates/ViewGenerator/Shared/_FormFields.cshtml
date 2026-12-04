@@ -8,7 +8,7 @@
 @:@@model @Model.ViewDataTypeName
 @:
 @:@@{
-    @:if (ViewData["IsEditForm"] is not bool isEdit)
+    @:if (!(ViewData["IsEditForm"] is bool isEdit))
     @:{
         @:throw new System.InvalidOperationException("_FormFields.cshtml requires a Boolean IsEditForm value in ViewData.");
     @:}

@@ -123,7 +123,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
                     <TargetFramework>{AppContext.TargetFrameworkName.Replace(".NETCoreApp,Version=v", "net")}</TargetFramework>
-                    <ImplicitUsings>enable</ImplicitUsings>
+                    <LangVersion>8.0</LangVersion>
                     <NuGetAudit>false</NuGetAudit>
                   </PropertyGroup>
                   <ItemGroup>
@@ -133,53 +133,105 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 """);
             File.WriteAllText(Path.Combine(files.Root, "Views", "_ViewImports.cshtml"),
                 "@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers");
-            files.Add("Program.cs", """
+            files.Add("Program.cs", """"
+                using System;
+                using System.Collections.Generic;
+                using System.Linq;
                 using System.Net;
+                using System.Net.Http;
                 using System.Text.RegularExpressions;
-                using Example;
+                using System.Threading.Tasks;
+                using Microsoft.AspNetCore.Builder;
+                using Microsoft.AspNetCore.Hosting;
+                using Microsoft.AspNetCore.Http;
                 using Microsoft.AspNetCore.Mvc;
                 using Microsoft.AspNetCore.Mvc.Rendering;
+                using Microsoft.Extensions.DependencyInjection;
+                using Microsoft.Extensions.Logging;
 
-                var builder = WebApplication.CreateBuilder(args);
-                builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
-                builder.Logging.ClearProviders();
-                builder.Services.AddControllersWithViews();
-                await using var app = builder.Build();
-                app.Use(async (context, next) =>
+                internal static class Program
                 {
-                    try { await next(context); }
-                    catch (InvalidOperationException ex) when (ex.Message.Contains("IsEditForm"))
+                    public static async Task Main(string[] args)
                     {
-                        context.Response.StatusCode = 500;
-                        await context.Response.WriteAsync(ex.Message);
+                        var builder = WebApplication.CreateBuilder(args);
+                        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+                        builder.Logging.ClearProviders();
+                        builder.Services.AddControllersWithViews();
+                        await using var app = builder.Build();
+                        app.Use(async (context, next) =>
+                        {
+                            try { await next(context); }
+                            catch (InvalidOperationException ex) when (ex.Message.Contains("IsEditForm"))
+                            {
+                                context.Response.StatusCode = 500;
+                                await context.Response.WriteAsync(ex.Message);
+                            }
+                        });
+                        app.MapDefaultControllerRoute();
+                        await app.StartAsync();
+                        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+                        foreach (var action in new[] { "Create", "Edit" })
+                        {
+                            await VerifyForm(client, action);
+                        }
+                        foreach (var action in new[] { "MissingMode", "InvalidMode" })
+                        {
+                            using var response = await client.GetAsync("/Products/" + action);
+                            if (response.StatusCode != HttpStatusCode.InternalServerError ||
+                                !(await response.Content.ReadAsStringAsync()).Contains("IsEditForm"))
+                            {
+                                throw new InvalidOperationException($"{action} should reject missing or invalid IsEditForm.");
+                            }
+                        }
+                        await app.StopAsync();
                     }
-                });
-                app.MapDefaultControllerRoute();
-                await app.StartAsync();
-                using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-                foreach (var action in new[] { "Create", "Edit" })
-                {
-                    var isEdit = action == "Edit";
-                    var html = await client.GetStringAsync("/Products/" + action);
-                    if (!html.Contains($"action=\"/Products/{action}\"") ||
-                        !html.Contains("name=\"Name\"") || !html.Contains("name=\"IsActive\"") ||
-                        !html.Contains("value=\"1\">Fruit</option>") ||
-                        Regex.IsMatch(html, "<input type=\"hidden\"[^>]* name=\"Id\"") != isEdit ||
-                        html.Contains("data-valmsg-for=\"CategoryId\"") != isEdit)
+
+                    private static async Task VerifyForm(HttpClient client, string action)
                     {
-                        throw new InvalidOperationException($"Unexpected form fields for {action}.");
+                        var isEdit = action == "Edit";
+                        var path = "/Products/" + action;
+                        var html = await client.GetStringAsync(path);
+                        var id = HiddenValue(html, "Id");
+                        if (!html.Contains($"action=\"{path}\" method=\"post\"") ||
+                            !html.Contains("name=\"Name\"") || !html.Contains("name=\"IsActive\"") ||
+                            !html.Contains("value=\"1\">Fruit</option>") ||
+                            id != (isEdit ? "1" : "") ||
+                            html.Contains("data-valmsg-for=\"CategoryId\"") != isEdit)
+                        {
+                            throw new InvalidOperationException($"Unexpected form fields for {action}.");
+                        }
+
+                        var token = HiddenValue(html, "__RequestVerificationToken");
+                        if (token.Length == 0)
+                        {
+                            throw new InvalidOperationException($"Missing antiforgery token for {action}.");
+                        }
+                        var fields = new Dictionary<string, string>
+                        {
+                            ["__RequestVerificationToken"] = token,
+                            ["Name"] = "Pear",
+                            ["IsActive"] = "true",
+                            ["CategoryId"] = "1"
+                        };
+                        if (isEdit)
+                        {
+                            fields["Id"] = id;
+                        }
+                        using var content = new FormUrlEncodedContent(fields);
+                        using var response = await client.PostAsync(path, content);
+                        response.EnsureSuccessStatusCode();
+                        if (await response.Content.ReadAsStringAsync() != $"{action}:{(isEdit ? 1 : 0)}:Pear:True:1")
+                        {
+                            throw new InvalidOperationException($"Incorrect model binding for {action}.");
+                        }
+                    }
+
+                    private static string HiddenValue(string html, string name)
+                    {
+                        var input = Regex.Match(html, $@"<input\b(?=[^>]*\btype=""hidden"")(?=[^>]*\bname=""{name}"")[^>]*>");
+                        return WebUtility.HtmlDecode(Regex.Match(input.Value, @"\bvalue=""([^""]*)""").Groups[1].Value);
                     }
                 }
-                foreach (var action in new[] { "MissingMode", "InvalidMode" })
-                {
-                    using var response = await client.GetAsync("/Products/" + action);
-                    if (response.StatusCode != HttpStatusCode.InternalServerError ||
-                        !(await response.Content.ReadAsStringAsync()).Contains("IsEditForm"))
-                    {
-                        throw new InvalidOperationException($"{action} should reject missing or invalid IsEditForm.");
-                    }
-                }
-                await app.StopAsync();
 
                 namespace Example
                 {
@@ -187,6 +239,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                     {
                         public IActionResult Create() => Form(null);
                         public IActionResult Edit() => Form(new Product { Id = 1, Name = "Apple", CategoryId = 1 });
+                        [HttpPost, ValidateAntiForgeryToken]
+                        public IActionResult Create(Product product) => Submitted("Create", product);
+                        [HttpPost, ValidateAntiForgeryToken]
+                        public IActionResult Edit(Product product) => Submitted("Edit", product);
                         public IActionResult MissingMode() => PartialView("_FormFields");
                         public IActionResult InvalidMode()
                         {
@@ -199,6 +255,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                             ViewBag.CategoryId = new SelectList(new[] { new { Id = 1, Name = "Fruit" } }, "Id", "Name");
                             return View(product);
                         }
+
+                        private IActionResult Submitted(string action, Product product) => ModelState.IsValid
+                            ? Content($"{action}:{product.Id}:{product.Name}:{product.IsActive}:{product.CategoryId}")
+                            : (IActionResult)BadRequest(ModelState);
                     }
 
                     public class Product
@@ -209,7 +269,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                         public int CategoryId { get; set; }
                     }
                 }
-                """);
+                """");
 
             var startInfo = new ProcessStartInfo(DotNetMuxer.MuxerPathOrDefault())
             {

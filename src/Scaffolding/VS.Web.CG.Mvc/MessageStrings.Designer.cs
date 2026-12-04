@@ -88,7 +88,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Multiple directly referenced projects contain the Blazor Identity modification file &apos;{0}&apos;: {1}. Keep the file in the target project or ensure that only one directly referenced project contains it..
+        ///   Looks up a localized string similar to The required Blazor Identity modification file &apos;{0}&apos; was found only in directly referenced projects: {1}. This project layout is not currently supported. Blazor Identity scaffolding currently requires &apos;{0}&apos; in the target project. No files were generated..
         /// </summary>
         internal static string BlazorIdentityFileAmbiguous {
             get {
@@ -106,7 +106,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Could not find the required Blazor Identity modification file &apos;{0}&apos; in the target project &apos;{1}&apos; or any directly referenced project..
+        ///   Looks up a localized string similar to Could not find the required Blazor Identity modification file &apos;{0}&apos; in the target project &apos;{1}&apos; or any directly referenced project. No files were generated..
         /// </summary>
         internal static string BlazorIdentityRequiredFileNotFound {
             get {
@@ -115,7 +115,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
         }
 
         /// <summary>
-        ///   Looks up a localized string similar to Could not find the target project &apos;{0}&apos; in the current workspace..
+        ///   Looks up a localized string similar to Multiple files named &apos;{0}&apos; were found in the target project &apos;{1}&apos;: {2}. Blazor Identity scaffolding requires exactly one such file in the target project. No files were generated..
+        /// </summary>
+        internal static string BlazorIdentityTargetFilesAmbiguous {
+            get {
+                return ResourceManager.GetString("BlazorIdentityTargetFilesAmbiguous", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Could not find the target project &apos;{0}&apos; in the current workspace. No files were generated..
         /// </summary>
         internal static string BlazorIdentityTargetProjectNotFound {
             get {

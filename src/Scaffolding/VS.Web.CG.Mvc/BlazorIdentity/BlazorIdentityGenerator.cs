@@ -455,10 +455,23 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
         {
             ArgumentNullException.ThrowIfNull(targetProject);
 
-            var targetDocument = targetProject.GetDocumentFromName(fileName, fileSystem);
-            if (targetDocument is not null)
+            var targetFiles = FindProjectFiles(targetProject, fileName)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+            if (targetFiles.Length > 1)
             {
-                return targetDocument;
+                throw new InvalidOperationException(
+                    string.Format(
+                        MessageStrings.BlazorIdentityTargetFilesAmbiguous,
+                        fileName,
+                        targetProject.FilePath,
+                        string.Join(", ", targetFiles)));
+            }
+
+            if (targetFiles.Length == 1)
+            {
+                var targetFile = targetFiles[0];
+                return targetProject.AddDocument(targetFile, fileSystem.ReadAllText(targetFile));
             }
 
             if (!required)
@@ -474,7 +487,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     .Select(path => NormalizeProjectPath(path, targetProjectDirectory)),
                 pathComparer);
 
-            var candidateDocuments = new List<Document>();
+            var candidateProjects = new HashSet<string>(pathComparer);
             foreach (var projectReference in projectReferenceInformation ?? Enumerable.Empty<ProjectReferenceInformation>())
             {
                 if (string.IsNullOrWhiteSpace(projectReference.FullPath))
@@ -491,38 +504,74 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 var referencedProject = targetProject.Solution.Projects.FirstOrDefault(
                     project => !string.IsNullOrEmpty(project.FilePath) &&
                         pathComparer.Equals(Path.GetFullPath(project.FilePath), projectPath));
-                var document = referencedProject.GetDocumentFromName(fileName, fileSystem);
-                if (document is not null)
+                if (referencedProject is not null && FindProjectFiles(referencedProject, fileName).Any())
                 {
-                    candidateDocuments.Add(document);
+                    candidateProjects.Add(referencedProject.FilePath);
                 }
             }
 
-            var distinctCandidates = candidateDocuments
-                .GroupBy(document => Path.GetFullPath(document.Name), pathComparer)
-                .Select(group => group.First())
-                .ToList();
-            if (distinctCandidates.Count == 1)
+            if (candidateProjects.Count == 1)
             {
                 throw new InvalidOperationException(
                     string.Format(
                         MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
                         fileName,
-                        distinctCandidates[0].Project.FilePath,
+                        candidateProjects.Single(),
                         targetProject.FilePath));
             }
 
-            if (distinctCandidates.Count > 1)
+            if (candidateProjects.Count > 1)
             {
-                var projectPaths = string.Join(
-                    ", ",
-                    distinctCandidates.Select(document => document.Project.FilePath).OrderBy(path => path, pathComparer));
+                var projectPaths = string.Join(", ", candidateProjects.OrderBy(path => path, pathComparer));
                 throw new InvalidOperationException(
                     string.Format(MessageStrings.BlazorIdentityFileAmbiguous, fileName, projectPaths));
             }
 
             throw new InvalidOperationException(
                 string.Format(MessageStrings.BlazorIdentityRequiredFileNotFound, fileName, targetProject.FilePath));
+        }
+
+        private static IEnumerable<string> FindProjectFiles(Microsoft.CodeAnalysis.Project project, string fileName)
+        {
+            var projectDirectory = Path.GetDirectoryName(project.FilePath);
+            var requestedPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            var requestedName = Path.GetFileName(requestedPath);
+            var hasRequestedDirectory = !string.Equals(requestedPath, requestedName, StringComparison.OrdinalIgnoreCase);
+            var directories = new Stack<string>();
+            directories.Push(projectDirectory);
+
+            while (directories.Count > 0)
+            {
+                var directory = directories.Pop();
+                var files = Directory.EnumerateFiles(directory).ToArray();
+                var containsProject = files.Any(path =>
+                    string.Equals(Path.GetExtension(path), ".csproj", StringComparison.OrdinalIgnoreCase));
+                var isProjectDirectory = string.Equals(directory, projectDirectory, StringComparison.Ordinal);
+                if (isProjectDirectory ? !containsProject : containsProject)
+                {
+                    continue;
+                }
+
+                foreach (var path in files)
+                {
+                    if (string.Equals(Path.GetFileName(path), requestedName, StringComparison.OrdinalIgnoreCase) &&
+                        (!hasRequestedDirectory ||
+                         path.EndsWith(Path.DirectorySeparatorChar + requestedPath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        yield return path;
+                    }
+                }
+
+                foreach (var childDirectory in Directory.EnumerateDirectories(directory))
+                {
+                    var directoryName = Path.GetFileName(childDirectory);
+                    if (!string.Equals(directoryName, "bin", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(directoryName, "obj", StringComparison.OrdinalIgnoreCase))
+                    {
+                        directories.Push(childDirectory);
+                    }
+                }
+            }
         }
 
         private static string NormalizeProjectPath(string projectPath, string basePath)

@@ -92,6 +92,238 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Fact]
+        public void ResolveDocumentToModifyRejectsNestedReferencedProject()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "MauiApp.Web");
+            var shared = AddProject(workspace, Path.GetDirectoryName(target.FilePath), "MauiApp.Shared");
+            var sharedRoutes = AddFile(shared, "Routes.razor");
+            var sharedNavMenuCss = AddFile(shared, "Layout", "NavMenu.razor.css");
+            var projectReferences = CreateProjectReferences(shared);
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    projectReferences,
+                    new[] { shared.FilePath },
+                    required: true));
+
+            Assert.Contains("not currently supported", exception.Message);
+            Assert.Contains(shared.FilePath, exception.Message);
+            Assert.Contains(target.FilePath, exception.Message);
+            Assert.Contains("No files were generated", exception.Message);
+            Assert.Null(BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                projectReferences,
+                new[] { shared.FilePath },
+                required: false));
+            Assert.True(File.Exists(sharedRoutes));
+            Assert.True(File.Exists(sharedNavMenuCss));
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyIgnoresNestedProjectThatIsNotDirectlyReferenced()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var nested = AddProject(workspace, Path.GetDirectoryName(target.FilePath), "Nested");
+            AddFile(nested, "Routes.razor");
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    CreateProjectReferences(nested),
+                    Array.Empty<string>(),
+                    required: true));
+
+            Assert.Contains("Could not find", exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyDoesNotTreatAppRoutesAsRoutes()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var shared = AddProject(workspace, fileProvider.Root, "Shared");
+            AddFile(target, "Components", "AppRoutes.razor");
+            AddFile(shared, "Routes.razor");
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    CreateProjectReferences(shared),
+                    new[] { shared.FilePath },
+                    required: true));
+
+            Assert.Contains("not currently supported", exception.Message);
+            Assert.Contains(shared.FilePath, exception.Message);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifySelectsExactRoutesName()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            AddFile(target, "Components", "AppRoutes.razor");
+            var routes = AddFile(target, "Components", "Routes.razor");
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "Routes.razor",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: true);
+
+            Assert.Equal(routes, result.Name);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyMatchesNavMenuCssExactly()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            AddFile(target, "Components", "OtherNavMenu.razor.css");
+
+            Assert.Null(BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: false));
+
+            var navMenuCss = AddFile(target, "Components", "NavMenu.razor.css");
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: false);
+
+            Assert.Equal(navMenuCss, result.Name);
+        }
+
+        [Theory]
+        [InlineData("obj")]
+        [InlineData("bin")]
+        [InlineData("OBJ")]
+        public void ResolveDocumentToModifyIgnoresBuildDirectories(string directory)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            AddFile(target, directory, "Routes.razor");
+            AddFile(target, "Components", directory, "Routes.razor");
+            AddFile(target, directory, "NavMenu.razor.css");
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    Array.Empty<ProjectReferenceInformation>(),
+                    Array.Empty<string>(),
+                    required: true));
+
+            Assert.Contains("Could not find", exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
+            Assert.Null(BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: false));
+        }
+
+        [Theory]
+        [InlineData("Routes.razor", true)]
+        [InlineData("NavMenu.razor.css", false)]
+        public void ResolveDocumentToModifyRejectsDuplicateTargetFiles(string fileName, bool required)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var first = AddFile(target, "Components", fileName);
+            var second = AddFile(target, "Other", fileName);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    fileName,
+                    new DefaultFileSystem(),
+                    Array.Empty<ProjectReferenceInformation>(),
+                    Array.Empty<string>(),
+                    required));
+
+            Assert.Contains("Multiple files", exception.Message);
+            Assert.Contains(first, exception.Message);
+            Assert.Contains(second, exception.Message);
+            Assert.Contains(target.FilePath, exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
+        }
+
+        [Theory]
+        [InlineData("Components\\_Imports.razor", "_Imports.razor")]
+        [InlineData("Components\\App.razor", "App.razor")]
+        public void ResolveDocumentToModifyPreservesConfiguredRelativePath(string fileName, string baseName)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            AddFile(target, "Other", baseName);
+            var expected = AddFile(target, "Components", baseName);
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                fileName,
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: false);
+
+            Assert.Equal(expected, result.Name);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyMatchesNamesIgnoringCase()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var routes = AddFile(target, "Components", "rOuTeS.razor");
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "Routes.razor",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: true);
+
+            Assert.Equal(routes, result.Name);
+        }
+
+        [Fact]
         public async Task GenerateCodeFailsBeforeWritingFilesWhenRoutesIsInSharedProject()
         {
             using var fileProvider = new TemporaryFileProvider();
@@ -186,6 +418,35 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
             Assert.Contains("Could not find", exception.Message);
             Assert.Contains("Routes.razor", exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifySkipsUnloadedDirectReference()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var unloaded = AddProject(workspace, fileProvider.Root, "Unloaded");
+            var shared = AddProject(workspace, fileProvider.Root, "Shared");
+            AddFile(unloaded, "Routes.razor");
+            AddFile(shared, "Routes.razor");
+            var projectReferences = CreateProjectReferences(unloaded, shared);
+            Assert.True(workspace.TryApplyChanges(workspace.CurrentSolution.RemoveProject(unloaded.Id)));
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    projectReferences,
+                    new[] { unloaded.FilePath, shared.FilePath },
+                    required: true));
+
+            Assert.Contains("not currently supported", exception.Message);
+            Assert.Contains(shared.FilePath, exception.Message);
+            Assert.DoesNotContain(unloaded.FilePath, exception.Message);
         }
 
         [Fact]
@@ -210,9 +471,37 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                     new[] { shared.FilePath, theme.FilePath },
                     required: true));
 
-            Assert.Contains("Multiple directly referenced projects", exception.Message);
+            Assert.Contains("found only in directly referenced projects", exception.Message);
             Assert.Contains(shared.FilePath, exception.Message);
             Assert.Contains(theme.FilePath, exception.Message);
+            Assert.Contains("not currently supported", exception.Message);
+            Assert.Contains("requires 'Routes.razor' in the target project", exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
+            Assert.DoesNotContain("only one directly referenced project", exception.Message);
+        }
+
+        [Fact]
+        public async Task GenerateCodeReportsMissingTargetProjectBeforeWritingFiles()
+        {
+            using var workspace = new AdhocWorkspace();
+            var projectContext = new Mock<IProjectContext>();
+            projectContext.SetupGet(p => p.AssemblyName).Returns("MissingWeb");
+            var generator = new BlazorIdentityGenerator(
+                Mock.Of<IApplicationInfo>(),
+                Mock.Of<IModelTypesLocator>(),
+                Mock.Of<ILogger>(),
+                new DefaultFileSystem(),
+                Mock.Of<IFilesLocator>(),
+                projectContext.Object,
+                Mock.Of<IEntityFrameworkService>(),
+                Mock.Of<ICodeGenAssemblyLoadContext>(),
+                workspace);
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+                () => generator.GenerateCode(new BlazorIdentityCommandLineModel()));
+
+            Assert.Contains("Could not find the target project 'MissingWeb'", exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
         }
 
         [Fact]

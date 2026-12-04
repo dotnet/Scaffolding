@@ -39,6 +39,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
                     .Concat(new[] { typeof(RazorTemplateBase).Assembly.Location, typeof(IdentityGeneratorTemplateModel2).Assembly.Location })
+                    .Where(path => path != typeof(DbProvider).Assembly.Location)
                     .Distinct();
                 var compilation = CSharpCompilation.Create(Path.GetRandomFileName(),
                     new[] { CSharpSyntaxTree.ParseText(source) },

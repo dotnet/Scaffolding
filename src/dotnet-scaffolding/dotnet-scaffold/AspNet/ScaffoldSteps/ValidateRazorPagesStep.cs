@@ -5,6 +5,7 @@ using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Core.Steps;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
+using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
@@ -14,6 +15,7 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Telemetry;
 using Microsoft.Extensions.Logging;
 using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 using Constants = Microsoft.DotNet.Scaffolding.Internal.Constants;
+using Project = Microsoft.CodeAnalysis.Project;
 
 namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
 
@@ -89,7 +91,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
 
         //initialize RazorPageModel
         _logger.LogInformation("Initializing scaffolding model...");
-        var razorPageModel = await GetRazorPageModelAsync(context, razorPagesSettings);
+        var razorPageModel = await GetRazorPageModelAsync(context, razorPagesSettings, cancellationToken);
         if (razorPageModel is null)
         {
             _logger.LogError("An error occurred.");
@@ -102,7 +104,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         }
 
         //Install packages and add a DbContext (if needed)
-        if (razorPageModel.DbContextInfo.EfScenario)
+        if (razorPageModel.DbContextInfo.EfScenario && !razorPageModel.UsesReferencedDbContext)
         {
             var dbContextProperties = AspNetDbContextHelper.GetDbContextProperties(razorPagesSettings.Project, razorPageModel.DbContextInfo);
             if (dbContextProperties is not null)
@@ -184,15 +186,76 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         };
     }
 
+    internal static Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)> ResolveReferencedProjectsAsync(
+        string projectPath, string? modelName, string? contextName, ILogger logger, CancellationToken cancellationToken = default,
+        Func<CancellationToken, Task<Project>>? loadProject = null, string? targetFramework = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        projectPath = Path.GetFullPath(projectPath);
+        if (!string.IsNullOrEmpty(contextName) && !HasProjectReferences(projectPath, targetFramework))
+        {
+            contextName = null;
+        }
+
+        return ReferencedProjectModelResolver.ResolveAsync(projectPath, modelName, contextName, logger, cancellationToken, loadProject, targetFramework);
+    }
+
+    private static bool HasProjectReferences(string projectPath, string? targetFramework)
+    {
+        using var collection = new Microsoft.Build.Evaluation.ProjectCollection();
+        var properties = new Dictionary<string, string>();
+        if (!string.IsNullOrEmpty(targetFramework))
+        {
+            properties["TargetFramework"] = targetFramework;
+        }
+
+        return collection.LoadProject(projectPath, properties, null).GetItems("ProjectReference").Count != 0;
+    }
+
+    internal Func<string, ILogger, Task<(ProjectInfo Info, IEnumerable<Microsoft.CodeAnalysis.ISymbol> Classes)>>? LoadLocalProject { get; set; }
+    internal Func<CancellationToken, Task<Project>>? LoadReferencedProject { get; set; }
+
+    // Called after local project initialization, keeping MSBuild types off the initializer's JIT path.
+    private async Task<(ReferencedProjectLookupResult Model, ReferencedProjectLookupResult Context)?> ResolveAtBoundaryAsync(
+        string projectPath, string? modelName, string? contextName, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(modelName) && string.IsNullOrEmpty(contextName))
+        {
+            return await ReferencedProjectModelResolver.ResolveAsync(projectPath, null, null, _logger, cancellationToken);
+        }
+
+        try
+        {
+            var targetFramework = new Microsoft.DotNet.Scaffolding.Roslyn.Services.MSBuildProjectService(Path.GetFullPath(projectPath)).GetLowestTargetFramework();
+            return await ResolveReferencedProjectsAsync(projectPath, modelName, contextName, _logger, cancellationToken, LoadReferencedProject, targetFramework);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Build.Exceptions.InvalidProjectFileException)
+        {
+            _logger.LogError(ex, "Referenced project lookup failed for {Project}", projectPath);
+        }
+        return null;
+    }
+
+    private async Task<(ProjectInfo Info, IEnumerable<Microsoft.CodeAnalysis.ISymbol> Classes)> LoadLocalProjectAsync(string projectPath)
+    {
+        var info = ClassAnalyzers.GetProjectInfo(projectPath, _logger);
+        var classes = info.CodeService is null ? [] : await info.CodeService.GetAllClassSymbolsAsync();
+        return (info, classes);
+    }
+
     /// <summary>
     /// Initializes and returns the RazorPageModel for scaffolding.
     /// </summary>
     /// <param name="context">The scaffolder context.</param>
     /// <param name="settings">The validated CRUD settings.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>A task that represents the asynchronous operation, with the RazorPageModel as the result.</returns>
-    private async Task<RazorPageModel?> GetRazorPageModelAsync(ScaffolderContext context, CrudSettings settings)
+    private async Task<RazorPageModel?> GetRazorPageModelAsync(ScaffolderContext context, CrudSettings settings, CancellationToken cancellationToken)
     {
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+        var local = LoadLocalProject is null
+            ? await LoadLocalProjectAsync(settings.Project)
+            : await LoadLocalProject(settings.Project, _logger);
+        var projectInfo = local.Info;
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         var projectDirectory = Path.GetDirectoryName(projectInfo.ProjectPath);
         if (projectInfo is null || projectInfo.CodeService is null || string.IsNullOrEmpty(projectDirectory))
@@ -202,8 +265,31 @@ internal class ValidateRazorPagesStep : ScaffoldStep
 
         //find and set --model class properties
         ModelInfo? modelInfo = null;
-        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
+        var allClasses = local.Classes;
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
+        var localContext = allClasses.FirstOrDefault(x => x.Name.Equals(settings.DataContext, StringComparison.OrdinalIgnoreCase));
+        var lookup = await ResolveAtBoundaryAsync(settings.Project,
+            modelClassSymbol is null ? settings.Model : null,
+            localContext is null ? settings.DataContext : null, cancellationToken);
+        if (lookup is null)
+        {
+            if (modelClassSymbol is null)
+            {
+                _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
+            }
+
+            return null;
+        }
+
+        var referenced = lookup.Value;
+        if (referenced.Model.Status == ReferencedProjectLookupStatus.Ambiguous ||
+            referenced.Context.Status == ReferencedProjectLookupStatus.Ambiguous)
+        {
+            return null;
+        }
+
+        modelClassSymbol ??= referenced.Model.Symbol;
+
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
         {
             _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'") ;
@@ -227,9 +313,31 @@ internal class ValidateRazorPagesStep : ScaffoldStep
 
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
-            var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
-            dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider, modelInfo);
-            dbContextInfo.EfScenario = true;
+            if (referenced.Context.Status == ReferencedProjectLookupStatus.Found)
+            {
+                var symbol = referenced.Context.Symbol!;
+                var setName = ReferencedProjectModelResolver.FindDbSetName(symbol, modelInfo.ModelFullName, referenced.Context.Compilation!);
+                if (setName is null)
+                {
+                    _logger.LogError($"Referenced DbContext '{symbol.ToDisplayString()}' from project '{symbol.ContainingAssembly.Name}' has no DbSet for '{modelInfo.ModelFullName}' accessible as an instance property with an accessible getter. Add a DbSet<{modelInfo.ModelFullName}> as a public instance property with a public getter to that DbContext before scaffolding.");
+                    return null;
+                }
+
+                dbContextInfo = new DbContextInfo
+                {
+                    DbContextClassName = symbol.Name,
+                    DbContextNamespace = symbol.ContainingNamespace.IsGlobalNamespace ? string.Empty : symbol.ContainingNamespace.ToDisplayString(),
+                    DatabaseProvider = settings.DatabaseProvider,
+                    EntitySetVariableName = setName,
+                    EfScenario = true
+                };
+                _logger.LogInformation($"Using existing DbContext '{symbol.ToDisplayString()}' from project '{symbol.ContainingAssembly.Name}'. Make sure it is registered in the web app's services.");
+            }
+            else
+            {
+                dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, localContext, dbContextClassName, settings.DatabaseProvider, modelInfo);
+                dbContextInfo.EfScenario = true;
+            }
         }
 
         string razorPageNamespace = string.Empty;
@@ -243,7 +351,9 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         {
             ProjectInfo = projectInfo,
             ModelInfo = modelInfo,
+            ModelTypeFullName = modelClassSymbol.ToDisplayString(Microsoft.CodeAnalysis.SymbolDisplayFormat.FullyQualifiedFormat),
             DbContextInfo = dbContextInfo,
+            UsesReferencedDbContext = referenced.Context.Status == ReferencedProjectLookupStatus.Found,
             PageType = settings.Page,
             RazorPageNamespace = razorPageNamespace
         };
@@ -252,7 +362,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         {
             scaffoldingModel.ProjectInfo.CodeChangeOptions =
             [
-                scaffoldingModel.DbContextInfo.EfScenario ? "EfScenario" : string.Empty
+                scaffoldingModel.DbContextInfo.EfScenario && !scaffoldingModel.UsesReferencedDbContext ? "EfScenario" : string.Empty
             ];
         }
 

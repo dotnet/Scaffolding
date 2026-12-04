@@ -98,6 +98,8 @@ public class EntraIdTenantIdentityPipelineTests
 
         Assert.Equal(expectedSuccess, await scaffolder.ExecuteAsync(context));
 
+        files.Verify(f => f.ReadAllText(Path.Combine("project", "appsettings.json")), Times.Never);
+        files.Verify(f => f.WriteAllText(Path.Combine("project", "appsettings.json"), It.IsAny<string>()), Times.Never);
         registration.Verify(s => s.ExecuteAsync(It.IsAny<ScaffolderContext>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.False(context.Properties.ContainsKey("ClientSecret"));
         Assert.Equal(readExitCode == 0 ? 2 : 1, commands.Count);

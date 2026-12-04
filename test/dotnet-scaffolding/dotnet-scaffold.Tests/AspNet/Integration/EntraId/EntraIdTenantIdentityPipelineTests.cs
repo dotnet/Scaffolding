@@ -34,11 +34,9 @@ public class EntraIdTenantIdentityPipelineTests
     {
         var files = new Mock<IFileSystem>();
         var projectPath = Path.Combine("project", "Test.csproj");
-        var settingsPath = Path.Combine("project", "appsettings.json");
+        var settingsPath = Path.Combine("project", "appsettings.Development.json");
         files.Setup(f => f.FileExists(projectPath)).Returns(true);
         files.Setup(f => f.DirectoryExists("project")).Returns(true);
-        files.Setup(f => f.EnumerateFiles("project", "appsettings.json", SearchOption.AllDirectories))
-            .Returns(new[] { settingsPath });
         files.Setup(f => f.FileExists(settingsPath)).Returns(true);
         files.Setup(f => f.ReadAllText(settingsPath)).Returns("""{"Keep":"original"}""");
         string? writtenSettings = null;

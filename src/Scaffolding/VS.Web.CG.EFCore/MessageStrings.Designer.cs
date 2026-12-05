@@ -273,6 +273,16 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore {
             }
         }
         
+        internal static string EmbeddedResourceBuildOutputMissing
+        {
+            get { return ResourceManager.GetString("EmbeddedResourceBuildOutputMissing", resourceCulture); }
+        }
+
+        internal static string EmbeddedResourceBuildOutputPathMissing
+        {
+            get { return ResourceManager.GetString("EmbeddedResourceBuildOutputPathMissing", resourceCulture); }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to Instance of type {0} could not be cast to DbContext.
         /// </summary>

@@ -23,6 +23,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.CommandLine
         /// </summary>
         public string ShortName { get; set; }
         /// <summary>
+        /// An optional alternative long name, passed with the prefix --.
+        /// </summary>
+        public string Alias { get; set; }
+        /// <summary>
         /// Help string shown for the option.
         /// </summary>
         public string Description { get; set; }

@@ -66,6 +66,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             // Discover the parameter value using ParameterDiscovery
             ParameterDiscovery paraDiscovery = new ParameterDiscovery(Parameter, _fileSystem, _environmentService);
             var parameterValue = await paraDiscovery.DiscoverAsync(context);
+            if (paraDiscovery.FailureResult is { } failure)
+            {
+                return failure;
+            }
+
             if (string.Equals(parameterValue, FlowNavigation.BackInputToken, StringComparison.OrdinalIgnoreCase))
             {
                 return FlowStepResult.Back;

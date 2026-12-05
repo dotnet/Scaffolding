@@ -534,10 +534,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 }
 
             }
-            //get all types and return the one with the same name. There should be no duplicates so only one should match.
-            return _reflectedTypesProvider.GetAllTypesInProject().FirstOrDefault(
-                r => r.Name.Equals(type, StringComparison.OrdinalIgnoreCase) ||
-                     r.FullName.Equals(type, StringComparison.OrdinalIgnoreCase));
+            bool MatchesTypeName(Type r) =>
+                r.Name.Equals(type, StringComparison.OrdinalIgnoreCase) ||
+                r.FullName.Equals(type, StringComparison.OrdinalIgnoreCase);
+
+            var localType = _reflectedTypesProvider.GetAllTypesInProject(throwOnError: true).FirstOrDefault(MatchesTypeName);
+            if (localType != null || _projectContext.ProjectReferenceInformation == null)
+            {
+                return localType;
+            }
+
+            return _projectContext.ProjectReferenceInformation
+                .SelectMany(reference => _loader.LoadFromName(new System.Reflection.AssemblyName(reference.AssemblyName)).GetExportedTypes())
+                .FirstOrDefault(MatchesTypeName);
         }
 
         private void ValidateCommandLine(IdentityGeneratorCommandLineModel model)

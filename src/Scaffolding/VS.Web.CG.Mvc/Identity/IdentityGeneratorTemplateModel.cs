@@ -14,6 +14,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
         public string DbContextClass { get; set; }
         public string DbContextNamespace { get; set; }
         public DbProvider DatabaseProvider { get; set; }
+        public bool UseSQLite => DatabaseProvider == DbProvider.SQLite;
         public bool IsUsingExistingDbContext { get; set; }
         public bool IsGenerateCustomUser { get; set; }
         public IdentityGeneratorFile[] FilesToGenerate { get; set; }

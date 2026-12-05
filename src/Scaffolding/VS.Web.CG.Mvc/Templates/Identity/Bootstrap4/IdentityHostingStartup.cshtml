@@ -50,7 +50,7 @@ namespace @(thisNamespace)
 @:                services.AddDbContext<@Model.DbContextClass>(options =>
 @:                    options.UseSqlite(
 @:                        context.Configuration.GetConnectionString("@(Model.DbContextClass)Connection")));
-        } // End if Model.UseSQLite
+        } // End if SQLite
         else
         {
 @:                services.AddDbContext<@Model.DbContextClass>(options =>

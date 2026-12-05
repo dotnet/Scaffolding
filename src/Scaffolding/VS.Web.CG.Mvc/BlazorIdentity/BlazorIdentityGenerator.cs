@@ -43,6 +43,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
         private ICodeGenAssemblyLoadContext AssemblyLoadContextLoader { get; set; }
         private const string Main = nameof(Main);
         private bool CalledFromCommandline => !(FileSystem is SimulationModeFileSystem);
+        private CodeModifierConfig _blazorIdentityChanges;
+        private IReadOnlyDictionary<string, Document> _documentsToModify;
 
         private IEnumerable<string> _templateFolders;
         //Folders where the .tt templates for Blazor Identity scenario live. Should be in VS.Web.CG.Mvc\Templates\BlazorIdentity
@@ -145,6 +147,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 return;
             }
 
+            // Resolve files to modify before ValidateAndBuild, which writes the user class, DbContext and connection string.
+            PrepareFileModifications();
             var blazorTemplateModel = await ValidateAndBuild(model);
             ExecuteTemplates(blazorTemplateModel);
             AddStaticFiles(blazorTemplateModel);
@@ -365,30 +369,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         internal async Task ModifyFilesAsync(BlazorIdentityModel blazorIdentityModel)
         {
-            var assembly = Assembly.GetExecutingAssembly();
-            var resourceName = "blazorIdentityChanges.json";
-            var jsonText = ProjectModelHelper.GetManifestResource(assembly, resourceName);
-            CodeModifierConfig minimalApiChangesConfig = null;
-            try
-            {
-                minimalApiChangesConfig = JsonSerializer.Deserialize<CodeModifierConfig>(jsonText);
-            }
-            catch (JsonException ex)
-            {
-                Logger.LogMessage($"Error deserializing {resourceName}. {ex.Message}");
-            }
+            PrepareFileModifications();
 
             //Getting Program.cs document
-            var programCsFile = minimalApiChangesConfig.Files.FirstOrDefault(x => x.FileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase));
+            var programCsFile = _blazorIdentityChanges.Files.FirstOrDefault(x => x.FileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase));
             await ModifyProgramCsAsync(programCsFile, blazorIdentityModel);
 
             //Modify all other non .cs files
-            var otherFiles = minimalApiChangesConfig.Files.Where(x => !x.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
-            var projectPath = Path.GetDirectoryName(ProjectContext.ProjectFullPath);
-            var project = Workspace.CurrentSolution.Projects.FirstOrDefault(p => p.AssemblyName.Equals(ProjectContext.AssemblyName, StringComparison.OrdinalIgnoreCase));
+            var otherFiles = _blazorIdentityChanges.Files.Where(x => !x.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
             foreach (var file in otherFiles)
             {
-                var fileDoc = project.GetDocumentFromName(file.FileName, FileSystem);
+                var fileDoc = _documentsToModify[file.FileName];
                 await DocumentBuilder.ApplyTextReplacements(file, fileDoc, new CodeChangeOptions(), FileSystem);
                 if (file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase) &&
                     FileSystem.FileExists(fileDoc.Name))
@@ -403,6 +394,192 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     }
                 }
             }
+        }
+
+        private void PrepareFileModifications()
+        {
+            if (_blazorIdentityChanges is not null && _documentsToModify is not null)
+            {
+                return;
+            }
+
+            var resourceName = "blazorIdentityChanges.json";
+            var jsonText = ProjectModelHelper.GetManifestResource(Assembly.GetExecutingAssembly(), resourceName);
+            try
+            {
+                _blazorIdentityChanges = JsonSerializer.Deserialize<CodeModifierConfig>(jsonText);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException($"Error deserializing {resourceName}. {ex.Message}", ex);
+            }
+
+            if (_blazorIdentityChanges?.Files is null)
+            {
+                throw new InvalidOperationException($"Could not load Blazor Identity changes from {resourceName}.");
+            }
+
+            var project = Workspace.CurrentSolution.Projects.FirstOrDefault(
+                p => p.AssemblyName.Equals(ProjectContext.AssemblyName, StringComparison.OrdinalIgnoreCase));
+            if (project is null)
+            {
+                throw new InvalidOperationException(
+                    string.Format(MessageStrings.BlazorIdentityTargetProjectNotFound, ProjectContext.AssemblyName));
+            }
+
+            var documentsToModify = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+            var nonCodeFiles = _blazorIdentityChanges.Files.Where(
+                file => !file.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+            foreach (var file in nonCodeFiles)
+            {
+                var required = file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase);
+                documentsToModify[file.FileName] = ResolveDocumentToModify(
+                    project,
+                    file.FileName,
+                    FileSystem,
+                    ProjectContext.ProjectReferenceInformation,
+                    ProjectContext.ProjectReferences,
+                    required);
+            }
+
+            _documentsToModify = documentsToModify;
+        }
+
+        internal static Document ResolveDocumentToModify(
+            Microsoft.CodeAnalysis.Project targetProject,
+            string fileName,
+            IFileSystem fileSystem,
+            IEnumerable<ProjectReferenceInformation> projectReferenceInformation,
+            IEnumerable<string> directProjectReferences,
+            bool required)
+        {
+            ArgumentNullException.ThrowIfNull(targetProject);
+
+            var targetFiles = FindProjectFiles(targetProject, fileName)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+            if (targetFiles.Length > 1)
+            {
+                throw new InvalidOperationException(
+                    string.Format(
+                        MessageStrings.BlazorIdentityTargetFilesAmbiguous,
+                        fileName,
+                        targetProject.FilePath,
+                        string.Join(", ", targetFiles)));
+            }
+
+            if (targetFiles.Length == 1)
+            {
+                var targetFile = targetFiles[0];
+                return targetProject.AddDocument(targetFile, fileSystem.ReadAllText(targetFile));
+            }
+
+            if (!required)
+            {
+                return null;
+            }
+
+            var targetProjectDirectory = Path.GetDirectoryName(targetProject.FilePath);
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var directReferencePaths = new HashSet<string>(
+                (directProjectReferences ?? Enumerable.Empty<string>())
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Select(path => NormalizeProjectPath(path, targetProjectDirectory)),
+                pathComparer);
+
+            var candidateProjects = new HashSet<string>(pathComparer);
+            foreach (var projectReference in projectReferenceInformation ?? Enumerable.Empty<ProjectReferenceInformation>())
+            {
+                if (string.IsNullOrWhiteSpace(projectReference.FullPath))
+                {
+                    continue;
+                }
+
+                var projectPath = NormalizeProjectPath(projectReference.FullPath, targetProjectDirectory);
+                if (!directReferencePaths.Contains(projectPath))
+                {
+                    continue;
+                }
+
+                var referencedProject = targetProject.Solution.Projects.FirstOrDefault(
+                    project => !string.IsNullOrEmpty(project.FilePath) &&
+                        pathComparer.Equals(Path.GetFullPath(project.FilePath), projectPath));
+                if (referencedProject is not null && FindProjectFiles(referencedProject, fileName).Any())
+                {
+                    candidateProjects.Add(referencedProject.FilePath);
+                }
+            }
+
+            if (candidateProjects.Count == 1)
+            {
+                throw new InvalidOperationException(
+                    string.Format(
+                        MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
+                        fileName,
+                        candidateProjects.Single(),
+                        targetProject.FilePath));
+            }
+
+            if (candidateProjects.Count > 1)
+            {
+                var projectPaths = string.Join(", ", candidateProjects.OrderBy(path => path, pathComparer));
+                throw new InvalidOperationException(
+                    string.Format(MessageStrings.BlazorIdentityFileAmbiguous, fileName, projectPaths));
+            }
+
+            throw new InvalidOperationException(
+                string.Format(MessageStrings.BlazorIdentityRequiredFileNotFound, fileName, targetProject.FilePath));
+        }
+
+        private static IEnumerable<string> FindProjectFiles(Microsoft.CodeAnalysis.Project project, string fileName)
+        {
+            var projectDirectory = Path.GetDirectoryName(project.FilePath);
+            var requestedPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            var requestedName = Path.GetFileName(requestedPath);
+            var hasRequestedDirectory = !string.Equals(requestedPath, requestedName, StringComparison.OrdinalIgnoreCase);
+            var directories = new Stack<string>();
+            directories.Push(projectDirectory);
+
+            while (directories.Count > 0)
+            {
+                var directory = directories.Pop();
+                var files = Directory.EnumerateFiles(directory).ToArray();
+                var containsProject = files.Any(path =>
+                    string.Equals(Path.GetExtension(path), ".csproj", StringComparison.OrdinalIgnoreCase));
+                var isProjectDirectory = string.Equals(directory, projectDirectory, StringComparison.Ordinal);
+                if (isProjectDirectory ? !containsProject : containsProject)
+                {
+                    continue;
+                }
+
+                foreach (var path in files)
+                {
+                    if (string.Equals(Path.GetFileName(path), requestedName, StringComparison.OrdinalIgnoreCase) &&
+                        (!hasRequestedDirectory ||
+                         path.EndsWith(Path.DirectorySeparatorChar + requestedPath, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        yield return path;
+                    }
+                }
+
+                foreach (var childDirectory in Directory.EnumerateDirectories(directory))
+                {
+                    var directoryName = Path.GetFileName(childDirectory);
+                    if (!string.Equals(directoryName, "bin", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(directoryName, "obj", StringComparison.OrdinalIgnoreCase))
+                    {
+                        directories.Push(childDirectory);
+                    }
+                }
+            }
+        }
+
+        private static string NormalizeProjectPath(string projectPath, string basePath)
+        {
+            return Path.GetFullPath(
+                Path.IsPathRooted(projectPath)
+                    ? projectPath
+                    : Path.Combine(basePath, projectPath));
         }
 
         internal async Task ModifyProgramCsAsync(CodeFile programCsFile, BlazorIdentityModel blazorIdentityModel)

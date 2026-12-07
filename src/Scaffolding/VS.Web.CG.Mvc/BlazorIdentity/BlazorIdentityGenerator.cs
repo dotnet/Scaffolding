@@ -380,6 +380,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             foreach (var file in otherFiles)
             {
                 var fileDoc = _documentsToModify[file.FileName];
+                if (fileDoc is null)
+                {
+                    continue;
+                }
+
                 await DocumentBuilder.ApplyTextReplacements(file, fileDoc, new CodeChangeOptions(), FileSystem);
                 if (file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase) &&
                     FileSystem.FileExists(fileDoc.Name))
@@ -428,6 +433,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             }
 
             var documentsToModify = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+            var commonProjectContext = ProjectContext as CommonProjectContext;
             var nonCodeFiles = _blazorIdentityChanges.Files.Where(
                 file => !file.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
             foreach (var file in nonCodeFiles)
@@ -439,7 +445,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     FileSystem,
                     ProjectContext.ProjectReferenceInformation,
                     ProjectContext.ProjectReferences,
-                    required);
+                    required,
+                    commonProjectContext?.RazorComponentItems,
+                    commonProjectContext?.ScopedCssItems,
+                    Logger);
             }
 
             _documentsToModify = documentsToModify;
@@ -451,21 +460,43 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             IFileSystem fileSystem,
             IEnumerable<ProjectReferenceInformation> projectReferenceInformation,
             IEnumerable<string> directProjectReferences,
-            bool required)
+            bool required,
+            IEnumerable<string> targetRazorComponentItems = null,
+            IEnumerable<string> targetScopedCssItems = null,
+            ILogger logger = null)
         {
             ArgumentNullException.ThrowIfNull(targetProject);
 
-            var targetFiles = FindProjectFiles(targetProject, fileName)
+            var targetFiles = FindProjectFiles(
+                    targetProject,
+                    fileName,
+                    fileSystem,
+                    targetRazorComponentItems,
+                    targetScopedCssItems,
+                    logger)
                 .OrderBy(path => path, StringComparer.Ordinal)
                 .ToArray();
             if (targetFiles.Length > 1)
             {
+                var duplicateFiles = string.Join(", ", targetFiles);
+                if (!required)
+                {
+                    logger?.LogMessage(
+                        string.Format(
+                            MessageStrings.BlazorIdentityOptionalFilesAmbiguous,
+                            fileName,
+                            targetProject.FilePath,
+                            duplicateFiles),
+                        LogMessageLevel.Warning);
+                    return null;
+                }
+
                 throw new InvalidOperationException(
                     string.Format(
                         MessageStrings.BlazorIdentityTargetFilesAmbiguous,
                         fileName,
                         targetProject.FilePath,
-                        string.Join(", ", targetFiles)));
+                        duplicateFiles));
             }
 
             if (targetFiles.Length == 1)
@@ -504,7 +535,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 var referencedProject = targetProject.Solution.Projects.FirstOrDefault(
                     project => !string.IsNullOrEmpty(project.FilePath) &&
                         pathComparer.Equals(Path.GetFullPath(project.FilePath), projectPath));
-                if (referencedProject is not null && FindProjectFiles(referencedProject, fileName).Any())
+                if (referencedProject is not null &&
+                    FindProjectFiles(
+                        referencedProject,
+                        fileName,
+                        fileSystem,
+                        projectReference.RazorComponentItems,
+                        projectReference.ScopedCssItems,
+                        logger).Any())
                 {
                     candidateProjects.Add(referencedProject.FilePath);
                 }
@@ -531,12 +569,45 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 string.Format(MessageStrings.BlazorIdentityRequiredFileNotFound, fileName, targetProject.FilePath));
         }
 
-        private static IEnumerable<string> FindProjectFiles(Microsoft.CodeAnalysis.Project project, string fileName)
+        private static IEnumerable<string> FindProjectFiles(
+            Microsoft.CodeAnalysis.Project project,
+            string fileName,
+            IFileSystem fileSystem,
+            IEnumerable<string> razorComponentItems,
+            IEnumerable<string> scopedCssItems,
+            ILogger logger)
+        {
+            var (items, itemDescription) = fileName.EndsWith(".razor.css", StringComparison.OrdinalIgnoreCase)
+                ? (scopedCssItems, "scoped CSS item")
+                : fileName.EndsWith(".razor", StringComparison.OrdinalIgnoreCase)
+                    ? (razorComponentItems, "Razor component item")
+                    : (null, "project item");
+            if (items is null)
+            {
+                logger?.LogMessage(
+                    string.Format(
+                        MessageStrings.BlazorIdentityEvaluatedItemsUnavailable,
+                        itemDescription,
+                        project.FilePath,
+                        fileName),
+                    LogMessageLevel.Warning);
+                return FindProjectFilesInFolder(project, fileName);
+            }
+
+            var projectDirectory = Path.GetDirectoryName(project.FilePath);
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            return items
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => NormalizeProjectPath(item, projectDirectory))
+                .Where(path => IsRequestedFile(path, fileName) &&
+                    !IsInBuildDirectory(projectDirectory, path) &&
+                    fileSystem.FileExists(path))
+                .Distinct(pathComparer);
+        }
+
+        private static IEnumerable<string> FindProjectFilesInFolder(Microsoft.CodeAnalysis.Project project, string fileName)
         {
             var projectDirectory = Path.GetDirectoryName(project.FilePath);
-            var requestedPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
-            var requestedName = Path.GetFileName(requestedPath);
-            var hasRequestedDirectory = !string.Equals(requestedPath, requestedName, StringComparison.OrdinalIgnoreCase);
             var directories = new Stack<string>();
             directories.Push(projectDirectory);
 
@@ -554,9 +625,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
                 foreach (var path in files)
                 {
-                    if (string.Equals(Path.GetFileName(path), requestedName, StringComparison.OrdinalIgnoreCase) &&
-                        (!hasRequestedDirectory ||
-                         path.EndsWith(Path.DirectorySeparatorChar + requestedPath, StringComparison.OrdinalIgnoreCase)))
+                    if (IsRequestedFile(path, fileName))
                     {
                         yield return path;
                     }
@@ -572,6 +641,24 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     }
                 }
             }
+        }
+
+        private static bool IsRequestedFile(string path, string fileName)
+        {
+            var requestedPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            var requestedName = Path.GetFileName(requestedPath);
+            var hasRequestedDirectory = !string.Equals(requestedPath, requestedName, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Path.GetFileName(path), requestedName, StringComparison.OrdinalIgnoreCase) &&
+                (!hasRequestedDirectory ||
+                 path.EndsWith(Path.DirectorySeparatorChar + requestedPath, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsInBuildDirectory(string projectDirectory, string path)
+        {
+            return Path.GetRelativePath(projectDirectory, path)
+                .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries)
+                .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
         }
 
         private static string NormalizeProjectPath(string projectPath, string basePath)

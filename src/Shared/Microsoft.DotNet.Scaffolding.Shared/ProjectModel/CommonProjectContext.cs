@@ -32,6 +32,16 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
         /// <inheritdoc/>
         public IEnumerable<string> EmbededItems { get; set; }
 
+        /// <summary>
+        /// Razor component items included in the project.
+        /// </summary>
+        public List<string> RazorComponentItems { get; set; }
+
+        /// <summary>
+        /// Scoped CSS items included in the project.
+        /// </summary>
+        public List<string> ScopedCssItems { get; set; }
+
         /// <inheritdoc/>
         public bool IsClassLibrary { get; set; }
 

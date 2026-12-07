@@ -40,6 +40,14 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
         [Build.Framework.Required]
         public ITaskItem[] EmbeddedItems { get; set; }
 
+        public ITaskItem[] RazorComponentItems { get; set; }
+
+        public ITaskItem[] ContentItems { get; set; }
+
+        public ITaskItem[] NoneItems { get; set; }
+
+        public string EnableDefaultRazorComponentItems { get; set; }
+
         [Build.Framework.Required]
         public string TargetFramework { get; set; }
 
@@ -102,6 +110,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 Configuration = this.Configuration,
                 DepsFile = this.ProjectDepsFileName,
                 EmbededItems = this.EmbeddedItems.Select(i => i.ItemSpec),
+                RazorComponentItems = GetRazorComponentItems().ToList(),
+                ScopedCssItems = ProjectReferenceInformationProvider.GetScopedCssItems(
+                    GetItemSpecs(NoneItems),
+                    GetItemSpecs(ContentItems)).ToList(),
                 IsClassLibrary = "Library".Equals(this.OutputType, StringComparison.OrdinalIgnoreCase),
                 Platform = this.Platform,
                 ProjectFullPath = this.ProjectFullPath,
@@ -135,6 +147,23 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             return ProjectReferenceInformationProvider.GetProjectReferenceInformation(
                 rootProjectFullpath,
                 projectReferences);
+        }
+
+        private IEnumerable<string> GetRazorComponentItems()
+        {
+            var razorComponentItems = GetItemSpecs(RazorComponentItems);
+            if (string.Equals(EnableDefaultRazorComponentItems, "false", StringComparison.OrdinalIgnoreCase))
+            {
+                return razorComponentItems;
+            }
+
+            return razorComponentItems.Concat(GetItemSpecs(ContentItems)
+                .Where(path => string.Equals(Path.GetExtension(path), ".razor", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        private static IEnumerable<string> GetItemSpecs(ITaskItem[] items)
+        {
+            return items?.Select(i => i.ItemSpec) ?? Enumerable.Empty<string>();
         }
 
         private IEnumerable<ResolvedReference> GetCompilationAssemblies(ITaskItem[] resolvedReferences)

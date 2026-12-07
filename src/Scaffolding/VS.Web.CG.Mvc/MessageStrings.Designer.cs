@@ -133,6 +133,24 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Evaluated {0} metadata is unavailable for project &apos;{1}&apos;. Falling back to a folder-based search for &apos;{2}&apos;. This can happen with an older Microsoft.VisualStudio.Web.CodeGeneration.Design package or code generator tool..
+        /// </summary>
+        internal static string BlazorIdentityEvaluatedItemsUnavailable {
+            get {
+                return ResourceManager.GetString("BlazorIdentityEvaluatedItemsUnavailable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Multiple files named &apos;{0}&apos; were found in the target project &apos;{1}&apos;: {2}. Skipping the optional Blazor Identity modification for &apos;{0}&apos;..
+        /// </summary>
+        internal static string BlazorIdentityOptionalFilesAmbiguous {
+            get {
+                return ResourceManager.GetString("BlazorIdentityOptionalFilesAmbiguous", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Checkout the &apos;{0}&apos; file that got generated..
         /// </summary>
         internal static string CheckoutReadMe {

@@ -15,6 +15,7 @@ using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
 using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor;
+using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.BlazorIdentity;
 using Moq;
 using Xunit;
 
@@ -255,31 +256,151 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 required: false));
         }
 
-        [Theory]
-        [InlineData("Routes.razor", true)]
-        [InlineData("NavMenu.razor.css", false)]
-        public void ResolveDocumentToModifyRejectsDuplicateTargetFiles(string fileName, bool required)
+        [Fact]
+        public void ResolveDocumentToModifyRejectsDuplicateTargetFiles()
         {
             using var fileProvider = new TemporaryFileProvider();
             using var workspace = new AdhocWorkspace();
             var target = AddProject(workspace, fileProvider.Root, "Web");
-            var first = AddFile(target, "Components", fileName);
-            var second = AddFile(target, "Other", fileName);
+            var first = AddFile(target, "Components", "Routes.razor");
+            var second = AddFile(target, "Other", "Routes.razor");
 
             var exception = Assert.Throws<InvalidOperationException>(() =>
                 BlazorIdentityGenerator.ResolveDocumentToModify(
                     target,
-                    fileName,
+                    "Routes.razor",
                     new DefaultFileSystem(),
                     Array.Empty<ProjectReferenceInformation>(),
                     Array.Empty<string>(),
-                    required));
+                    required: true));
 
             Assert.Contains("Multiple files", exception.Message);
             Assert.Contains(first, exception.Message);
             Assert.Contains(second, exception.Message);
             Assert.Contains(target.FilePath, exception.Message);
             Assert.Contains("No files were generated.", exception.Message);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifySkipsDuplicateOptionalFilesWithWarning()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var first = AddFile(target, "Components", "NavMenu.razor.css");
+            var second = AddFile(target, "Other", "NavMenu.razor.css");
+            var logger = new Mock<ILogger>();
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: false,
+                targetScopedCssItems: new[] { first, second },
+                logger: logger.Object);
+
+            Assert.Null(result);
+            logger.Verify(l => l.LogMessage(
+                It.Is<string>(message => message.Contains("Skipping the optional") &&
+                    message.Contains(first) && message.Contains(second)),
+                LogMessageLevel.Warning), Times.Once);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyIgnoresExcludedScopedCssDuplicate()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var included = AddFile(target, "Components", "Layout", "NavMenu.razor.css");
+            AddFile(target, "Samples", "NavMenu.razor.css");
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: false,
+                targetScopedCssItems: new[] { Path.Combine("Components", "Layout", "NavMenu.razor.css") });
+
+            Assert.Equal(included, result.Name);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyReportsMissingWhenOnlyRoutesIsExcluded()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var excluded = AddFile(target, "Samples", "Routes.razor");
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    Array.Empty<ProjectReferenceInformation>(),
+                    Array.Empty<string>(),
+                    required: true,
+                    targetRazorComponentItems: new List<string>()));
+
+            Assert.Contains("Could not find", exception.Message);
+            Assert.Contains("No files were generated.", exception.Message);
+            Assert.Equal("<Router />", File.ReadAllText(excluded));
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyFallsBackToFolderLookupWhenMetadataIsMissing()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var routes = AddFile(target, "Components", "Routes.razor");
+            var logger = new Mock<ILogger>();
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "Routes.razor",
+                new DefaultFileSystem(),
+                Array.Empty<ProjectReferenceInformation>(),
+                Array.Empty<string>(),
+                required: true,
+                logger: logger.Object);
+
+            Assert.Equal(routes, result.Name);
+            logger.Verify(l => l.LogMessage(
+                It.Is<string>(message => message.Contains("metadata is unavailable") &&
+                    message.Contains(target.FilePath) && message.Contains("Routes.razor")),
+                LogMessageLevel.Warning), Times.Once);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyUsesEvaluatedItemsForDirectReference()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var shared = AddProject(workspace, fileProvider.Root, "Shared");
+            AddFile(shared, "Samples", "Routes.razor");
+            var projectReferences = CreateProjectReferences(shared);
+            projectReferences[0].RazorComponentItems = new List<string>();
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    projectReferences,
+                    new[] { shared.FilePath },
+                    required: true,
+                    targetRazorComponentItems: new List<string>()));
+
+            Assert.Contains("Could not find", exception.Message);
+            Assert.DoesNotContain(shared.FilePath, exception.Message);
         }
 
         [Theory]
@@ -520,6 +641,95 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 required: false);
 
             Assert.Null(result);
+        }
+
+        [Fact]
+        public async Task ModifyFilesAsyncUsesEvaluatedItemsForStandardWebProject()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "StandardWeb");
+            var programPath = AddFileWithContents(
+                target,
+                "using Microsoft.AspNetCore.Builder;\n" +
+                "public class Program\n" +
+                "{\n" +
+                "    public static void Main(string[] args)\n" +
+                "    {\n" +
+                "        var builder = WebApplication.CreateBuilder(args);\n" +
+                "        var app = builder.Build();\n" +
+                "        app.Run();\n" +
+                "    }\n" +
+                "}\n",
+                "Program.cs");
+            var routesContents = "<Router AppAssembly=\"typeof(Program).Assembly\">\n" +
+                "    <Found Context=\"routeData\">\n" +
+                "        <RouteView RouteData=\"routeData\" DefaultLayout=\"typeof(Layout.MainLayout)\" />\n" +
+                "    </Found>\n" +
+                "</Router>\n";
+            var routesPath = AddFileWithContents(target, routesContents, "Components", "Routes.razor");
+            var excludedRoutesPath = AddFileWithContents(target, routesContents, "Samples", "Routes.razor");
+            AddFileWithContents(target, string.Empty, "Components", "Layout", "NavMenu.razor.css");
+            var programDocument = workspace.AddDocument(DocumentInfo.Create(
+                DocumentId.CreateNewId(target.Id),
+                "Program.cs",
+                loader: TextLoader.From(TextAndVersion.Create(
+                    Microsoft.CodeAnalysis.Text.SourceText.From(File.ReadAllText(programPath)),
+                    VersionStamp.Create())),
+                filePath: programPath));
+            var compilation = await programDocument.Project.GetCompilationAsync();
+            var programType = ModelType.FromITypeSymbol(compilation.GetTypeByMetadataName("Program"));
+            var modelTypesLocator = new Mock<IModelTypesLocator>();
+            modelTypesLocator.Setup(m => m.GetType("<Program>$")).Returns(Array.Empty<ModelType>());
+            modelTypesLocator.Setup(m => m.GetType("Program")).Returns(new[] { programType });
+
+            var projectContext = new CommonProjectContext
+            {
+                AssemblyName = target.AssemblyName,
+                ProjectFullPath = target.FilePath,
+                ProjectReferenceInformation = Array.Empty<ProjectReferenceInformation>(),
+                ProjectReferences = Array.Empty<string>(),
+                RazorComponentItems = new List<string> { Path.Combine("Components", "Routes.razor") },
+                ScopedCssItems = new List<string> { Path.Combine("Components", "Layout", "NavMenu.razor.css") },
+            };
+            var generator = CreateGenerator(workspace, projectContext, modelTypesLocator.Object);
+
+            await generator.ModifyFilesAsync(new BlazorIdentityModel
+            {
+                BlazorIdentityNamespace = "StandardWeb.Components.Account",
+                DbContextName = "ApplicationDbContext",
+                UserClassName = "ApplicationUser",
+                DatabaseProvider = DbProvider.SQLite,
+                DbContextNamespace = "StandardWeb.Data",
+            });
+
+            var programText = File.ReadAllText(programPath);
+            Assert.Contains("AddIdentityCore<ApplicationUser>", programText);
+            Assert.Contains("AddDbContext<ApplicationDbContext>", programText);
+            Assert.Contains("app.MapAdditionalIdentityEndpoints();", programText);
+            var routesText = File.ReadAllText(routesPath);
+            Assert.Contains("@using StandardWeb.Components.Account.Shared", routesText);
+            Assert.Contains("<AuthorizeRouteView", routesText);
+            Assert.Contains("<RedirectToLogin />", routesText);
+            Assert.Equal(routesContents, File.ReadAllText(excludedRoutesPath));
+        }
+
+        private static BlazorIdentityGenerator CreateGenerator(
+            AdhocWorkspace workspace,
+            IProjectContext projectContext,
+            IModelTypesLocator modelTypesLocator = null,
+            ILogger logger = null)
+        {
+            return new BlazorIdentityGenerator(
+                Mock.Of<IApplicationInfo>(),
+                modelTypesLocator ?? Mock.Of<IModelTypesLocator>(),
+                logger ?? Mock.Of<ILogger>(),
+                new DefaultFileSystem(),
+                Mock.Of<IFilesLocator>(),
+                projectContext,
+                Mock.Of<IEntityFrameworkService>(),
+                Mock.Of<ICodeGenAssemblyLoadContext>(),
+                workspace);
         }
 
         private static Project AddProject(AdhocWorkspace workspace, string root, string name)

@@ -3,8 +3,11 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Internal;
 using Xunit;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
@@ -13,6 +16,81 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
     {
         private string tfm20 = "lib/netstandard2.0";
         private string tfm31 = "lib/netcoreapp3.1";
+
+        [Fact]
+        public async Task DesignPackageIsAvailableInBuildButExcludedFromPublish()
+        {
+            var directory = Directory.CreateTempSubdirectory("scaffolding-publish-");
+            try
+            {
+                await VerifyDesignPackagePublishAsync(directory.FullName);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        private async Task VerifyDesignPackagePublishAsync(string directory)
+        {
+            const string packageId = "Microsoft.VisualStudio.Web.CodeGeneration.Design";
+            const string packageVersion = "1.0.0-publish-test";
+            const string assemblyName = "dotnet-aspnet-codegenerator-design.dll";
+            var repoRoot = GetRepoRoot();
+            var designProject = Path.Combine(repoRoot, "src", "Scaffolding", "VS.Web.CG.Design", "VS.Web.CG.Design.csproj");
+
+            var feed = Path.Combine(directory, "feed");
+
+            // Exercise the actual pack items without restoring the tool's dependency graph in the consumer.
+            await RunDotNetAsync(repoRoot, "pack", designProject, "--output", feed,
+                $"-p:PackageVersion={packageVersion}", "-p:SuppressDependenciesWhenPacking=true");
+
+            File.WriteAllText(Path.Combine(directory, "Consumer.csproj"), $"""
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <UseAppHost>false</UseAppHost>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <PackageReference Include="{packageId}" Version="{packageVersion}" />
+                  </ItemGroup>
+                </Project>
+                """);
+            File.WriteAllText(Path.Combine(directory, "Program.cs"),
+                "Microsoft.AspNetCore.Builder.WebApplication.Create().Run();");
+
+            await RunDotNetAsync(directory, "restore", "--source", feed,
+                "--packages", Path.Combine(directory, "packages"));
+            var buildOutput = Path.Combine(directory, "build-output");
+            var publishOutput = Path.Combine(directory, "publish-output");
+            await RunDotNetAsync(directory, "build", "--no-restore", "--output", buildOutput);
+            await RunDotNetAsync(directory, "publish", "--no-restore", "--output", publishOutput);
+
+            Assert.True(File.Exists(Path.Combine(buildOutput, assemblyName)), "The design assembly must remain available in build output.");
+            Assert.False(File.Exists(Path.Combine(publishOutput, assemblyName)), "The design assembly must not be deployed.");
+        }
+
+        private static async Task RunDotNetAsync(string workingDirectory, params string[] args)
+        {
+            var startInfo = new ProcessStartInfo(DotNetMuxer.MuxerPathOrDefault())
+            {
+                WorkingDirectory = workingDirectory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            };
+            foreach (var arg in args)
+            {
+                startInfo.ArgumentList.Add(arg);
+            }
+
+            startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            using var process = Process.Start(startInfo);
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            Assert.True(process.ExitCode == 0, $"dotnet {string.Join(" ", args)} exited with {process.ExitCode}:\n{await output}\n{await error}");
+        }
 
         //TODO Test needs rework. We can't rely on "NUGET_PACKAGES" and those specific versions of packages existing without installing. Should work with the latest release package and newly built local package.
         [Fact(Skip = "Test needs rework")]

@@ -132,23 +132,40 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         internal static string ResolveDatabaseProviderOptions(string databaseProviderString, bool useSqlite, bool isIdentity = false)
         {
-            if (!useSqlite)
-            {
-                return databaseProviderString;
-            }
+            var providers = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;
 
             if (string.IsNullOrEmpty(databaseProviderString))
             {
-                return "sqlite";
+                if (useSqlite)
+                {
+                    return "sqlite";
+                }
+
+                return databaseProviderString;
             }
 
-            var providers = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;
-            if (!providers.TryGetValue(databaseProviderString, out var provider) || provider != DbProvider.SQLite)
+            var trimmedValue = databaseProviderString.Trim();
+            if (string.IsNullOrEmpty(trimmedValue))
             {
-                throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
+                throw new InvalidOperationException($"Invalid database provider '{databaseProviderString}' provided.");
             }
 
-            return databaseProviderString;
+            if (!providers.TryGetValue(trimmedValue, out var provider))
+            {
+                throw new InvalidOperationException($"Invalid database provider '{databaseProviderString}' provided.");
+            }
+
+            if (useSqlite)
+            {
+                if (provider != DbProvider.SQLite)
+                {
+                    throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
+                }
+
+                return trimmedValue;
+            }
+
+            return trimmedValue;
         }
         internal static DbProvider ValidateDatabaseProvider(string databaseProviderString, ILogger logger, bool isIdentity = false)
         {

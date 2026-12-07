@@ -91,6 +91,7 @@ public class CliOptionInventoryTests
         yield return options.Project;
         yield return options.Prerelease;
         yield return options.FileName;
+        yield return options.RelativeFolderPath;
         yield return options.Actions;
         yield return options.AreaName;
         yield return options.ModelName;

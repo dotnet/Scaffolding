@@ -92,6 +92,21 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
         }
 
         [Fact]
+        public void TestProjectContextWithMismatchedToolAssetFramework()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                new MsBuildProjectSetupHelper().SetupCodeGenerationProjectNullableDisabled(fileProvider, _outputHelper);
+                var path = Path.Combine(fileProvider.Root, MsBuildProjectStrings.RootProjectName2);
+
+                var projectContext = GetProjectContext(path, true);
+                Assert.Equal("net6.0", projectContext.TargetFramework);
+                Assert.NotNull(projectContext.Nullable);
+                Assert.Equal("disable", projectContext.Nullable);
+            }
+        }
+
+        [Fact]
         public void TestProjectContextNullableMissing()
         {
             using (var fileProvider = new TemporaryFileProvider())

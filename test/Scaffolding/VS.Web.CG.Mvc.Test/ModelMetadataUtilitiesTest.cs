@@ -176,8 +176,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
         [InlineData(true, "sqlserver")]
         [InlineData(true, "postgres")]
         [InlineData(true, "invalid")]
-        [InlineData(false, "invalid")]
-        [InlineData(false, " ")]
+        [InlineData(true, " ")]
         public void ValidateCommandline_RejectsInvalidProviderOptions(bool useSqlite, string provider)
         {
             var common = new RazorPageGeneratorModel { UseSqlite = useSqlite, DatabaseProviderString = provider };
@@ -190,6 +189,26 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
 
             Assert.Throws<InvalidOperationException>(() => common.ValidateCommandline(logger.Object));
             Assert.Throws<InvalidOperationException>(() => blazor.ValidateCommandline());
+        }
+
+        [Theory]
+        [InlineData("invalid")]
+        [InlineData(" ")]
+        public void ValidateCommandline_PreservesProviderOptionsWhenUseSqliteIsFalse(string provider)
+        {
+            var common = new RazorPageGeneratorModel { UseSqlite = false, DatabaseProviderString = provider };
+            var blazor = new BlazorWebCRUDGeneratorCommandLineModel
+            {
+                ModelClass = "Product",
+                UseSqlite = false,
+                DatabaseProviderString = provider
+            };
+
+            common.ValidateCommandline(logger.Object);
+            blazor.ValidateCommandline();
+
+            Assert.Equal(provider, common.DatabaseProviderString);
+            Assert.Equal(provider, blazor.DatabaseProviderString);
         }
 
         [Theory]
@@ -278,12 +297,22 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
 
         [Theory]
         [InlineData(true, "sqlserver")]
-        [InlineData(false, "postgres")]
-        [InlineData(false, "invalid")]
+        [InlineData(true, "postgres")]
+        [InlineData(true, "invalid")]
         public void IdentityProviderOptions_RejectUnsupportedOrConflictingInputs(bool useSqlite, string provider)
         {
             Assert.Throws<InvalidOperationException>(() =>
                 ModelMetadataUtilities.ResolveDatabaseProviderOptions(provider, useSqlite, isIdentity: true));
+        }
+
+        [Theory]
+        [InlineData("postgres")]
+        [InlineData("invalid")]
+        public void IdentityProviderOptions_PreserveInputsWhenUseSqliteIsFalse(string provider)
+        {
+            var resolved = ModelMetadataUtilities.ResolveDatabaseProviderOptions(provider, useSqlite: false, isIdentity: true);
+
+            Assert.Equal(provider, resolved);
         }
 
         [Theory]

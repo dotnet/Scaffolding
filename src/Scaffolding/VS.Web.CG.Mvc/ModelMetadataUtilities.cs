@@ -134,14 +134,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         {
             var providers = isIdentity ? EfConstants.IdentityDbProviders : EfConstants.AllDbProviders;
 
+            if (!useSqlite)
+            {
+                return databaseProviderString;
+            }
+
             if (string.IsNullOrEmpty(databaseProviderString))
             {
-                if (useSqlite)
-                {
-                    return "sqlite";
-                }
-
-                return databaseProviderString;
+                return "sqlite";
             }
 
             var trimmedValue = databaseProviderString.Trim();
@@ -155,14 +155,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 throw new InvalidOperationException($"Invalid database provider '{databaseProviderString}' provided.");
             }
 
-            if (useSqlite)
+            if (provider != DbProvider.SQLite)
             {
-                if (provider != DbProvider.SQLite)
-                {
-                    throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
-                }
-
-                return trimmedValue;
+                throw new InvalidOperationException("--useSqlite cannot be combined with --databaseProvider unless the provider is 'sqlite'.");
             }
 
             return trimmedValue;

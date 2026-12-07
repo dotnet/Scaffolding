@@ -40,6 +40,7 @@ public class EntraIdTenantIdentityPipelineTests
         {
             [settingsPath] = """{"Keep":"original"}"""
         };
+        files.Setup(f => f.FileExists(projectPath)).Returns(true);
         files.Setup(f => f.DirectoryExists("project")).Returns(true);
         files.Setup(f => f.FileExists(It.IsAny<string>()))
             .Returns<string>(path => settingsFiles.ContainsKey(path));
@@ -107,6 +108,8 @@ public class EntraIdTenantIdentityPipelineTests
 
         Assert.Equal(expectedSuccess, await scaffolder.ExecuteAsync(context));
 
+        files.Verify(f => f.ReadAllText(Path.Combine("project", "appsettings.json")), Times.Never);
+        files.Verify(f => f.WriteAllText(Path.Combine("project", "appsettings.json"), It.IsAny<string>()), Times.Never);
         registration.Verify(s => s.ExecuteAsync(It.IsAny<ScaffolderContext>(), It.IsAny<CancellationToken>()), Times.Never);
         Assert.False(context.Properties.ContainsKey("ClientSecret"));
         files.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);

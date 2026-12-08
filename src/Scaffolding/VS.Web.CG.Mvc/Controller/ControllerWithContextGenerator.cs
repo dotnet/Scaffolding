@@ -5,11 +5,11 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.Contracts;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
 using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore;
@@ -76,12 +76,27 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Controller
             }
 
             string viewBaseOutputPath = null;
+            EFModelBasedViewScaffolder viewGenerator = null;
+            ViewGeneratorModel viewGeneratorModel = null;
+            Dictionary<string, string> viewAndTemplateNames = null;
             if (!controllerGeneratorModel.IsRestController && !controllerGeneratorModel.NoViews)
             {
                 var areaPath = string.IsNullOrEmpty(_areaName) ? string.Empty : Path.Combine("Areas", _areaName);
                 var controllerRootName = ControllerWithContextTemplateModel.GetControllerRootName(controllerGeneratorModel.ControllerName);
                 viewBaseOutputPath = Path.Combine(ApplicationInfo.ApplicationBasePath, areaPath, Constants.ViewsFolderName, controllerRootName);
-                EFModelBasedViewScaffolder.ValidateFormFieldsOutputPath(FileSystem, viewBaseOutputPath, controllerGeneratorModel.Force);
+                viewGenerator = new EFModelBasedViewScaffolder(ProjectContext, ApplicationInfo, ModelTypesLocator,
+                    EntityFrameworkService, CodeGeneratorActionsService, ServiceProvider, Logger, FileSystem);
+                viewGeneratorModel = new ViewGeneratorModel
+                {
+                    UseDefaultLayout = controllerGeneratorModel.UseDefaultLayout,
+                    LayoutPage = controllerGeneratorModel.LayoutPage,
+                    Force = controllerGeneratorModel.Force,
+                    RelativeFolderPath = viewBaseOutputPath,
+                    ReferenceScriptLibraries = controllerGeneratorModel.ReferenceScriptLibraries,
+                    BootstrapVersion = controllerGeneratorModel.BootstrapVersion
+                };
+                viewAndTemplateNames = _views.ToDictionary(template => template == "List" ? "Index" : template);
+                viewGenerator.ValidateSharedFormFieldsOutputPath(viewAndTemplateNames.Values, viewGeneratorModel, viewBaseOutputPath);
             }
 
             var modelTypeAndContextModel = await ModelMetadataUtilities.GetEFMetadata(
@@ -104,9 +119,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Controller
             await CodeGeneratorActionsService.AddFileFromTemplateAsync(outputPath, GetTemplateName(controllerGeneratorModel), TemplateFolders, templateModel);
             Logger.LogMessage(string.Format(MessageStrings.AddedController, outputPath.Substring(ApplicationInfo.ApplicationBasePath.Length)));
 
-            if (viewBaseOutputPath != null)
+            if (viewGenerator != null)
             {
-                await GenerateViews(controllerGeneratorModel, modelTypeAndContextModel, viewBaseOutputPath);
+                await viewGenerator.GenerateViews(viewAndTemplateNames, viewGeneratorModel, modelTypeAndContextModel, viewBaseOutputPath);
             }
 
             if (modelTypeAndContextModel.ContextProcessingResult.ContextProcessingStatus == ContextProcessingStatus.ContextAddedButRequiresConfig)
@@ -114,31 +129,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Controller
                 throw new Exception(string.Format("{0} {1}", MessageStrings.ScaffoldingSuccessful_unregistered,
                     MessageStrings.Scaffolding_additionalSteps));
             }
-        }
-
-        private async Task GenerateViews(CommandLineGeneratorModel controllerGeneratorModel,
-            ModelTypeAndContextModel modelTypeAndContextModel,
-            string viewBaseOutputPath)
-        {
-            var viewGenerator = ActivatorUtilities.CreateInstance<EFModelBasedViewScaffolder>(ServiceProvider);
-            var viewGeneratorModel = new ViewGeneratorModel()
-            {
-                UseDefaultLayout = controllerGeneratorModel.UseDefaultLayout,
-                PartialView = false,
-                LayoutPage = controllerGeneratorModel.LayoutPage,
-                Force = controllerGeneratorModel.Force,
-                RelativeFolderPath = viewBaseOutputPath,
-                ReferenceScriptLibraries = controllerGeneratorModel.ReferenceScriptLibraries,
-                BootstrapVersion = controllerGeneratorModel.BootstrapVersion
-            };
-
-            var viewAndTemplateNames = new Dictionary<string, string>();
-            foreach (var viewTemplate in _views)
-            {
-                var viewName = viewTemplate == "List" ? "Index" : viewTemplate;
-                viewAndTemplateNames.Add(viewName, viewTemplate);
-            }
-            await viewGenerator.GenerateViews(viewAndTemplateNames, viewGeneratorModel, modelTypeAndContextModel, viewBaseOutputPath);
         }
 
         protected override string GetTemplateName(CommandLineGeneratorModel generatorModel)

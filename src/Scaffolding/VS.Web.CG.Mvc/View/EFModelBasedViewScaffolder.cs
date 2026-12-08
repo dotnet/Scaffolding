@@ -91,10 +91,25 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             return requiredFiles;
         }
 
-        internal static string ValidateFormFieldsOutputPath(IFileSystem fileSystem, string outputDirectory, bool force)
+        internal void ValidateSharedFormFieldsOutputPath(IEnumerable<string> templateNames, ViewGeneratorModel viewGeneratorModel, string outputDirectory)
         {
+            if (!viewGeneratorModel.Force && _fileSystem.FileExists(Path.Combine(outputDirectory, FormFieldsTemplate)))
+            {
+                GetSharedFormFieldsOutputPath(templateNames, GetTemplateFoldersForContentVersion(viewGeneratorModel), outputDirectory, force: false);
+            }
+        }
+
+        private string GetSharedFormFieldsOutputPath(IEnumerable<string> templateNames, IEnumerable<string> templateFolders, string outputDirectory, bool force)
+        {
+            var create = templateNames.FirstOrDefault(name => string.Equals(name, ViewTemplate.CreateViewTemplate.Name, StringComparison.OrdinalIgnoreCase));
+            var edit = templateNames.FirstOrDefault(name => string.Equals(name, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase));
+            if (create == null || edit == null || !SupportsFormFields(create, templateFolders) || !SupportsFormFields(edit, templateFolders))
+            {
+                return null;
+            }
+
             var path = Path.Combine(outputDirectory, FormFieldsTemplate);
-            if (!force && fileSystem.FileExists(path))
+            if (!force && _fileSystem.FileExists(path))
             {
                 throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, MessageStrings.FileExists_useforce, path));
             }
@@ -133,12 +148,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             }
 
             IEnumerable<string> templateFolders = GetTemplateFoldersForContentVersion(viewGeneratorModel);
-            bool useSharedFormFields =
-                viewsAndTemplates.Values.Contains(ViewTemplate.CreateViewTemplate.Name, StringComparer.OrdinalIgnoreCase) &&
-                viewsAndTemplates.Values.Contains(ViewTemplate.EditViewTemplate.Name, StringComparer.OrdinalIgnoreCase);
-            if (useSharedFormFields)
+            var formFieldsPath = GetSharedFormFieldsOutputPath(viewsAndTemplates.Values, templateFolders, baseOutputPath, viewGeneratorModel.Force);
+            if (formFieldsPath != null)
             {
-                var formFieldsPath = ValidateFormFieldsOutputPath(_fileSystem, baseOutputPath, viewGeneratorModel.Force);
                 var templateModel = GetViewGeneratorTemplateModel(viewGeneratorModel, modelTypeAndContextModel);
                 await _codeGeneratorActionsService.AddFileFromTemplateAsync(formFieldsPath, FormFieldsTemplate, templateFolders, templateModel);
                 _logger.LogMessage($"Added View : {formFieldsPath.Substring(ApplicationInfo.ApplicationBasePath.Length)}");
@@ -158,7 +170,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
 
                 var templateModel = GetViewGeneratorTemplateModel(viewGeneratorModel, modelTypeAndContextModel);
                 templateModel.ViewName = viewName;
-                templateModel.UseSharedFormFields = useSharedFormFields;
+                templateModel.UseSharedFormFields = formFieldsPath != null && IsFormTemplate(templateName);
 
                 await AddViewFromTemplate(outputPath, templateName, templateFolders, templateModel);
                 _logger.LogMessage($"Added View : {outputPath.Substring(ApplicationInfo.ApplicationBasePath.Length)}");

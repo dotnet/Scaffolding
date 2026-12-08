@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Razor.Hosting;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
@@ -25,6 +26,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
     public class SharedFormTemplateTests
     {
+        // AppContext.TargetFrameworkName can describe the test runner rather than the installed runtime.
+        private static string RuntimeTargetFramework => $"net{Environment.Version.Major}.{Environment.Version.Minor}";
+
         [Theory]
         [InlineData("ProductsController", "Products")]
         [InlineData(null, "Product")]
@@ -38,7 +42,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var modelTypes = new Mock<IModelTypesLocator>();
             modelTypes.Setup(locator => locator.GetType("Product")).Returns(new[] { CreateModel().ModelType });
             var generator = new ControllerWithContextGenerator(
-                new CommonProjectContext(), new ApplicationInfo("TestApp", files.Root), modelTypes.Object,
+                CreateProjectContext(files.Root, "5"), new ApplicationInfo("TestApp", files.Root), modelTypes.Object,
                 new Mock<IEntityFrameworkService>(MockBehavior.Strict).Object,
                 new Mock<ICodeGeneratorActionsService>(MockBehavior.Strict).Object,
                 Mock.Of<IServiceProvider>(), Mock.Of<ILogger>(), SimulationModeFileSystem.Instance);
@@ -122,7 +126,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             files.Add("GeneratedViews.csproj", $"""
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
-                    <TargetFramework>{AppContext.TargetFrameworkName.Replace(".NETCoreApp,Version=v", "net")}</TargetFramework>
+                    <TargetFramework>{RuntimeTargetFramework}</TargetFramework>
                     <LangVersion>8.0</LangVersion>
                     <NuGetAudit>false</NuGetAudit>
                   </PropertyGroup>
@@ -322,6 +326,77 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.Equal(templateName == "Edit", view.Contains("asp-validation-for=\"CategoryId\"", StringComparison.Ordinal));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ProjectLocalFormTemplatesDoNotRequireSharedFields(bool paired)
+        {
+            using var files = new TemporaryFileProvider();
+            using var package = new TemporaryFileProvider();
+            var scaffolder = CreateScaffolder(files.Root, "5", package.Root);
+            var templates = Path.Combine(files.Root, "Templates", "ViewGenerator");
+            Directory.CreateDirectory(templates);
+            const string inlineCreate = "<input asp-for=\"CustomCreate\" />";
+            const string inlineEdit = "<input asp-for=\"CustomEdit\" />";
+            File.WriteAllText(Path.Combine(templates, "Create.cshtml"),
+                "@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase\n" + inlineCreate);
+            File.WriteAllText(Path.Combine(templates, "Edit.cshtml"),
+                "@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase\n" + inlineEdit);
+            File.WriteAllText(Path.Combine(templates, "_FormFields.cshtml"),
+                "@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase\n" +
+                "@{ throw new InvalidOperationException(\"The custom forms do not use this template.\"); }");
+
+            var output = Path.Combine(files.Root, "Views", "Products");
+            Directory.CreateDirectory(output);
+            var partial = Path.Combine(output, "_FormFields.cshtml");
+            File.WriteAllText(partial, "Existing custom partial");
+            var model = CreateModel();
+
+            if (paired)
+            {
+                await scaffolder.GenerateViews(
+                    new Dictionary<string, string> { ["Create"] = "Create", ["Edit"] = "Edit" },
+                    new ViewGeneratorModel { BootstrapVersion = "5" }, model, output);
+            }
+            else
+            {
+                foreach (var templateName in new[] { "Create", "Edit" })
+                {
+                    await scaffolder.GenerateView(
+                        new ViewGeneratorModel { ViewName = templateName, TemplateName = templateName },
+                        model, Path.Combine(output, templateName + ".cshtml"));
+                }
+            }
+
+            Assert.Contains(inlineCreate, File.ReadAllText(Path.Combine(output, "Create.cshtml")));
+            Assert.Contains(inlineEdit, File.ReadAllText(Path.Combine(output, "Edit.cshtml")));
+            Assert.Equal("Existing custom partial", File.ReadAllText(partial));
+        }
+
+        [Fact]
+        public async Task BuiltInCreateKeepsInlineFieldsWhenEditIsOverridden()
+        {
+            using var files = new TemporaryFileProvider();
+            using var package = new TemporaryFileProvider();
+            var scaffolder = CreateScaffolder(files.Root, "5", package.Root);
+            var templates = Path.Combine(files.Root, "Templates", "ViewGenerator");
+            Directory.CreateDirectory(templates);
+            File.WriteAllText(Path.Combine(templates, "Edit.cshtml"),
+                "@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase\n" +
+                "<input asp-for=\"CustomEdit\" />");
+            var output = Path.Combine(files.Root, "Views", "Products");
+
+            await scaffolder.GenerateViews(
+                new Dictionary<string, string> { ["Create"] = "Create", ["Edit"] = "Edit" },
+                new ViewGeneratorModel { BootstrapVersion = "5" }, CreateModel(), output);
+
+            var create = File.ReadAllText(Path.Combine(output, "Create.cshtml"));
+            Assert.Contains("<input asp-for=\"Name\"", create);
+            Assert.DoesNotContain("_FormFields.cshtml", create);
+            Assert.Contains("<input asp-for=\"CustomEdit\"", File.ReadAllText(Path.Combine(output, "Edit.cshtml")));
+            Assert.False(File.Exists(Path.Combine(output, "_FormFields.cshtml")));
+        }
+
         private static ModelTypeAndContextModel CreateModel()
         {
             var metadata = new Mock<IModelMetadata>();
@@ -339,7 +414,18 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             };
         }
 
-        private static EFModelBasedViewScaffolder CreateScaffolder(string root, string bootstrapVersion)
+        private static EFModelBasedViewScaffolder CreateScaffolder(string root, string bootstrapVersion, string packageRoot = null)
+        {
+            var context = CreateProjectContext(root, bootstrapVersion, packageRoot);
+            var application = new ApplicationInfo("TestApp", root);
+            var fileSystem = new DefaultFileSystem();
+            var compilation = new RoslynCompilationService(application, new DefaultAssemblyLoadContext(), context);
+            var actions = new CodeGeneratorActionsService(new RazorTemplating(compilation), new FilesLocator(), fileSystem);
+            return new EFModelBasedViewScaffolder(context, application, Mock.Of<IModelTypesLocator>(),
+                Mock.Of<IEntityFrameworkService>(), actions, Mock.Of<IServiceProvider>(), Mock.Of<ILogger>(), fileSystem);
+        }
+
+        private static CommonProjectContext CreateProjectContext(string root, string bootstrapVersion, string packageRoot = null)
         {
             var repo = new DirectoryInfo(AppContext.BaseDirectory);
             while (!File.Exists(Path.Combine(repo.FullName, "All.sln")))
@@ -348,9 +434,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             }
 
             var source = Path.Combine(repo.FullName, "src", "Scaffolding", "VS.Web.CG.Mvc", "Templates", "ViewGenerator", $"Bootstrap{bootstrapVersion}");
+            var templateRoot = packageRoot ?? root;
             var destination = bootstrapVersion == "4"
-                ? Path.Combine(root, "Templates", "ViewGenerator_Versioned", "Bootstrap4")
-                : Path.Combine(root, "Templates", "ViewGenerator");
+                ? Path.Combine(templateRoot, "Templates", "ViewGenerator_Versioned", "Bootstrap4")
+                : Path.Combine(templateRoot, "Templates", "ViewGenerator");
             Directory.CreateDirectory(destination);
             foreach (var template in Directory.GetFiles(source, "*.cshtml"))
             {
@@ -358,19 +445,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             }
             File.Copy(Path.Combine(source, "..", "Shared", "_FormFields.cshtml"), Path.Combine(destination, "_FormFields.cshtml"));
 
-            var context = new CommonProjectContext
+            return new CommonProjectContext
             {
-                PackageDependencies = Array.Empty<DependencyDescription>(),
+                PackageDependencies = packageRoot == null
+                    ? Array.Empty<DependencyDescription>()
+                    : new[] { new DependencyDescription(Constants.ThisAssemblyName, "1.0.0", packageRoot, RuntimeTargetFramework, DependencyType.Package, true) },
                 CompilationAssemblies = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
                     .Split(Path.PathSeparator)
+                    .Append(typeof(RazorCompiledItemAttribute).Assembly.Location)
+                    .Distinct()
                     .Select(path => new ResolvedReference(Path.GetFileNameWithoutExtension(path), path))
             };
-            var application = new ApplicationInfo("TestApp", root);
-            var fileSystem = new DefaultFileSystem();
-            var compilation = new RoslynCompilationService(application, new DefaultAssemblyLoadContext(), context);
-            var actions = new CodeGeneratorActionsService(new RazorTemplating(compilation), new FilesLocator(), fileSystem);
-            return new EFModelBasedViewScaffolder(context, application, Mock.Of<IModelTypesLocator>(),
-                Mock.Of<IEntityFrameworkService>(), actions, Mock.Of<IServiceProvider>(), Mock.Of<ILogger>(), fileSystem);
         }
 
         private class Product

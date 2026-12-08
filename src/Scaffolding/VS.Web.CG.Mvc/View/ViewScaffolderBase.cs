@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
 
@@ -15,7 +16,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
 {
     public abstract class ViewScaffolderBase : CommonGeneratorBase
     {
-        protected const string FormFieldsTemplate = "_FormFields.cshtml";
+        private protected const string FormFieldsTemplate = "_FormFields.cshtml";
+        private const string FormFieldsOptIn = "@* SharedFormFields *@";
 
         protected readonly IProjectContext _projectContext;
         protected readonly ICodeGeneratorActionsService _codeGeneratorActionsService;
@@ -157,16 +159,30 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             await AddRequiredFiles(viewGeneratorModel);
         }
 
-        protected async Task AddViewFromTemplate(string outputPath, string templateName, IEnumerable<string> templateFolders, ViewGeneratorTemplateModel templateModel)
+        private protected static bool IsFormTemplate(string templateName) =>
+            string.Equals(templateName, ViewTemplate.CreateViewTemplate.Name, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(templateName, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase);
+
+        private protected bool SupportsFormFields(string templateName, IEnumerable<string> templateFolders)
         {
-            if (!templateModel.UseSharedFormFields)
+            if (!IsFormTemplate(templateName))
             {
-                var isEdit = string.Equals(templateName, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase);
-                if (isEdit || string.Equals(templateName, ViewTemplate.CreateViewTemplate.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    templateModel.IsEditForm = isEdit;
-                    templateModel.FormFields = await _codeGeneratorActionsService.ExecuteTemplate(FormFieldsTemplate, templateFolders, templateModel);
-                }
+                return false;
+            }
+
+            var locator = _serviceProvider.GetService<IFilesLocator>() ?? new FilesLocator();
+            var path = locator.GetFilePath(templateName + Constants.RazorTemplateExtension, templateFolders);
+            var fileSystem = _serviceProvider.GetService<IFileSystem>();
+            var content = fileSystem != null ? fileSystem.ReadAllText(path) : File.ReadAllText(path);
+            return content.StartsWith(FormFieldsOptIn, StringComparison.Ordinal);
+        }
+
+        private protected async Task AddViewFromTemplate(string outputPath, string templateName, IEnumerable<string> templateFolders, ViewGeneratorTemplateModel templateModel)
+        {
+            if (!templateModel.UseSharedFormFields && SupportsFormFields(templateName, templateFolders))
+            {
+                templateModel.IsEditForm = string.Equals(templateName, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase);
+                templateModel.FormFields = await _codeGeneratorActionsService.ExecuteTemplate(FormFieldsTemplate, templateFolders, templateModel);
             }
 
             await _codeGeneratorActionsService.AddFileFromTemplateAsync(

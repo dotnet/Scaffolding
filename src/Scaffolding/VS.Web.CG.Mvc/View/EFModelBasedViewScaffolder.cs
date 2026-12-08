@@ -91,11 +91,22 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             return requiredFiles;
         }
 
-        internal void ValidateSharedFormFieldsOutputPath(IEnumerable<string> templateNames, ViewGeneratorModel viewGeneratorModel, string outputDirectory)
+        internal void PreflightFormFields(IEnumerable<string> templateNames, ViewGeneratorModel viewGeneratorModel, string outputDirectory)
         {
-            if (!viewGeneratorModel.Force && _fileSystem.FileExists(Path.Combine(outputDirectory, FormFieldsTemplate)))
+            var templateFolders = GetTemplateFoldersForContentVersion(viewGeneratorModel);
+            var sharedOutputPath = GetSharedFormFieldsOutputPath(templateNames, templateFolders, outputDirectory, viewGeneratorModel.Force);
+            if (sharedOutputPath == null && !templateNames.Any(name => SupportsFormFields(name, templateFolders)))
             {
-                GetSharedFormFieldsOutputPath(templateNames, GetTemplateFoldersForContentVersion(viewGeneratorModel), outputDirectory, force: false);
+                return;
+            }
+
+            if (_codeGeneratorActionsService is CodeGeneratorActionsService actions)
+            {
+                actions.ValidateTemplate(FormFieldsTemplate, templateFolders);
+            }
+            else
+            {
+                ResolveViewTemplate(FormFieldsTemplate, templateFolders);
             }
         }
 

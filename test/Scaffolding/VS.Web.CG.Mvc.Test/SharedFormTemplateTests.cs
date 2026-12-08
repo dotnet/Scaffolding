@@ -59,6 +59,56 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.Equal("Customized", File.ReadAllText(partial));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ControllerRejectsMissingOrMalformedFormFieldsBeforeWriting(bool malformedOverride)
+        {
+            using var files = new TemporaryFileProvider();
+            using var package = new TemporaryFileProvider();
+            var context = CreateProjectContext(files.Root, "5", package.Root);
+            var packagedTemplate = Path.Combine(package.Root, "Templates", "ViewGenerator", "_FormFields.cshtml");
+            if (malformedOverride)
+            {
+                var localTemplates = Path.Combine(files.Root, "Templates", "ViewGenerator");
+                Directory.CreateDirectory(localTemplates);
+                File.WriteAllText(Path.Combine(localTemplates, "_FormFields.cshtml"),
+                    "@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase\n@{ int value = ; }");
+            }
+            else
+            {
+                File.Delete(packagedTemplate);
+            }
+
+            var application = new ApplicationInfo("TestApp", files.Root);
+            var fileSystem = SimulationModeFileSystem.Instance;
+            var compilation = new RoslynCompilationService(application, new DefaultAssemblyLoadContext(), context);
+            var actions = new CodeGeneratorActionsService(new RazorTemplating(compilation), new FilesLocator(), fileSystem);
+            var modelTypes = new Mock<IModelTypesLocator>();
+            modelTypes.Setup(locator => locator.GetType("Product")).Returns(new[] { CreateModel().ModelType });
+            var efService = new Mock<IEntityFrameworkService>(MockBehavior.Strict);
+            var generator = new ControllerWithContextGenerator(context, application, modelTypes.Object, efService.Object,
+                actions, Mock.Of<IServiceProvider>(), Mock.Of<ILogger>(), fileSystem);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => generator.Generate(new CommandLineGeneratorModel
+            {
+                ControllerName = "ProductsController",
+                ModelClass = "Product",
+                DataContextClass = "ProductContext",
+                RelativeFolderPath = "Controllers",
+                Force = true
+            }));
+
+            Assert.Contains("_FormFields.cshtml", error.Message);
+            if (malformedOverride)
+            {
+                Assert.Contains("CS1525", error.Message);
+            }
+            efService.VerifyNoOtherCalls();
+            Assert.DoesNotContain(fileSystem.FileSystemChanges,
+                change => change.FullPath.StartsWith(files.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        }
+
         [Fact]
         public async Task ExistingSharedPartialRequiresForce()
         {

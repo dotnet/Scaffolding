@@ -170,11 +170,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
                 return false;
             }
 
-            var locator = _serviceProvider.GetService<IFilesLocator>() ?? new FilesLocator();
-            var path = locator.GetFilePath(templateName + Constants.RazorTemplateExtension, templateFolders);
+            var path = ResolveViewTemplate(templateName + Constants.RazorTemplateExtension, templateFolders);
             var fileSystem = _serviceProvider.GetService<IFileSystem>();
             var content = fileSystem != null ? fileSystem.ReadAllText(path) : File.ReadAllText(path);
             return content.StartsWith(FormFieldsOptIn, StringComparison.Ordinal);
+        }
+
+        private protected string ResolveViewTemplate(string templateFileName, IEnumerable<string> templateFolders)
+        {
+            var locator = _serviceProvider.GetService<IFilesLocator>() ?? new FilesLocator();
+            return locator.GetFilePath(templateFileName, templateFolders);
         }
 
         private protected async Task AddViewFromTemplate(string outputPath, string templateName, IEnumerable<string> templateFolders, ViewGeneratorTemplateModel templateModel)

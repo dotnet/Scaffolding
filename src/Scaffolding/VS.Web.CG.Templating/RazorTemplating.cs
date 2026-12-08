@@ -31,6 +31,35 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Templating
         public async Task<TemplateResult> RunTemplateAsync(string content,
             dynamic templateModel)
         {
+            var templateResult = CompileTemplate(content);
+            if (templateResult.Messages.Any())
+            {
+                return new TemplateResult()
+                {
+                    GeneratedText = string.Empty,
+                    ProcessingException = new TemplateProcessingException(templateResult.Messages, templateResult.GeneratedCode)
+                };
+            }
+
+            var compiledObject = Activator.CreateInstance(templateResult.CompiledType);
+
+            var result = string.Empty;
+            if (compiledObject is RazorTemplateBase razorTemplate)
+            {
+                razorTemplate.Model = templateModel;
+                //ToDo: If there are errors executing the code, they are missed here.
+                result = await razorTemplate.ExecuteTemplate();
+            }
+
+            return new TemplateResult()
+            {
+                GeneratedText = result,
+                ProcessingException = null
+            };
+        }
+
+        internal Compilation.CompilationResult CompileTemplate(string content)
+        {
             // Don't care about the RazorProject as we already have the content of the .cshtml file
             // and don't need to deal with imports.
             var fileSystem = RazorProjectFileSystem.Create(Directory.GetCurrentDirectory());
@@ -58,38 +87,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Templating
             if (generatorResults.Diagnostics.Any())
             {
                 var messages = generatorResults.Diagnostics.Select(d => d.GetMessage());
-                return new TemplateResult()
-                {
-                    GeneratedText = string.Empty,
-                    ProcessingException = new TemplateProcessingException(messages, generatorResults.GeneratedCode)
-                };
-            }
-            var templateResult = _compilationService.Compile(generatorResults.GeneratedCode);
-            if (templateResult.Messages.Any())
-            {
-                return new TemplateResult()
-                {
-                    GeneratedText = string.Empty,
-                    ProcessingException = new TemplateProcessingException(templateResult.Messages, generatorResults.GeneratedCode)
-                };
+                return Compilation.CompilationResult.Failed(generatorResults.GeneratedCode, messages);
             }
 
-            var compiledObject = Activator.CreateInstance(templateResult.CompiledType);
-
-            var result = string.Empty;
-            if (compiledObject is RazorTemplateBase razorTemplate)
-            {
-                razorTemplate.Model = templateModel;
-                //ToDo: If there are errors executing the code, they are missed here.
-                result = await razorTemplate.ExecuteTemplate();
-            }
-
-            return new TemplateResult()
-            {
-                GeneratedText = result,
-                ProcessingException = null
-            };
-
+            return _compilationService.Compile(generatorResults.GeneratedCode);
         }
     }
 }

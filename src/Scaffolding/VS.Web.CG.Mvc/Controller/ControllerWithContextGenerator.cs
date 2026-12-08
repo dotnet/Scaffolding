@@ -96,7 +96,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Controller
                     BootstrapVersion = controllerGeneratorModel.BootstrapVersion
                 };
                 viewAndTemplateNames = _views.ToDictionary(template => template == "List" ? "Index" : template);
-                viewGenerator.ValidateSharedFormFieldsOutputPath(viewAndTemplateNames.Values, viewGeneratorModel, viewBaseOutputPath);
+                viewGenerator.PreflightFormFields(viewAndTemplateNames.Values, viewGeneratorModel, viewBaseOutputPath);
             }
 
             var modelTypeAndContextModel = await ModelMetadataUtilities.GetEFMetadata(

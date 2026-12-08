@@ -300,22 +300,16 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// <summary>
         /// Gets custom picker values as step options.
         /// </summary>
-        private static List<StepOption> GetCustomValues(IEnumerable<string>? customPickerValues)
-        {
-            if (customPickerValues is null || customPickerValues.Count() == 0)
-            {
-                throw new InvalidOperationException("Missing 'Parameter.CustomPickerValues' values!.\nNeeded when using 'Parameter.InteractivePicker.CustomPicker'");
-            }
-
-            return customPickerValues.Select(x => new StepOption() { Name = x, Value = x }).ToList();
-        }
+        private static List<StepOption> GetCustomValues(IEnumerable<string>? customPickerValues) =>
+            customPickerValues?.Select(x => new StepOption { Name = x, Value = x }).ToList() ?? [];
 
         /// <summary>
         /// Gets the display name for a step option.
         /// </summary>
         private static string GetDisplayName(StepOption stepOption)
         {
-            bool displayNone = stepOption.Name.Equals("None", StringComparison.OrdinalIgnoreCase);
+            bool displayNone = stepOption.Value == string.Empty &&
+                stepOption.Name.Equals("None", StringComparison.OrdinalIgnoreCase);
             if (displayNone)
             {
                 return $"[sandybrown]{stepOption.Name} (empty to skip parameter)[/]";
@@ -496,10 +490,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             var matches = Regex.Matches(slnText, projectPattern);
             foreach (Match match in matches)
             {
-                string projectRelativePath = match.Groups[2].Value;
+                string projectRelativePath = StringUtil.NormalizePathSeparators(match.Groups[2].Value);
                 string? solutionDirPath = Path.GetDirectoryName(solutionFilePath) ?? workingDir;
                 string projectPath = Path.GetFullPath(projectRelativePath, solutionDirPath);
-                projectPaths.Add(projectPath);
+                if (_fileSystem.FileExists(projectPath))
+                {
+                    projectPaths.Add(projectPath);
+                }
             }
 
             return projectPaths;

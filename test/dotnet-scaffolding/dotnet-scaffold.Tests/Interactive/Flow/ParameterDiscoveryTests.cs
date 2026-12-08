@@ -26,10 +26,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 public class ParameterDiscoveryTests
 {
     [Theory]
-    [InlineData(InteractivePickerType.ProjectPicker, "--project", "Project File", "Run 'dotnet scaffold' from a directory containing a .NET project")]
-    [InlineData(InteractivePickerType.ClassPicker, "--model", "Model Class", "No options were found for the required parameter")]
+    [InlineData(InteractivePickerType.ProjectPicker, "--project", "Project File", "Run 'dotnet scaffold' from a directory containing a .NET project", false)]
+    [InlineData(InteractivePickerType.ClassPicker, "--model", "Model Class", "No options were found for the required parameter", false)]
+    [InlineData(InteractivePickerType.ProjectPicker, "--project", "Project File", "Run 'dotnet scaffold' from a directory containing a .NET project", true)]
     public async Task RequiredPicker_WithNoChoices_FailsWithoutPrompting(
-        InteractivePickerType pickerType, string name, string displayName, string expectedGuidance)
+        InteractivePickerType pickerType, string name, string displayName, string expectedGuidance, bool hasStaleSolution)
     {
         var workingDirectory = Path.GetTempPath();
         var environment = new Mock<IEnvironmentService>();
@@ -38,6 +39,14 @@ public class ParameterDiscoveryTests
         fileSystem.Setup(x => x.DirectoryExists(workingDirectory)).Returns(true);
         fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, It.IsAny<string>(), It.IsAny<SearchOption>()))
             .Returns(Array.Empty<string>());
+        if (hasStaleSolution)
+        {
+            var solution = Path.Combine(workingDirectory, "Stale.sln");
+            fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, "*.sln", SearchOption.TopDirectoryOnly))
+                .Returns(new[] { solution });
+            fileSystem.Setup(x => x.ReadAllText(solution))
+                .Returns("Project(\"{12345678-1234-1234-1234-123456789ABC}\") = \"Deleted\", \"Deleted\\Deleted.csproj\", \"{87654321-4321-4321-4321-CBA987654321}\"");
+        }
         var step = new ParameterBasedFlowStep(
             new Parameter { Name = name, DisplayName = displayName, Required = true, Type = CliTypes.String, PickerType = pickerType },
             nextStep: null, environment.Object, fileSystem.Object, NullLogger.Instance);
@@ -48,6 +57,61 @@ public class ParameterDiscoveryTests
         Assert.Equal(FlowStepState.Failure, result.State);
         Assert.Contains(displayName, result.Message);
         Assert.Contains(expectedGuidance, result.Message);
+    }
+
+    [Fact]
+    public void ProjectDiscovery_KeepsExistingSolutionReferenceWhenAnotherIsMissing()
+    {
+        var root = Path.GetTempPath();
+        var workingDirectory = Path.Combine(root, "Solutions");
+        var solution = Path.Combine(workingDirectory, "Mixed.sln");
+        var existingProject = Path.Combine(root, "Projects", "App.csproj");
+        var environment = new Mock<IEnvironmentService>();
+        environment.SetupGet(x => x.CurrentDirectory).Returns(workingDirectory);
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.Setup(x => x.DirectoryExists(workingDirectory)).Returns(true);
+        fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, "*.csproj", SearchOption.AllDirectories))
+            .Returns(Array.Empty<string>());
+        fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, "*.sln", SearchOption.TopDirectoryOnly))
+            .Returns(new[] { solution });
+        fileSystem.Setup(x => x.ReadAllText(solution)).Returns("""
+            Project("{12345678-1234-1234-1234-123456789ABC}") = "App", "Deleted\App.csproj", "{87654321-4321-4321-4321-CBA987654321}"
+            EndProject
+            Project("{12345678-1234-1234-1234-123456789ABC}") = "App", "..\Projects\App.csproj", "{87654321-4321-4321-4321-CBA987654322}"
+            EndProject
+            """);
+        fileSystem.Setup(x => x.FileExists(existingProject)).Returns(true);
+        var discovery = new ParameterDiscovery(
+            new Parameter { Name = "--project", DisplayName = "Project File", Required = true, Type = CliTypes.String },
+            fileSystem.Object, environment.Object);
+
+        var project = Assert.Single(discovery.GetProjectFiles());
+
+        Assert.Equal(existingProject, project.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RequiredCustomPicker_WithNoConfiguredChoices_ReportsFailure(bool hasEmptyCollection)
+    {
+        var parameter = new Parameter
+        {
+            Name = "--format",
+            DisplayName = "Output format",
+            Required = true,
+            Type = CliTypes.String,
+            PickerType = InteractivePickerType.CustomPicker,
+            CustomPickerValues = hasEmptyCollection ? [] : null
+        };
+        var step = new ParameterBasedFlowStep(parameter, nextStep: null,
+            Mock.Of<IEnvironmentService>(), Mock.Of<IFileSystem>(), NullLogger.Instance);
+        var flow = new FlowRunner([step], new Dictionary<string, object>(), nonInteractive: false);
+
+        var result = await step.RunAsync(flow.Context, CancellationToken.None);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains("No options were found for the required parameter 'Output format'.", result.Message);
     }
 
     [Theory]
@@ -99,6 +163,19 @@ public class ParameterDiscoveryTests
 
         Assert.Equal(string.Empty, result?.Value);
         Assert.Single(Regex.Matches(Assert.Single(frames), "None"));
+    }
+
+    [Fact]
+    public void OptionalPicker_DistinguishesLiteralNoneFromSkipping()
+    {
+        List<StepOption> options = [new() { Name = "None", Value = "None" }];
+
+        var (literal, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], required: false);
+        var (skip, _) = ShowPicker(options, 80, 25, [ConsoleKey.DownArrow, ConsoleKey.Enter], required: false);
+
+        Assert.Equal("None", literal?.Value);
+        Assert.Equal(string.Empty, skip?.Value);
+        Assert.Single(Regex.Matches(Assert.Single(frames), "empty to skip parameter"));
     }
 
     [Theory]

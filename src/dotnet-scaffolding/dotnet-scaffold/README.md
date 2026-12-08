@@ -7,6 +7,7 @@ If the selected scaffolder requires a project and none is found, the interactive
 flow stops with an error instead of showing an empty project picker. Run
 `dotnet scaffold` again from a directory containing a .NET project. Scaffolders
 that do not require a project can still run from an empty directory.
+Solution entries that point to missing project files are ignored.
 
 ### Existing template files and failures
 

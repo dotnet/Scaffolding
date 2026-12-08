@@ -17,7 +17,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Spectre.Console;
 
 // The tool doesn't ship MSBuild or NuGet.Frameworks; register the SDK's copies before anything loads them.
-new MsBuildInitializer(NullLogger.Instance).Initialize();
+try
+{
+    new MsBuildInitializer(NullLogger.Instance).Initialize();
+}
+catch (InvalidOperationException)
+{
+    // No usable SDK was found. Commands that need MSBuild retry registration and report the error themselves.
+}
 
 // Handle --full-help option before building the runner
 // This allows users to invoke: dotnet scaffold --full-help

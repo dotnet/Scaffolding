@@ -142,6 +142,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The optional Blazor Identity modification file &apos;{0}&apos; at &apos;{1}&apos; is also included by directly referenced project(s): {2}. Skipping the optional Blazor Identity modification for &apos;{0}&apos;..
+        /// </summary>
+        internal static string BlazorIdentityOptionalFileSharedWithReferencedProject {
+            get {
+                return ResourceManager.GetString("BlazorIdentityOptionalFileSharedWithReferencedProject", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Multiple files named &apos;{0}&apos; were found in the target project &apos;{1}&apos;: {2}. Skipping the optional Blazor Identity modification for &apos;{0}&apos;..
         /// </summary>
         internal static string BlazorIdentityOptionalFilesAmbiguous {

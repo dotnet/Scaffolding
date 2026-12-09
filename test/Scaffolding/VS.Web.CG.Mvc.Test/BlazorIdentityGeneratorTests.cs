@@ -129,6 +129,119 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Fact]
+        public void ResolveDocumentToModifyRejectsNestedRoutesIncludedByTargetAndReference()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "MauiApp.Web");
+            var shared = AddProject(workspace, Path.GetDirectoryName(target.FilePath), "MauiApp.Shared");
+            var sharedRoutes = AddFile(shared, "Routes.razor");
+            var projectReferences = CreateProjectReferences(shared);
+            projectReferences[0].RazorComponentItems = new List<string> { "Routes.razor" };
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    projectReferences,
+                    new[] { shared.FilePath },
+                    required: true,
+                    targetRazorComponentItems: new List<string> { Path.Combine("MauiApp.Shared", "Routes.razor") }));
+
+            Assert.Contains("not currently supported", exception.Message);
+            Assert.Contains(shared.FilePath, exception.Message);
+            Assert.Contains(target.FilePath, exception.Message);
+            Assert.Equal("<Router />", File.ReadAllText(sharedRoutes));
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyRejectsLinkedRoutesIncludedByTargetAndReference()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "MauiApp.Web");
+            var shared = AddProject(workspace, fileProvider.Root, "MauiApp.Shared");
+            var sharedRoutes = AddFile(shared, "Routes.razor");
+            var projectReferences = CreateProjectReferences(shared);
+            projectReferences[0].RazorComponentItems = new List<string> { "Routes.razor" };
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                BlazorIdentityGenerator.ResolveDocumentToModify(
+                    target,
+                    "Routes.razor",
+                    new DefaultFileSystem(),
+                    projectReferences,
+                    new[] { shared.FilePath },
+                    required: true,
+                    targetRazorComponentItems: new List<string>
+                    {
+                        Path.GetRelativePath(Path.GetDirectoryName(target.FilePath), sharedRoutes)
+                    }));
+
+            Assert.Contains("not currently supported", exception.Message);
+            Assert.Contains(shared.FilePath, exception.Message);
+            Assert.Equal("<Router />", File.ReadAllText(sharedRoutes));
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifySkipsOptionalFileIncludedByTargetAndReference()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "MauiApp.Web");
+            var shared = AddProject(workspace, Path.GetDirectoryName(target.FilePath), "MauiApp.Shared");
+            var sharedNavMenuCss = AddFile(shared, "Layout", "NavMenu.razor.css");
+            var projectReferences = CreateProjectReferences(shared);
+            projectReferences[0].ScopedCssItems = new List<string> { Path.Combine("Layout", "NavMenu.razor.css") };
+            target = workspace.CurrentSolution.GetProject(target.Id);
+            var logger = new Mock<ILogger>();
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "NavMenu.razor.css",
+                new DefaultFileSystem(),
+                projectReferences,
+                new[] { shared.FilePath },
+                required: false,
+                targetScopedCssItems: new List<string> { Path.Combine("MauiApp.Shared", "Layout", "NavMenu.razor.css") },
+                logger: logger.Object);
+
+            Assert.Null(result);
+            logger.Verify(l => l.LogMessage(
+                It.Is<string>(message => message.Contains("also included by directly referenced project") &&
+                    message.Contains(sharedNavMenuCss) && message.Contains(shared.FilePath)),
+                LogMessageLevel.Warning), Times.Once);
+        }
+
+        [Fact]
+        public void ResolveDocumentToModifyAcceptsTargetRoutesWhenReferenceHasSeparateRoutes()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var shared = AddProject(workspace, Path.GetDirectoryName(target.FilePath), "Shared");
+            var targetRoutes = AddFile(target, "Components", "Routes.razor");
+            AddFile(shared, "Routes.razor");
+            var projectReferences = CreateProjectReferences(shared);
+            projectReferences[0].RazorComponentItems = new List<string> { "Routes.razor" };
+            target = workspace.CurrentSolution.GetProject(target.Id);
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "Routes.razor",
+                new DefaultFileSystem(),
+                projectReferences,
+                new[] { shared.FilePath },
+                required: true,
+                targetRazorComponentItems: new List<string> { Path.Combine("Components", "Routes.razor") });
+
+            Assert.Equal(targetRoutes, result.Name);
+        }
+
+        [Fact]
         public void ResolveDocumentToModifyIgnoresNestedProjectThatIsNotDirectlyReferenced()
         {
             using var fileProvider = new TemporaryFileProvider();

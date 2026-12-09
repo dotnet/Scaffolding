@@ -499,9 +499,46 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                         duplicateFiles));
             }
 
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             if (targetFiles.Length == 1)
             {
                 var targetFile = targetFiles[0];
+
+                // A file included by both projects is still compiled by the reference, so editing it would add
+                // references from that project to Identity components generated only in the target project.
+                var sharingProjects = FindDirectReferencesContainingFile(
+                        targetProject,
+                        fileName,
+                        fileSystem,
+                        projectReferenceInformation,
+                        directProjectReferences,
+                        logger)
+                    .Where(reference => reference.Files.Contains(targetFile, pathComparer))
+                    .Select(reference => reference.ProjectPath)
+                    .OrderBy(path => path, pathComparer)
+                    .ToArray();
+                if (sharingProjects.Length > 0)
+                {
+                    if (!required)
+                    {
+                        logger?.LogMessage(
+                            string.Format(
+                                MessageStrings.BlazorIdentityOptionalFileSharedWithReferencedProject,
+                                fileName,
+                                targetFile,
+                                string.Join(", ", sharingProjects)),
+                            LogMessageLevel.Warning);
+                        return null;
+                    }
+
+                    throw new InvalidOperationException(
+                        string.Format(
+                            MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
+                            fileName,
+                            string.Join(", ", sharingProjects),
+                            targetProject.FilePath));
+                }
+
                 return targetProject.AddDocument(targetFile, fileSystem.ReadAllText(targetFile));
             }
 
@@ -510,6 +547,46 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 return null;
             }
 
+            var candidateProjects = FindDirectReferencesContainingFile(
+                    targetProject,
+                    fileName,
+                    fileSystem,
+                    projectReferenceInformation,
+                    directProjectReferences,
+                    logger)
+                .Select(reference => reference.ProjectPath)
+                .Distinct(pathComparer)
+                .ToArray();
+
+            if (candidateProjects.Length == 1)
+            {
+                throw new InvalidOperationException(
+                    string.Format(
+                        MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
+                        fileName,
+                        candidateProjects.Single(),
+                        targetProject.FilePath));
+            }
+
+            if (candidateProjects.Length > 1)
+            {
+                var projectPaths = string.Join(", ", candidateProjects.OrderBy(path => path, pathComparer));
+                throw new InvalidOperationException(
+                    string.Format(MessageStrings.BlazorIdentityFileAmbiguous, fileName, projectPaths));
+            }
+
+            throw new InvalidOperationException(
+                string.Format(MessageStrings.BlazorIdentityRequiredFileNotFound, fileName, targetProject.FilePath));
+        }
+
+        private static IEnumerable<(string ProjectPath, string[] Files)> FindDirectReferencesContainingFile(
+            Microsoft.CodeAnalysis.Project targetProject,
+            string fileName,
+            IFileSystem fileSystem,
+            IEnumerable<ProjectReferenceInformation> projectReferenceInformation,
+            IEnumerable<string> directProjectReferences,
+            ILogger logger)
+        {
             var targetProjectDirectory = Path.GetDirectoryName(targetProject.FilePath);
             var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var directReferencePaths = new HashSet<string>(
@@ -518,7 +595,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     .Select(path => NormalizeProjectPath(path, targetProjectDirectory)),
                 pathComparer);
 
-            var candidateProjects = new HashSet<string>(pathComparer);
             foreach (var projectReference in projectReferenceInformation ?? Enumerable.Empty<ProjectReferenceInformation>())
             {
                 if (string.IsNullOrWhiteSpace(projectReference.FullPath))
@@ -535,38 +611,24 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 var referencedProject = targetProject.Solution.Projects.FirstOrDefault(
                     project => !string.IsNullOrEmpty(project.FilePath) &&
                         pathComparer.Equals(Path.GetFullPath(project.FilePath), projectPath));
-                if (referencedProject is not null &&
-                    FindProjectFiles(
+                if (referencedProject is null)
+                {
+                    continue;
+                }
+
+                var files = FindProjectFiles(
                         referencedProject,
                         fileName,
                         fileSystem,
                         projectReference.RazorComponentItems,
                         projectReference.ScopedCssItems,
-                        logger).Any())
+                        logger)
+                    .ToArray();
+                if (files.Length > 0)
                 {
-                    candidateProjects.Add(referencedProject.FilePath);
+                    yield return (referencedProject.FilePath, files);
                 }
             }
-
-            if (candidateProjects.Count == 1)
-            {
-                throw new InvalidOperationException(
-                    string.Format(
-                        MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
-                        fileName,
-                        candidateProjects.Single(),
-                        targetProject.FilePath));
-            }
-
-            if (candidateProjects.Count > 1)
-            {
-                var projectPaths = string.Join(", ", candidateProjects.OrderBy(path => path, pathComparer));
-                throw new InvalidOperationException(
-                    string.Format(MessageStrings.BlazorIdentityFileAmbiguous, fileName, projectPaths));
-            }
-
-            throw new InvalidOperationException(
-                string.Format(MessageStrings.BlazorIdentityRequiredFileNotFound, fileName, targetProject.FilePath));
         }
 
         private static IEnumerable<string> FindProjectFiles(

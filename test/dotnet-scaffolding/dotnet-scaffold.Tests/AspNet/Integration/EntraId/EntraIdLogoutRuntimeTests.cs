@@ -219,7 +219,9 @@ public class EntraIdLogoutRuntimeTests
             .Get<IServerAddressesFeature>()
             ?.Addresses
             ?? throw new InvalidOperationException("Server addresses are unavailable.");
-        await File.WriteAllTextAsync(addressFilePath, serverAddresses.Single());
+        string temporaryAddressFilePath = $"{addressFilePath}.tmp";
+        await File.WriteAllTextAsync(temporaryAddressFilePath, serverAddresses.Single());
+        File.Move(temporaryAddressFilePath, addressFilePath);
         await app.WaitForShutdownAsync();
 
         public sealed class OpenIdConnectSignOutState

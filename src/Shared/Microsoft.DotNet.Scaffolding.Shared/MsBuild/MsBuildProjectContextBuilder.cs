@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.Extensions.Internal;
 using Newtonsoft.Json;
@@ -33,7 +35,9 @@ namespace Microsoft.Extensions.ProjectModel
             _targetLocation = targetsLocation;
         }
 
-        public IProjectContext Build()
+        public IProjectContext Build() => Build(new ConsoleLogger());
+
+        internal IProjectContext Build(ILogger logger)
         {
             var errors = new List<string>();
             var output = new List<string>();
@@ -53,8 +57,20 @@ namespace Microsoft.Extensions.ProjectModel
 
             if (result.ExitCode != 0)
             {
-                throw CreateProjectContextCreationFailedException(_projectPath, errors);
+                var message = $"Failed to get Project Context for {_projectPath}.";
+                if (errors.Count > 0 || output.Count > 0)
+                {
+                    message += Environment.NewLine + string.Join(Environment.NewLine, errors.Concat(output));
+                }
+
+                throw new InvalidOperationException(message);
             }
+
+            foreach (var line in output.Concat(errors))
+            {
+                logger.LogMessage(line, LogMessageLevel.Trace);
+            }
+
             try
             {
                 var info = File.ReadAllText(tmpFile);
@@ -67,17 +83,6 @@ namespace Microsoft.Extensions.ProjectModel
             {
                 throw new InvalidOperationException("Failed to read the BuildContext information.", ex);
             }
-        }
-
-        private Exception CreateProjectContextCreationFailedException(string _projectPath, List<string> errors)
-        {
-            var errorMsg = $"Failed to get Project Context for {_projectPath}.";
-            if (errors != null)
-            {
-                errorMsg += $"{Environment.NewLine} {string.Join(Environment.NewLine, errors)} ";
-            }
-
-            return new InvalidOperationException(errorMsg);
         }
     }
 }

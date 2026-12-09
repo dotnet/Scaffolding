@@ -44,6 +44,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
 
             await RunDotNetAsync(repoRoot, "pack", designProject, "-c", "Release", "--output", feed,
                 $"-p:PackageVersion={packageVersion}");
+            using (var package = ZipFile.OpenRead(Path.Combine(feed, $"{packageId}.{packageVersion}.nupkg")))
+            {
+                Assert.NotNull(package.GetEntry($"build/{packageId}.targets"));
+            }
             foreach (var project in new[] { "VS.Web.CG.Mvc", "VS.Web.CG", "VS.Web.CG.EFCore", "VS.Web.CG.Core", "VS.Web.CG.Templating", "VS.Web.CG.Utils" })
             {
                 await RunDotNetAsync(repoRoot, "pack", Path.Combine("src", "Scaffolding", project, project + ".csproj"),
@@ -71,6 +75,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                   <PropertyGroup>
                     <TargetFramework>{targetFramework}</TargetFramework>
                     <UseAppHost>false</UseAppHost>
+                    <RestorePackagesPath>$(MSBuildProjectDirectory)/../packages</RestorePackagesPath>
                   </PropertyGroup>
                   <ItemGroup>
                     <PackageReference Include="{packageId}" Version="{packageVersion}" />
@@ -83,7 +88,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
 
             File.Copy(Path.Combine(repoRoot, "NuGet.config"), Path.Combine(directory, "NuGet.Config"));
             await RunDotNetAsync(directory, "nuget", "add", "source", feed, "--name", "ScaffoldingTestFeed");
-            await RunDotNetAsync(directory, "restore", "--packages", packages);
+            await RunDotNetAsync(directory, "restore");
             var buildOutput = Path.Combine(directory, "bin", "Debug", targetFramework);
             var publishOutput = Path.Combine(buildOutput, "publish");
             await RunDotNetAsync(directory, "build", "--no-restore");
@@ -92,6 +97,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             var controller = Path.Combine(directory, "Controllers", "GeneratedController.cs");
             Assert.True(File.Exists(controller), "Scaffolding must generate the controller source file.");
             Assert.Contains("class GeneratedController", File.ReadAllText(controller));
+            using (var assets = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "obj", "project.assets.json"))))
+            {
+                var restoredPackagesPath = assets.RootElement.GetProperty("project").GetProperty("restore").GetProperty("packagesPath").GetString();
+                Assert.Equal(packages, Path.TrimEndingDirectorySeparator(Path.GetFullPath(restoredPackagesPath)));
+            }
             await RunDotNetAsync(directory, "publish", "--no-restore", "--output", publishOutput);
 
             Assert.True(File.Exists(Path.Combine(buildOutput, assemblyName)), "The design assembly must remain available in build output.");

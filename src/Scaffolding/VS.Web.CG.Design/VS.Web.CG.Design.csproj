@@ -19,6 +19,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="$(RepoRoot)src\Scaffolding\README.md" Pack="true" PackagePath="\"/>
-    <None Include="Microsoft.VisualStudio.Web.CodeGeneration.Design.targets" Pack="true" PackagePath="build\" />
+    <None Include="Microsoft.VisualStudio.Web.CodeGeneration.Design.targets" Pack="true" PackagePath="build/Microsoft.VisualStudio.Web.CodeGeneration.Design.targets" />
   </ItemGroup>
 </Project>

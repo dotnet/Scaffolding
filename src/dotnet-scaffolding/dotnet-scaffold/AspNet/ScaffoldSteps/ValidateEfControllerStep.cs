@@ -202,7 +202,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
         else
         {
-            if (!SyntaxFacts.IsValidIdentifier(DataContext) || DataContext.Equals("DbContext", StringComparison.OrdinalIgnoreCase))
+            if (!DataContext.Split('.').All(SyntaxFacts.IsValidIdentifier) || DataContext.Equals("DbContext", StringComparison.OrdinalIgnoreCase))
             {
                 _logger.LogInformation($"Invalid {AspNetConstants.CliOptions.DataContextOption} option");
                 _logger.LogInformation($"Using default '{AspNetConstants.NewDbContext}'");
@@ -253,23 +253,20 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
 
         //find and set --model class properties
-        ModelInfo? modelInfo = null;
-        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
-        var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
+        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync(includeReferencedProjects: true);
+        var consumer = await ClassAnalyzers.GetConsumerCompilationAsync(projectInfo);
+        if (consumer is null)
         {
-            _logger.LogError($"Invalid  {AspNetConstants.CliOptions.ModelCliOption}  '{settings.Model}'");
+            _logger.LogError("Unable to load the target project's compilation for EF controller validation.");
             return null;
         }
-        else
+        if (!ClassAnalyzers.TryResolveClass(allClasses, settings.Model, consumer, _logger, out var modelSymbol))
         {
-            modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
+            return null;
         }
-
-        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
-        if (!validateModelInfoResult)
+        var modelInfo = ClassAnalyzers.GetValidatedModelInfo(modelSymbol, settings.Model, _logger, consumer);
+        if (modelInfo is null || modelSymbol is null)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
 
@@ -279,8 +276,24 @@ internal class ValidateEfControllerStep : ScaffoldStep
 
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
-            var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
+            if (!ClassAnalyzers.TryResolveClass(allClasses, dbContextClassName, consumer, _logger, out var dbContextClassSymbol))
+            {
+                return null;
+            }
+            if (dbContextClassSymbol is null && dbContextClassName.Contains('.'))
+            {
+                _logger.LogError($"Invalid {AspNetConstants.CliOptions.DataContextOption} '{dbContextClassName}'");
+                return null;
+            }
             dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider, modelInfo);
+            if (dbContextClassSymbol is not null)
+            {
+                if (!ClassAnalyzers.ValidateControllerTypes(modelSymbol, dbContextClassSymbol, consumer, dbContextInfo, _logger))
+                {
+                    return null;
+                }
+                dbContextInfo.RegistrationTypeName = dbContextClassSymbol.ToDisplayString(Microsoft.CodeAnalysis.SymbolDisplayFormat.FullyQualifiedFormat);
+            }
             dbContextInfo.EfScenario = true;
         }
 

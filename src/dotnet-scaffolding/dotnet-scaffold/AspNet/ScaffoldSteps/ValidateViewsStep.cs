@@ -141,23 +141,18 @@ internal class ValidateViewsStep : ScaffoldStep
         }
 
         //find and set --model class properties
-        ModelInfo? modelInfo = null;
-        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
-        var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
-        if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
+        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync(includeReferencedProjects: true);
+        var consumer = await ClassAnalyzers.GetConsumerCompilationAsync(projectInfo);
+        if (consumer is null ||
+            !ClassAnalyzers.TryResolveClass(allClasses, settings.Model, consumer, _logger, out var modelSymbol) ||
+            modelSymbol is null)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
+            _logger.LogError($"Unable to resolve accessible model '{settings.Model}' from the target project.");
             return null;
         }
-        else
+        var modelInfo = ClassAnalyzers.GetValidatedModelInfo(modelSymbol, settings.Model, _logger, consumer);
+        if (modelInfo is null)
         {
-            modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
-        }
-
-        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
-        if (!validateModelInfoResult)
-        {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
 

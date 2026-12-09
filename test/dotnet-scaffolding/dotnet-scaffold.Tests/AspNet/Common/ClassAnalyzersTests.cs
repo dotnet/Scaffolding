@@ -22,6 +22,107 @@ public class ClassAnalyzersTests
         _mockLogger = new Mock<ILogger>();
     }
 
+    [Theory]
+    [InlineData("public", false, true)]
+    [InlineData("internal", false, false)]
+    [InlineData("public", true, false)]
+    public void TryResolveClass_ValidatesReferencedAccessibilityAndAmbiguity(string accessibility, bool ambiguous, bool expected)
+    {
+        var library = CreateCompilation($"namespace Library {{ {accessibility} class Product {{ public int Id {{ get; set; }} }} }}")
+            .WithAssemblyName("Library");
+        var other = CreateCompilation("namespace Other { public class Product { public int Id { get; set; } } }")
+            .WithAssemblyName("Other");
+        var consumer = CreateCompilation("public class Controller { }").WithAssemblyName("App")
+            .AddReferences(library.ToMetadataReference(), other.ToMetadataReference());
+        var classes = new List<ISymbol> { library.GetTypeByMetadataName("Library.Product")! };
+        if (ambiguous)
+        {
+            classes.Add(other.GetTypeByMetadataName("Other.Product")!);
+        }
+
+        Assert.Equal(expected, ClassAnalyzers.TryResolveClass(classes, "Product", consumer, _mockLogger.Object, out _));
+        if (ambiguous)
+        {
+            Assert.True(ClassAnalyzers.TryResolveClass(classes, "Library.Product", consumer, _mockLogger.Object, out _));
+        }
+        var local = CreateCompilation("namespace App { public class Product { } }").WithAssemblyName("App")
+            .AddReferences(library.ToMetadataReference(), other.ToMetadataReference());
+        classes.Add(local.GetTypeByMetadataName("App.Product")!);
+        Assert.True(ClassAnalyzers.TryResolveClass(classes, "Product", local, _mockLogger.Object, out var selected));
+        Assert.Equal("App.Product", selected!.ToDisplayString());
+    }
+
+    [Theory]
+    [InlineData("public DbSet<Product> Products { get; set; }", true)]
+    [InlineData("public DbSet<Product> Products { private get; set; }", false)]
+    [InlineData("internal DbSet<Product> Products { get; set; }", false)]
+    [InlineData("public static DbSet<Product> Products { get; set; }", false)]
+    [InlineData("", true)]
+    public void ValidateControllerTypes_RequiresReadableDbSet(string member, bool expected)
+    {
+        var library = CSharpCompilation.Create("Library", new[] { CSharpSyntaxTree.ParseText($$"""
+            namespace Microsoft.EntityFrameworkCore { public class DbContext { } public class DbSet<T> { } }
+            namespace Library {
+                using Microsoft.EntityFrameworkCore;
+                public class Product { public int Id { get; set; } }
+                public class BaseContext : DbContext { {{member}} }
+                public class Context : BaseContext { }
+            }
+            """) }, new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+        var consumer = CSharpCompilation.Create("App", references: library.References.Append(library.ToMetadataReference()));
+        var info = new DbContextInfo();
+
+        Assert.Equal(expected, ClassAnalyzers.ValidateControllerTypes(
+            library.GetTypeByMetadataName("Library.Product")!, library.GetTypeByMetadataName("Library.Context")!,
+            consumer, info, _mockLogger.Object));
+        if (expected)
+        {
+            Assert.Equal(member.Length == 0 ? "Product" : "Products", info.EntitySetVariableName);
+            Assert.Equal(member.Length == 0, info.NewDbSetStatement is not null);
+        }
+    }
+
+    [Fact]
+    public void ValidateControllerTypes_RejectsNonEfContext()
+    {
+        var compilation = CreateCompilation("public class Product { public int Id { get; set; } } public class Context { }");
+        Assert.False(ClassAnalyzers.ValidateControllerTypes(
+            compilation.GetTypeByMetadataName("Product")!, compilation.GetTypeByMetadataName("Context")!,
+            compilation, new DbContextInfo(), _mockLogger.Object));
+    }
+
+    [Fact]
+    public void GetValidatedModelInfo_RejectsModelWithUnreadableKey()
+    {
+        var library = CreateCompilation("namespace Library { public class Product { public int Id { private get; set; } } }")
+            .WithAssemblyName("Library");
+        var consumer = CreateCompilation("public class Controller { }").WithAssemblyName("App")
+            .AddReferences(library.ToMetadataReference());
+        Assert.Null(ClassAnalyzers.GetValidatedModelInfo(
+            library.GetTypeByMetadataName("Library.Product"), "Product", _mockLogger.Object, consumer));
+    }
+
+    [Theory]
+    [InlineData("Product", "App.Product")]
+    [InlineData("product", "App.Product")]
+    [InlineData("Library.Product", "Library.Product")]
+    [InlineData("library.product", "Library.Product")]
+    [InlineData("Missing.Product", null)]
+    public void TryResolveClass_QualifiedNamesDisambiguateWithoutChangingSimpleNameOrder(string name, string? expected)
+    {
+        var compilation = CreateCompilation(
+            "namespace App { public class Product { } } namespace Library { public class Product { } }");
+        ISymbol[] classes =
+        {
+            compilation.GetTypeByMetadataName("App.Product")!,
+            compilation.GetTypeByMetadataName("Library.Product")!
+        };
+
+        Assert.True(ClassAnalyzers.TryResolveClass(classes, name, compilation, _mockLogger.Object, out var result));
+
+        Assert.Equal(expected, result?.ToDisplayString());
+    }
+
     [Fact]
     public void GetDbContextInfo_WithExistingDbContext_ReturnsCorrectInfo()
     {

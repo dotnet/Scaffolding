@@ -19,6 +19,7 @@ internal class DbContextInfo
     /// Gets or sets the namespace of the DbContext class.
     /// </summary>
     public string? DbContextNamespace { get; set; }
+    internal string? RegistrationTypeName { get; set; }
     /// <summary>
     /// Gets or sets the database provider (e.g., SQL Server, SQLite).
     /// </summary>

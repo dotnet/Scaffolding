@@ -25,6 +25,7 @@ public class CodeService : ICodeService, IDisposable
     private AdhocWorkspace? _fallbackWorkspace;
     private IDisposable? _workspaceFailedRegistration;
     private Compilation? _compilation;
+    private bool _loadReferencedProjectSources;
     private readonly string _projectPath;
     private bool _initialized;
     private readonly object _initLock = new();
@@ -134,7 +135,7 @@ public class CodeService : ICodeService, IDisposable
         {
             workspace = MSBuildWorkspace.Create();
             _workspaceFailedRegistration = workspace.RegisterWorkspaceFailedHandler(OnWorkspaceFailed);
-            workspace.LoadMetadataForReferencedProjects = true;
+            workspace.LoadMetadataForReferencedProjects = !_loadReferencedProjectSources;
             await workspace.OpenProjectAsync(_projectPath);
             _msBuildWorkspace = workspace;
             return _msBuildWorkspace;
@@ -174,13 +175,7 @@ public class CodeService : ICodeService, IDisposable
         workspace.AddProject(projectInfo);
         var addedProject = workspace.CurrentSolution.Projects.First();
 
-        var sourceFiles = Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
-            .Where(f =>
-            {
-                var rel = Path.GetRelativePath(projectDirectory, f);
-                return !rel.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                    && !rel.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-            });
+        var sourceFiles = GetSourceFiles(projectDirectory);
 
         foreach (var file in sourceFiles)
         {
@@ -269,10 +264,21 @@ public class CodeService : ICodeService, IDisposable
         UnloadWorkspace();
     }
 
-    public async Task<List<ISymbol>> GetAllClassSymbolsAsync()
+    public Task<List<ISymbol>> GetAllClassSymbolsAsync() => GetAllClassSymbolsAsync(includeReferencedProjects: false);
+
+    /// <summary>
+    /// Gets source class symbols, optionally including referenced projects but not package or framework types.
+    /// </summary>
+    public async Task<List<ISymbol>> GetAllClassSymbolsAsync(bool includeReferencedProjects)
     {
         EnsureInitialized();
-        List<ISymbol> classSymbols = [];
+        if (includeReferencedProjects && !_loadReferencedProjectSources)
+        {
+            // Reopen metadata-backed references as source so their symbols retain file paths.
+            UnloadWorkspace();
+            _loadReferencedProjectSources = true;
+        }
+
         if (_compilation is null)
         {
             // Explicitly use only the MSBuildWorkspace for compilation — the fallback
@@ -296,26 +302,51 @@ public class CodeService : ICodeService, IDisposable
             }
         }
 
-        List<ISymbol?>? compilationClassSymbols = _compilation?.SyntaxTrees.SelectMany(tree =>
-        {
-            var model = _compilation.GetSemanticModel(tree);
-            return tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-                .Select(classSyntax => model.GetDeclaredSymbol(classSyntax))
-                .Where(classSymbol => classSymbol is not null &&
-                                     !classSymbol.MetadataName.StartsWith("<"));    //if the metadata name starts with < it is a compiler generated class
-        })
-        .Append(_compilation.GetEntryPoint(CancellationToken.None)?.ContainingType)
-        .Distinct(SymbolEqualityComparer.Default)
-        .ToList();
+        return _compilation is null ? [] : GetClassSymbols(_compilation, includeReferencedProjects);
+    }
 
-        compilationClassSymbols?.ForEach(x =>
+    internal static List<ISymbol> GetClassSymbols(Compilation compilation, bool includeReferencedProjects)
+    {
+        List<ISymbol> classSymbols = [];
+        var pending = new Queue<Compilation>();
+        var visited = new HashSet<Compilation>();
+        var symbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+        pending.Enqueue(compilation);
+        while (pending.Count > 0)
         {
-            if (x is not null)
+            var current = pending.Dequeue();
+            if (!visited.Add(current))
             {
-                classSymbols.Add(x);
+                continue;
             }
-        });
 
+            foreach (var tree in current.SyntaxTrees)
+            {
+                var model = current.GetSemanticModel(tree);
+                foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+                {
+                    var symbol = model.GetDeclaredSymbol(declaration);
+                    if (symbol is not null && !symbol.MetadataName.StartsWith("<") && symbols.Add(symbol))
+                    {
+                        classSymbols.Add(symbol);
+                    }
+                }
+            }
+
+            if (current == compilation && current.GetEntryPoint(CancellationToken.None)?.ContainingType is ISymbol entryPoint &&
+                symbols.Add(entryPoint))
+            {
+                classSymbols.Add(entryPoint);
+            }
+
+            if (includeReferencedProjects)
+            {
+                foreach (var reference in current.References.OfType<CompilationReference>())
+                {
+                    pending.Enqueue(reference.Compilation);
+                }
+            }
+        }
         return classSymbols;
     }
 
@@ -334,14 +365,7 @@ public class CodeService : ICodeService, IDisposable
             return null;
         }
 
-        var sourceFiles = Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
-            .Where(f =>
-            {
-                var rel = Path.GetRelativePath(projectDirectory, f);
-                return !rel.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                    && !rel.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-            })
-            .ToArray();
+        var sourceFiles = GetSourceFiles(projectDirectory).ToArray();
 
         if (sourceFiles.Length == 0)
         {
@@ -383,6 +407,15 @@ public class CodeService : ICodeService, IDisposable
             references: references,
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
     }
+
+    private static IEnumerable<string> GetSourceFiles(string projectDirectory) =>
+        Directory.GetFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)
+            .Where(file =>
+            {
+                var relativePath = Path.GetRelativePath(projectDirectory, file);
+                return !relativePath.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                    && !relativePath.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            });
 
     public async Task<List<Document>> GetAllDocumentsAsync()
     {

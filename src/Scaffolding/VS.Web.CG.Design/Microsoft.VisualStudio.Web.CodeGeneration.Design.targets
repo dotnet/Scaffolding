@@ -1,7 +1,9 @@
 <Project>
-  <ItemGroup>
-    <PackageReference Update="Microsoft.VisualStudio.Web.CodeGeneration.Design">
-      <PrivateAssets Condition="'%(PrivateAssets)' == ''">all</PrivateAssets>
-    </PackageReference>
-  </ItemGroup>
+  <Target Name="_DefaultScaffoldingDesignPackagePublish" BeforeTargets="_ComputePackageReferencePublish">
+    <ItemGroup>
+      <PackageReference Condition="'%(PackageReference.Identity)' == 'Microsoft.VisualStudio.Web.CodeGeneration.Design' and '%(PackageReference.Publish)' == ''">
+        <Publish>false</Publish>
+      </PackageReference>
+    </ItemGroup>
+  </Target>
 </Project>

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Internal;
 using Xunit;
@@ -34,17 +35,26 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
         private async Task VerifyDesignPackagePublishAsync(string directory)
         {
             const string packageId = "Microsoft.VisualStudio.Web.CodeGeneration.Design";
-            const string packageVersion = "1.0.0-publish-test";
+            const string packageVersion = "99.0.0-publish-test";
             const string assemblyName = "dotnet-aspnet-codegenerator-design.dll";
             var repoRoot = GetRepoRoot();
             var designProject = Path.Combine(repoRoot, "src", "Scaffolding", "VS.Web.CG.Design", "VS.Web.CG.Design.csproj");
 
             var feed = Path.Combine(directory, "feed");
 
-            // Exercise the actual pack items without restoring the tool's dependency graph in the consumer.
-            await RunDotNetAsync(repoRoot, "pack", designProject, "--output", feed,
-                $"-p:PackageVersion={packageVersion}", "-p:SuppressDependenciesWhenPacking=true");
+            await RunDotNetAsync(repoRoot, "pack", designProject, "-c", "Release", "--output", feed,
+                $"-p:PackageVersion={packageVersion}");
+            foreach (var project in new[] { "VS.Web.CG.Mvc", "VS.Web.CG", "VS.Web.CG.EFCore", "VS.Web.CG.Core", "VS.Web.CG.Templating", "VS.Web.CG.Utils" })
+            {
+                await RunDotNetAsync(repoRoot, "pack", Path.Combine("src", "Scaffolding", project, project + ".csproj"),
+                    "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}");
+            }
+            await RunDotNetAsync(repoRoot, "pack",
+                Path.Combine("src", "Shared", "Microsoft.DotNet.Scaffolding.Shared", "Microsoft.DotNet.Scaffolding.Shared.csproj"),
+                "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}");
 
+            var packages = Path.Combine(directory, "packages");
+            directory = Directory.CreateDirectory(Path.Combine(directory, "consumer")).FullName;
             File.WriteAllText(Path.Combine(directory, "Consumer.csproj"), $"""
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
@@ -53,14 +63,24 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                   </PropertyGroup>
                   <ItemGroup>
                     <PackageReference Include="{packageId}" Version="{packageVersion}" />
+                    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
                   </ItemGroup>
                 </Project>
                 """);
             File.WriteAllText(Path.Combine(directory, "Program.cs"),
-                "Microsoft.AspNetCore.Builder.WebApplication.Create().Run();");
+                """
+                if (args is ["--scaffolder-help"])
+                {
+                    Microsoft.VisualStudio.Web.CodeGeneration.Design.Program.Main(["--help"]);
+                    return;
+                }
 
-            await RunDotNetAsync(directory, "restore", "--source", feed,
-                "--packages", Path.Combine(directory, "packages"));
+                Microsoft.AspNetCore.Builder.WebApplication.Create().Run();
+                """);
+
+            File.Copy(Path.Combine(repoRoot, "NuGet.config"), Path.Combine(directory, "NuGet.Config"));
+            await RunDotNetAsync(directory, "nuget", "add", "source", feed, "--name", "ScaffoldingTestFeed");
+            await RunDotNetAsync(directory, "restore", "--packages", packages);
             var buildOutput = Path.Combine(directory, "build-output");
             var publishOutput = Path.Combine(directory, "publish-output");
             await RunDotNetAsync(directory, "build", "--no-restore", "--output", buildOutput);
@@ -68,6 +88,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
 
             Assert.True(File.Exists(Path.Combine(buildOutput, assemblyName)), "The design assembly must remain available in build output.");
             Assert.False(File.Exists(Path.Combine(publishOutput, assemblyName)), "The design assembly must not be deployed.");
+            const string mvcAssemblyName = "Microsoft.VisualStudio.Web.CodeGenerators.Mvc.dll";
+            Assert.True(File.Exists(Path.Combine(buildOutput, mvcAssemblyName)));
+            Assert.False(File.Exists(Path.Combine(publishOutput, mvcAssemblyName)));
+            Assert.True(File.Exists(Path.Combine(publishOutput, "Newtonsoft.Json.dll")));
+            Assert.DoesNotContain(assemblyName, File.ReadAllText(Path.Combine(publishOutput, "Consumer.deps.json")));
+            await RunDotNetAsync(directory, Path.Combine(buildOutput, "Consumer.dll"), "--scaffolder-help");
         }
 
         private static async Task RunDotNetAsync(string workingDirectory, params string[] args)
@@ -88,7 +114,22 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             using var process = Process.Start(startInfo);
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            try
+            {
+                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), Task.WhenAll(output, error).WaitAsync(timeout.Token));
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
+
+                throw new TimeoutException($"dotnet {string.Join(" ", args)} timed out.");
+            }
+
             Assert.True(process.ExitCode == 0, $"dotnet {string.Join(" ", args)} exited with {process.ExitCode}:\n{await output}\n{await error}");
         }
 

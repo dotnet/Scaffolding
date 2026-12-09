@@ -220,7 +220,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     templateModel.DbContextClass,
                     templateModel.UserClass,
                     templateModel.DbContextNamespace,
-                    templateModel.DatabaseProvider);
+                    templateModel.DatabaseProvider,
+                    templateModel.IsUsingExistingDbContext);
             }
 
             await AddTemplateFiles(templateModel);
@@ -235,13 +236,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
         /// <param name="identityUserClassName">For injecting the IdentityUser class in statements.</param>
         /// <param name="dbContextNamespace">For injecting the namespace for DbContext class in statements.</param>
         /// <param name="databaseProvider">"Database type to use : DbProvider.SqlServer or DbProvider.SQLite"</param>
+        /// <param name="isUsingExistingDbContext">Whether database registration is already the application's responsibility.</param>
         /// <returns></returns>
-        internal async Task EditProgramCsForIdentity(
+        internal static async Task EditProgramCsForIdentity(
             IModelTypesLocator modelTypesLocator,
             string dbContextClassName,
             string identityUserClassName,
             string dbContextNamespace,
-            DbProvider databaseProvider)
+            DbProvider databaseProvider,
+            bool isUsingExistingDbContext)
         {
             var assembly = Assembly.GetExecutingAssembly();
             var resourceName = "identityMinimalHostingChanges.json";
@@ -265,14 +268,27 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 if (programCsFile.Methods != null && programCsFile.Methods.TryGetValue("Global", out var globalChanges))
                 {
                     var filteredChanges = ProjectModifierHelper.FilterCodeSnippets(globalChanges.CodeChanges, new CodeChangeOptions());
+                    if (isUsingExistingDbContext)
+                    {
+                        filteredChanges = filteredChanges.Where(change =>
+                            !change.Block.Contains(AddDbContext) && !change.Block.Contains(GetConnectionString)).ToArray();
+
+                        // An existing context may be registered indirectly, so AddDbContext is not a reliable anchor.
+                        foreach (var change in filteredChanges.Where(change => change.Block.Contains(AddDefaultIdentity)))
+                        {
+                            change.InsertAfter = null;
+                            change.InsertBefore = new[] { "builder.Build(" };
+                        }
+                    }
+
                     var updatedIdentifer = ProjectModifierHelper.GetBuilderVariableIdentifierTransformation(modifiedRoot.Members);
                     if (updatedIdentifer.HasValue)
                     {
-                        (string oldValue, string newValue) = updatedIdentifer.Value;
-                        filteredChanges = ProjectModifierHelper.UpdateVariables(filteredChanges, oldValue, newValue);
+                        var (_, builderIdentifier) = updatedIdentifer.Value;
+                        filteredChanges = ProjectModifierHelper.UpdateVariables(filteredChanges, "builder.", $"{builderIdentifier}.");
                     }
 
-                    filteredChanges = ApplyIdentityChanges(filteredChanges, dbContextClassName, identityUserClassName, databaseProvider, useTopLevelsStatements);
+                    ApplyIdentityChanges(filteredChanges, dbContextClassName, identityUserClassName, databaseProvider);
 
                     if (useTopLevelsStatements)
                     {
@@ -300,15 +316,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
         }
 
-        private CodeSnippet[] ApplyIdentityChanges(CodeSnippet[] filteredChanges, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider, bool useTopLevelsStatements)
+        private static void ApplyIdentityChanges(CodeSnippet[] filteredChanges, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider)
         {
             foreach (var codeChange in filteredChanges)
             {
                 codeChange.LeadingTrivia = codeChange.LeadingTrivia ?? new Formatting();
                 codeChange.Block = EditIdentityStrings(codeChange.Block, dbContextClassName, identityUserClassName, databaseProvider, codeChange?.LeadingTrivia?.NumberOfSpaces);
             }
-
-            return filteredChanges;
         }
 
         internal static string EditIdentityStrings(string stringToModify, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider, int? spaces)

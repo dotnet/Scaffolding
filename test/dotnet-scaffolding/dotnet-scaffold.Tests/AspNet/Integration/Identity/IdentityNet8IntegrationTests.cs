@@ -16,9 +16,17 @@ public class IdentityNet8IntegrationTests : IdentityIntegrationTestsBase
     [Fact]
     public async Task Scaffold_Identity_Net8_CliInvocation()
     {
-        // Arrange — write project + Program.cs
+        // Arrange — write project + MVC Program.cs without auth
         File.WriteAllText(_testProjectPath, ProjectContent);
-        File.WriteAllText(Path.Combine(_testProjectDir, "Program.cs"), ScaffoldCliHelper.GetMinimalProgramCs());
+        File.WriteAllText(Path.Combine(_testProjectDir, "Program.cs"), """
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddControllersWithViews();
+var app = builder.Build();
+app.MapControllerRoute(
+    name: "default",
+    pattern: "{controller=Home}/{action=Index}/{id?}");
+app.Run();
+""");
 
         // Assert — project builds before scaffolding
         var (preExitCode, preOutput, preError) = await RunBuildAsync(_testProjectDir);
@@ -53,6 +61,7 @@ public class IdentityNet8IntegrationTests : IdentityIntegrationTestsBase
         Assert.True(File.Exists(Path.Combine(manageDir, "Index.cshtml")), "Manage/Index.cshtml should be created.");
         var programContent = File.ReadAllText(Path.Combine(_testProjectDir, "Program.cs"));
         Assert.Contains("TestDbContext", programContent);
+        Assert.Contains("app.MapRazorPages();", programContent);
 
         // Assert — no NuGet errors and project builds after scaffolding
         Assert.False(cliOutput.Contains("error: NU"),

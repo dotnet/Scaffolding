@@ -101,7 +101,7 @@ public class GlobalToolFileFinderTests : IDisposable
     {
         // Arrange
         var (assembly, _) = SetupTestEnvironment("net11.0", null);
-        var subfolder = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "subfolder");
+        var subfolder = Path.Combine(_testRootDirectory, "AspNet", "CodeModificationConfigs", "net11.0", "subfolder");
         Directory.CreateDirectory(subfolder);
         _createdDirectories.Add(subfolder);
         
@@ -258,7 +258,7 @@ public class GlobalToolFileFinderTests : IDisposable
         // Arrange
         var (assembly, directFile) = SetupTestEnvironment("net11.0", "config.json");
         
-        var subfolder = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "subfolder");
+        var subfolder = Path.Combine(_testRootDirectory, "AspNet", "CodeModificationConfigs", "net11.0", "subfolder");
         Directory.CreateDirectory(subfolder);
         _createdDirectories.Add(subfolder);
         
@@ -317,7 +317,7 @@ public class GlobalToolFileFinderTests : IDisposable
     {
         // Arrange
         var (assembly, _) = SetupTestEnvironment("net11.0", null);
-        
+
         // Create Aspnet config file
         var aspnetConfigDir = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0");
         Directory.CreateDirectory(aspnetConfigDir);
@@ -344,6 +344,36 @@ public class GlobalToolFileFinderTests : IDisposable
         // Assert - Should return Aspnet file (checked first)
         Assert.NotNull(result);
         Assert.Equal(aspnetFile, result);
+    }
+
+    [Fact]
+    public void FindCodeModificationConfigFile_FindsConfigUnderAssemblyOutputFolder()
+    {
+        // Arrange
+        var toolsDir = Path.Combine(_testRootDirectory, "tools");
+        Directory.CreateDirectory(toolsDir);
+        _createdDirectories.Add(toolsDir);
+
+        var configDir = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net8.0");
+        Directory.CreateDirectory(configDir);
+        _createdDirectories.Add(configDir);
+
+        var configFile = Path.Combine(configDir, "identityMinimalHostingChanges.json");
+        File.WriteAllText(configFile, "{}");
+        _createdFiles.Add(configFile);
+
+        var assemblyDir = Path.Combine(_testRootDirectory, "bin", "Debug", "net11.0");
+        Directory.CreateDirectory(assemblyDir);
+        _createdDirectories.Add(assemblyDir);
+
+        var assembly = CreateMockAssembly(assemblyDir);
+
+        // Act
+        string? result = GlobalToolFileFinder.FindCodeModificationConfigFile("identityMinimalHostingChanges.json", assembly, "net8.0");
+
+        // Assert
+        Assert.NotNull(result);
+        Assert.Equal(configFile, result);
     }
 
     [Fact]

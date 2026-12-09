@@ -13,33 +13,67 @@ internal static class GlobalToolFileFinder
         }
 
         var toolsFolderPath = FindFolderWithToolsFolder(assemblyDirectory);
-        if (string.IsNullOrEmpty(toolsFolderPath))
-        {
-            return null;
-        }
+        var searchRoots = GetSearchRoots(assemblyDirectory, toolsFolderPath);
 
         // Use provided target framework folder or default to net11.0
         var tfmFolder = targetFrameworkFolder ?? "net11.0";
-        
-        // Search in Aspnet folder first
-        var aspnetConfigFolder = Path.Combine(toolsFolderPath, "Aspnet", "CodeModificationConfigs", tfmFolder);
-        var result = SearchForConfigFile(aspnetConfigFolder, fileName);
-        if (result != null)
+
+        foreach (var searchRoot in searchRoots)
         {
-            return result;
+            foreach (var configFolder in GetCandidateConfigFolders(searchRoot, tfmFolder))
+            {
+                var result = SearchForConfigFile(configFolder, fileName);
+                if (result != null)
+                {
+                    return result;
+                }
+            }
         }
 
-        // Search in Aspire folder
-        var aspireConfigFolder = Path.Combine(toolsFolderPath, "Aspire", tfmFolder, "CodeModificationConfigs");
-        result = SearchForConfigFile(aspireConfigFolder, fileName);
-        if (result != null)
+        return null;
+    }
+
+    private static IEnumerable<string> GetSearchRoots(string assemblyDirectory, string? toolsFolderPath)
+    {
+        var searchRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddRoot(string? root)
         {
-            return result;
+            if (!string.IsNullOrWhiteSpace(root) && Directory.Exists(root))
+            {
+                searchRoots.Add(root);
+            }
         }
 
-        // Fallback: Search in old Templates folder for backward compatibility
-        var templatesConfigFolder = Path.Combine(toolsFolderPath, "Templates", tfmFolder, "CodeModificationConfigs");
-        return SearchForConfigFile(templatesConfigFolder, fileName);
+        AddRoot(assemblyDirectory);
+        AddRoot(toolsFolderPath);
+
+        var currentDirectory = new DirectoryInfo(assemblyDirectory);
+        while (currentDirectory is not null)
+        {
+            AddRoot(currentDirectory.FullName);
+            currentDirectory = currentDirectory.Parent;
+        }
+
+        return searchRoots;
+    }
+
+    private static IEnumerable<string> GetCandidateConfigFolders(string searchRoot, string tfmFolder)
+    {
+        var folderNames = new[]
+        {
+            "AspNet",
+            "Aspnet"
+        };
+
+        foreach (var folderName in folderNames)
+        {
+            yield return Path.Combine(searchRoot, folderName, "CodeModificationConfigs", tfmFolder);
+            yield return Path.Combine(searchRoot, folderName, "Templates", tfmFolder, "CodeModificationConfigs");
+        }
+
+        yield return Path.Combine(searchRoot, "Aspire", tfmFolder, "CodeModificationConfigs");
+        yield return Path.Combine(searchRoot, "Templates", tfmFolder, "CodeModificationConfigs");
     }
 
     private static string? SearchForConfigFile(string configFolder, string fileName)

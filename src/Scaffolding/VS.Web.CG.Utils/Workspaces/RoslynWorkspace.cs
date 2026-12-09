@@ -8,8 +8,10 @@ using System.Linq;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Host.Mef;
 using Microsoft.CodeAnalysis.Text;
+using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using PInfo = Microsoft.CodeAnalysis.ProjectInfo;
 
@@ -24,12 +26,24 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
         };
 
         private Dictionary<string, AssemblyMetadata> _cache = new Dictionary<string, AssemblyMetadata>();
+        private readonly ILogger _logger;
+        private readonly AnalyzerAssemblyLoader _analyzerLoader;
 
         public RoslynWorkspace(IProjectContext projectInformation,
             string configuration = "debug")
+            : this(projectInformation, configuration, logger: null)
+        {
+        }
+
+        // The logger receives source generator load failures, which Roslyn otherwise hides.
+        public RoslynWorkspace(IProjectContext projectInformation,
+            string configuration,
+            ILogger logger)
             : base(MefHostServices.DefaultHost, "Custom")
         {
             Requires.NotNull(projectInformation, nameof(projectInformation));
+            _logger = logger;
+            _analyzerLoader = new AnalyzerAssemblyLoader(ReportSourceGeneratorFailure);
             var id = AddProject(projectInformation, configuration);
             // Since we have resolved all references, we can directly use them as MetadataReferences.
             // Trying to get ProjectReferences manually might lead to problems when the projects have circular dependency.
@@ -44,6 +58,78 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
             }
 
             AddMetadataReferences(projectInformation, id);
+            AddSourceGeneratorInputs(projectInformation as CommonProjectContext, id);
+        }
+
+        // Registering the project's analyzers, additional files and analyzer config lets Roslyn run the
+        // project's source generators when the compilation is created, matching the real build.
+        private void AddSourceGeneratorInputs(CommonProjectContext context, ProjectId id)
+        {
+            if (context is null)
+            {
+                return;
+            }
+
+            if (context.Analyzers != null)
+            {
+                foreach (var analyzerPath in context.Analyzers.Where(p => File.Exists(p) && !IsExcludedAnalyzer(p)))
+                {
+                    var reference = new AnalyzerFileReference(analyzerPath, _analyzerLoader);
+                    reference.AnalyzerLoadFailed += OnAnalyzerLoadFailed;
+                    OnAnalyzerReferenceAdded(id, reference);
+                }
+            }
+
+            if (context.AdditionalFiles != null)
+            {
+                foreach (var file in context.AdditionalFiles.Where(File.Exists))
+                {
+                    OnAdditionalDocumentAdded(CreateDocumentInfo(id, file));
+                }
+            }
+
+            if (context.AnalyzerConfigFiles != null)
+            {
+                foreach (var file in context.AnalyzerConfigFiles.Where(File.Exists))
+                {
+                    OnAnalyzerConfigDocumentAdded(CreateDocumentInfo(id, file));
+                }
+            }
+        }
+
+        private void OnAnalyzerLoadFailed(object sender, AnalyzerLoadFailureEventArgs e)
+        {
+            // Analyzer-only assemblies legitimately contain no generators.
+            if (e.ErrorCode == AnalyzerLoadFailureEventArgs.FailureErrorCode.NoAnalyzers)
+            {
+                return;
+            }
+
+            var analyzerPath = (sender as AnalyzerFileReference)?.FullPath;
+            var typeName = string.IsNullOrEmpty(e.TypeName) ? string.Empty : $" (type '{e.TypeName}')";
+            ReportSourceGeneratorFailure(
+                $"Unable to load source generator '{analyzerPath}'{typeName}: {e.Exception?.Message ?? e.Message}");
+        }
+
+        private void ReportSourceGeneratorFailure(string message)
+        {
+            // Error level: ConsoleLogger does not print warnings, and generated code from this generator will be missing.
+            _logger?.LogMessage(message, LogMessageLevel.Error);
+        }
+
+        // The Razor SDK generator compiles .cshtml/.razor files. Scaffolding never relied on those generated
+        // types, and running it here would only add cost and risk to the in-memory compilation.
+        private static bool IsExcludedAnalyzer(string analyzerPath)
+        {
+            var segment = Path.DirectorySeparatorChar + "Microsoft.NET.Sdk.Razor" + Path.DirectorySeparatorChar;
+            return analyzerPath.Contains(segment, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static DocumentInfo CreateDocumentInfo(ProjectId projectId, string file)
+        {
+            var sourceText = SourceText.From(File.ReadAllText(file), Encoding.UTF8);
+            var loader = TextLoader.From(TextAndVersion.Create(sourceText, VersionStamp.Create(), file));
+            return DocumentInfo.Create(DocumentId.CreateNewId(projectId), Path.GetFileName(file), filePath: file, loader: loader);
         }
 
         private ProjectId AddProject(ProjectReferenceInformation referenceInfo, string configuration)

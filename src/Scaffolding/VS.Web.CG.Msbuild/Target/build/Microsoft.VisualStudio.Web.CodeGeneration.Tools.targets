@@ -18,6 +18,7 @@ Outputs the Project Information needed for CodeGeneration to a file.
       $(EvaluateProjectInfoForCodeGenerationDependsOn);
       ResolveReferences;
       ResolveProjectReferences;
+      GenerateMSBuildEditorConfigFile;
     </EvaluateProjectInfoForCodeGenerationDependsOn>
   </PropertyGroup>
 
@@ -51,6 +52,9 @@ Outputs the Project Information needed for CodeGeneration to a file.
                           ProjectAssetsFile="$(ProjectAssetsFile)"
                           GeneratedImplicitNamespaceImportFile = "$(GeneratedImplicitNamespaceImportFile)"
                           Nullable = "$(Nullable)"
+                          Analyzers = "@(Analyzer)"
+                          AdditionalFiles = "@(AdditionalFiles)"
+                          AnalyzerConfigFiles = "@(EditorConfigFiles)"
     />
  </Target>
 </Project>

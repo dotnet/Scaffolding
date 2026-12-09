@@ -63,6 +63,14 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
                 Nullable = projectInformation.Nullable,
                 ProjectReferenceInformation = projectInformation.ProjectReferenceInformation
             };
+
+            if (projectInformation is CommonProjectContext commonProjectContext)
+            {
+                newProjectContext.Analyzers = commonProjectContext.Analyzers;
+                newProjectContext.AdditionalFiles = commonProjectContext.AdditionalFiles;
+                newProjectContext.AnalyzerConfigFiles = commonProjectContext.AnalyzerConfigFiles;
+            }
+
             return newProjectContext;
         }
 

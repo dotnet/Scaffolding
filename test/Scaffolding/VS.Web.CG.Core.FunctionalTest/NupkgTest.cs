@@ -53,12 +53,23 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                 Path.Combine("src", "Shared", "Microsoft.DotNet.Scaffolding.Shared", "Microsoft.DotNet.Scaffolding.Shared.csproj"),
                 "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}");
 
+            var targetFramework = $"net{Environment.Version.Major}.0";
+            // The legacy tool's MSBuild target loads its task from toolassets/net9.0.
+            const string toolFramework = "net9.0";
+            var toolOutput = Path.Combine(directory, "tool");
+            await RunDotNetAsync(repoRoot, "build",
+                Path.Combine("src", "Scaffolding", "VS.Web.CG.Msbuild", "VS.Web.CG.Msbuild.csproj"),
+                "-c", "Release", "-f", toolFramework);
+            await RunDotNetAsync(repoRoot, "publish",
+                Path.Combine("src", "Scaffolding", "dotnet-aspnet-codegenerator", "dotnet-aspnet-codegenerator.csproj"),
+                "-c", "Release", "-f", toolFramework, "--output", toolOutput);
+
             var packages = Path.Combine(directory, "packages");
             directory = Directory.CreateDirectory(Path.Combine(directory, "consumer")).FullName;
             File.WriteAllText(Path.Combine(directory, "Consumer.csproj"), $"""
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
-                    <TargetFramework>net{Environment.Version.Major}.0</TargetFramework>
+                    <TargetFramework>{targetFramework}</TargetFramework>
                     <UseAppHost>false</UseAppHost>
                   </PropertyGroup>
                   <ItemGroup>
@@ -68,22 +79,19 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                 </Project>
                 """);
             File.WriteAllText(Path.Combine(directory, "Program.cs"),
-                """
-                if (args is ["--scaffolder-help"])
-                {
-                    Microsoft.VisualStudio.Web.CodeGeneration.Design.Program.Main(["--help"]);
-                    return;
-                }
-
-                Microsoft.AspNetCore.Builder.WebApplication.Create().Run();
-                """);
+                "Microsoft.AspNetCore.Builder.WebApplication.Create().Run();");
 
             File.Copy(Path.Combine(repoRoot, "NuGet.config"), Path.Combine(directory, "NuGet.Config"));
             await RunDotNetAsync(directory, "nuget", "add", "source", feed, "--name", "ScaffoldingTestFeed");
             await RunDotNetAsync(directory, "restore", "--packages", packages);
-            var buildOutput = Path.Combine(directory, "build-output");
-            var publishOutput = Path.Combine(directory, "publish-output");
-            await RunDotNetAsync(directory, "build", "--no-restore", "--output", buildOutput);
+            var buildOutput = Path.Combine(directory, "bin", "Debug", targetFramework);
+            var publishOutput = Path.Combine(buildOutput, "publish");
+            await RunDotNetAsync(directory, "build", "--no-restore");
+            await RunDotNetAsync(directory, Path.Combine(toolOutput, "dotnet-aspnet-codegenerator.dll"),
+                "-c", "Debug", "controller", "--controllerName", "GeneratedController", "--relativeFolderPath", "Controllers", "--no-build");
+            var controller = Path.Combine(directory, "Controllers", "GeneratedController.cs");
+            Assert.True(File.Exists(controller), "Scaffolding must generate the controller source file.");
+            Assert.Contains("class GeneratedController", File.ReadAllText(controller));
             await RunDotNetAsync(directory, "publish", "--no-restore", "--output", publishOutput);
 
             Assert.True(File.Exists(Path.Combine(buildOutput, assemblyName)), "The design assembly must remain available in build output.");
@@ -93,7 +101,6 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             Assert.False(File.Exists(Path.Combine(publishOutput, mvcAssemblyName)));
             Assert.True(File.Exists(Path.Combine(publishOutput, "Newtonsoft.Json.dll")));
             Assert.DoesNotContain(assemblyName, File.ReadAllText(Path.Combine(publishOutput, "Consumer.deps.json")));
-            await RunDotNetAsync(directory, Path.Combine(buildOutput, "Consumer.dll"), "--scaffolder-help");
         }
 
         private static async Task RunDotNetAsync(string workingDirectory, params string[] args)
@@ -111,6 +118,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             }
 
             startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
+            startInfo.Environment["codegen_trace"] = "1";
+            startInfo.Environment["DOTNET_ROLL_FORWARD"] = "Major";
             using var process = Process.Start(startInfo);
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();

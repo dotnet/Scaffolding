@@ -61,6 +61,7 @@ app.Run();
         Assert.True(File.Exists(Path.Combine(manageDir, "Index.cshtml")), "Manage/Index.cshtml should be created.");
         var programContent = File.ReadAllText(Path.Combine(_testProjectDir, "Program.cs"));
         Assert.Contains("TestDbContext", programContent);
+        Assert.Contains("builder.Services.AddRazorPages();", programContent);
         Assert.Contains("app.MapRazorPages();", programContent);
 
         // Assert — no NuGet errors and project builds after scaffolding

@@ -2,6 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
 using Xunit;
 
@@ -78,5 +81,32 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             "",
                 ""
         };
+
+        [Fact]
+        public void IdentityMinimalHostingChanges_ContainsRazorPagesRegistrationAndMapping()
+        {
+            var configPath = Path.GetFullPath(Path.Combine(
+                AppContext.BaseDirectory,
+                "..", "..", "..", "..", "..", "..",
+                "src", "Scaffolding", "VS.Web.CG.Mvc", "Identity", "identityMinimalHostingChanges.json"));
+            Assert.True(File.Exists(configPath), $"Config file not found at {configPath}");
+
+            using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
+            var codeChanges = doc.RootElement
+                .GetProperty("Files")[0]
+                .GetProperty("Methods")
+                .GetProperty("Global")
+                .GetProperty("CodeChanges")
+                .EnumerateArray()
+                .ToList();
+
+            Assert.Contains(codeChanges, c =>
+                c.GetProperty("InsertAfter").GetString() == "builder.Services.AddControllersWithViews" &&
+                c.GetProperty("Block").GetString() == "builder.Services.AddRazorPages()");
+
+            Assert.Contains(codeChanges, c =>
+                c.GetProperty("InsertAfter").GetString() == "app.MapControllerRoute" &&
+                c.GetProperty("Block").GetString() == "app.MapRazorPages()");
+        }
     }
 }

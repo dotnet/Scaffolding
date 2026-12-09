@@ -139,6 +139,21 @@ public class BlazorIdentityHelperTests
     }
 
     [Fact]
+    public void GetApplicationUserTextTemplatingProperty_WhenUserClassShouldNotBeGenerated_ReturnsNull()
+    {
+        // Arrange: e.g. the project already defines ApplicationUser, or registers IdentityUser.
+        string templatePath = Path.Combine("templates", "ApplicationUser.tt");
+        IdentityModel identityModel = CreateTestIdentityModel();
+        identityModel.GenerateUserClass = false;
+
+        // Act
+        TextTemplatingProperty? result = BlazorIdentityHelper.GetApplicationUserTextTemplatingProperty(templatePath, identityModel);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
     public void GetTextTemplatingProperties_WithPagesPath_UsesRazorExtension()
     {
         // Arrange
@@ -192,6 +207,7 @@ public class BlazorIdentityHelperTests
             BaseOutputPath = Path.Combine("Components", "Account"),
             UserClassName = "ApplicationUser",
             UserClassNamespace = "TestNamespace.Data",
+            GenerateUserClass = true,
             DbContextInfo = new DbContextInfo()
         };
     }

@@ -5,7 +5,9 @@
 <#@  import namespace="System.Linq" #>
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
+<# if (Model.ImportUserClassNamespace) { #>
 @using <#= Model.UserClassNamespace #>
+<# } #>
 <#
 if (!string.IsNullOrEmpty(Model.DbContextNamespace))
 {

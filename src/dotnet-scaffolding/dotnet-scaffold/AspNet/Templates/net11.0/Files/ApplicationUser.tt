@@ -13,6 +13,6 @@ namespace <#= Model.UserClassNamespace #>;
 #>
 
 // Add profile data for application users by adding properties to the ApplicationUser class
-public class <#= Model.UserClassName #> : IdentityUser
+public class ApplicationUser : IdentityUser
 {
 }

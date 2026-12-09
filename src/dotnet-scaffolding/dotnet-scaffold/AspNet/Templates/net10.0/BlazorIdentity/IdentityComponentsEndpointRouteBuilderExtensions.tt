@@ -25,6 +25,8 @@ using System.Text.Json;
         sortedUsings.Add(Model.DbContextNamespace);
     }
 
+    sortedUsings.Remove(string.Empty);
+
     foreach (var usingNamespace in sortedUsings)
     {#>
 using <#= usingNamespace #>;

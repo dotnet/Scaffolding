@@ -3,9 +3,7 @@
 using Microsoft.DotNet.Scaffolding.Core.Model;
 using Microsoft.DotNet.Scaffolding.Internal;
 using Microsoft.DotNet.Scaffolding.TextTemplating;
-using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
-using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 
 namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 
@@ -97,15 +95,7 @@ internal static class IdentityHelper
     internal static TextTemplatingProperty? GetApplicationUserTextTemplatingProperty(string? applicationUserTemplate, IdentityModel identityModel)
     {
         var projectDirectory = Path.GetDirectoryName(identityModel.ProjectInfo.ProjectPath);
-        if (string.IsNullOrEmpty(applicationUserTemplate) || string.IsNullOrEmpty(projectDirectory))
-        {
-            return null;
-        }
-
-        var userClassName = identityModel.UserClassName ?? string.Empty;
-        if (string.Equals(userClassName, AspNetConstants.Identity.UserClassName, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(userClassName, "ApplicationUser", StringComparison.OrdinalIgnoreCase) &&
-            string.Equals(identityModel.UserClassNamespace, AspNetConstants.Identity.UserClassNamespace, StringComparison.OrdinalIgnoreCase))
+        if (!identityModel.GenerateUserClass || string.IsNullOrEmpty(applicationUserTemplate) || string.IsNullOrEmpty(projectDirectory))
         {
             return null;
         }

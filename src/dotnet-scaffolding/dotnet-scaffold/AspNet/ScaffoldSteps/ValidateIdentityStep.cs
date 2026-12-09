@@ -19,6 +19,9 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Telemetry;
 using Microsoft.Extensions.Logging;
 using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 using Constants = Microsoft.DotNet.Scaffolding.Internal.Constants;
+using ISymbol = Microsoft.CodeAnalysis.ISymbol;
+using SemanticModel = Microsoft.CodeAnalysis.SemanticModel;
+using SyntaxNode = Microsoft.CodeAnalysis.SyntaxNode;
 
 namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
 
@@ -84,7 +87,7 @@ internal class ValidateIdentityStep : ScaffoldStep
     /// <item><description><c>IdentityModel</c>: initialized scaffolding model.</description></item>
     /// <item><description><c>DbContextProperties</c>: EF configuration, when available; sets IsIdentityDbContext and FullIdentityUserName.</description></item>
     /// <item><description><c>BaseProjectPath</c>: project directory for EF scenarios, when available.</description></item>
-    /// <item><description><c>CodeModifierProperties</c>: placeholder substitutions, including DbContext and user-class substitutions for EF scenarios.</description></item>
+    /// <item><description><c>CodeModifierProperties</c>: placeholder substitutions, including user-class substitutions and DbContext substitutions for EF scenarios.</description></item>
     /// </list>
     /// Failure can leave the context partially populated.
     /// </remarks>
@@ -126,7 +129,9 @@ internal class ValidateIdentityStep : ScaffoldStep
             if (dbContextProperties is not null)
             {
                 dbContextProperties.IsIdentityDbContext = true;
-                dbContextProperties.FullIdentityUserName = $"{identityModel.UserClassNamespace}.{identityModel.UserClassName}";
+                dbContextProperties.FullIdentityUserName = string.IsNullOrEmpty(identityModel.UserClassNamespace)
+                    ? identityModel.UserClassName
+                    : $"{identityModel.UserClassNamespace}.{identityModel.UserClassName}";
                 context.Properties.Add(nameof(DbContextProperties), dbContextProperties);
             }
 
@@ -141,8 +146,6 @@ internal class ValidateIdentityStep : ScaffoldStep
             {
                 codeModifierProperties.TryAdd(kvp.Key, kvp.Value);
             }
-
-            codeModifierProperties.TryAdd(Constants.CodeModifierPropertyConstants.UserClassName, identityModel.UserClassName);
         }
 
         context.Properties.Add(Constants.StepConstants.CodeModifierProperties, codeModifierProperties);
@@ -241,16 +244,16 @@ internal class ValidateIdentityStep : ScaffoldStep
         //find DbContext info or create properties for a new one.
         var dbContextClassName = settings.DataContext;
         DbContextInfo dbContextInfo = new();
+        ISymbol? dbContextClassSymbol = null;
 
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
-            var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
+            dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
             dbContextInfo = ClassAnalyzers.GetIdentityDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider);
             dbContextInfo.EfScenario = true;
         }
 
         string identityNamespace = string.Empty;
-        string userClassNamespace = AspNetConstants.Identity.UserClassNamespace;
         string identityLayoutNamespace = string.Empty;
         var projectName = Path.GetFileNameWithoutExtension(settings.Project);
         if (!string.IsNullOrEmpty(projectName))
@@ -262,20 +265,23 @@ internal class ValidateIdentityStep : ScaffoldStep
             }
         }
 
-        var userClassName = AspNetConstants.Identity.UserClassName;
-        var existingUserClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals("IdentityUser", StringComparison.OrdinalIgnoreCase));
-        if (existingUserClassSymbol is not null)
+        // Prefer the user type the project already uses so generated code matches the registered UserManager<TUser>.
+        var defaultUserClassNamespace = string.IsNullOrEmpty(projectName) ? string.Empty : $"{projectName}.Data";
+        var generateUserClass = false;
+        var userType = IdentityUserTypeResolver.FindRegisteredUserType(await GetIdentityRegistrationDocumentsAsync(projectInfo.CodeService), allClasses) ??
+            IdentityUserTypeResolver.FindDbContextUserType(dbContextClassSymbol, allClasses) ??
+            IdentityUserTypeResolver.FindExistingDefaultUserClass(allClasses, defaultUserClassNamespace);
+        if (userType is null)
         {
-            userClassName = existingUserClassSymbol.Name;
-            userClassNamespace = existingUserClassSymbol.ContainingNamespace.ToDisplayString();
-        }
-        else
-        {
-            var existingApplicationUserSymbol = allClasses.FirstOrDefault(x => x.Name.Equals("ApplicationUser", StringComparison.OrdinalIgnoreCase));
-            if (existingApplicationUserSymbol is not null)
+            // Blazor Identity components require a custom user class; Razor Pages Identity defaults to IdentityUser.
+            if (settings.BlazorScenario)
             {
-                userClassName = existingApplicationUserSymbol.Name;
-                userClassNamespace = existingApplicationUserSymbol.ContainingNamespace.ToDisplayString();
+                userType = new IdentityUserType(AspNetConstants.Identity.UserClassName, defaultUserClassNamespace);
+                generateUserClass = true;
+            }
+            else
+            {
+                userType = IdentityUserTypeResolver.CreateDefaultIdentityUser();
             }
         }
 
@@ -327,8 +333,9 @@ internal class ValidateIdentityStep : ScaffoldStep
                 ? dbContextInfo.DbContextNamespace
                 : string.Empty,
             IdentityNamespace = identityNamespace,
-            UserClassName = userClassName,
-            UserClassNamespace = userClassNamespace,
+            UserClassName = userType.Name,
+            UserClassNamespace = userType.Namespace,
+            GenerateUserClass = generateUserClass,
             IdentityLayoutNamespace = identityLayoutNamespace,
             BaseOutputPath = projectDirectory,
             Overwrite = settings.Overwrite,
@@ -355,6 +362,7 @@ internal class ValidateIdentityStep : ScaffoldStep
         var codeModifierProperties = new Dictionary<string, string>
         {
             { Constants.CodeModifierPropertyConstants.IdentityNamespace, identityModel.IdentityNamespace },
+            { Constants.CodeModifierPropertyConstants.UserClassName, identityModel.UserClassName },
             { Constants.CodeModifierPropertyConstants.UserClassNamespace, identityModel.UserClassNamespace }
         };
         var codeChangeOptions = new List<string>();
@@ -389,6 +397,21 @@ internal class ValidateIdentityStep : ScaffoldStep
 
         identityModel.ProjectInfo.CodeChangeOptions = codeChangeOptions;
         return codeModifierProperties;
+    }
+
+    private static async Task<List<(SyntaxNode Root, SemanticModel? Model)>> GetIdentityRegistrationDocumentsAsync(Microsoft.DotNet.Scaffolding.Roslyn.Services.CodeService codeService)
+    {
+        var result = new List<(SyntaxNode Root, SemanticModel? Model)>();
+        foreach (var document in await codeService.GetAllDocumentsAsync())
+        {
+            var root = await document.GetSyntaxRootAsync();
+            if (root is not null && IdentityUserTypeResolver.ContainsIdentityRegistrationCandidate(root))
+            {
+                result.Add((root, await document.GetSemanticModelAsync()));
+            }
+        }
+
+        return result;
     }
 
     private async Task<(bool UsesInteractiveServer, bool UsesInteractiveWebAssembly)?> GetBlazorInteractivityAsync(

@@ -56,8 +56,9 @@ internal class Constants
     /// </summary>
     public class Identity
     {
-        public const string UserClassName = "IdentityUser";
-        public const string UserClassNamespace = "Microsoft.AspNetCore.Identity";
+        public const string UserClassName = "ApplicationUser";
+        public const string IdentityUserClassName = "IdentityUser";
+        public const string IdentityUserNamespace = "Microsoft.AspNetCore.Identity";
         public const string DbContextName = "NewIdentityDbContext";
     }
 

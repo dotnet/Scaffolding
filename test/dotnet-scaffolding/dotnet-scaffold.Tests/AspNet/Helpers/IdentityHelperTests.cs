@@ -123,13 +123,12 @@ public class IdentityHelperTests
     }
 
     [Fact]
-    public void GetApplicationUserTextTemplatingProperty_WithDefaultIdentityUser_ReturnsNull()
+    public void GetApplicationUserTextTemplatingProperty_WhenUserClassShouldNotBeGenerated_ReturnsNull()
     {
-        // Arrange
+        // Arrange: e.g. the project already defines ApplicationUser, or registers IdentityUser.
         string templatePath = Path.Combine("templates", "ApplicationUser.tt");
         IdentityModel identityModel = CreateTestIdentityModel();
-        identityModel.UserClassName = "IdentityUser";
-        identityModel.UserClassNamespace = "Microsoft.AspNetCore.Identity";
+        identityModel.GenerateUserClass = false;
 
         // Act
         TextTemplatingProperty? result = IdentityHelper.GetApplicationUserTextTemplatingProperty(templatePath, identityModel);
@@ -163,6 +162,7 @@ public class IdentityHelperTests
             BaseOutputPath = Path.Combine("Areas", "Identity"),
             UserClassName = "ApplicationUser",
             UserClassNamespace = "TestNamespace.Data",
+            GenerateUserClass = true,
             DbContextInfo = new DbContextInfo()
         };
     }

@@ -2,7 +2,9 @@
 <#@  parameter type="Microsoft.DotNet.Tools.Scaffold.AspNet.Models.IdentityModel" name="Model" #>
 using Microsoft.AspNetCore.Components;
 using System.Diagnostics.CodeAnalysis;
+<# if (Model.HasUserClassNamespace) { #>
 using <#= Model.UserClassNamespace #>;
+<# } #>
 
 namespace <#= Model.BlazorIdentityNamespace #>
 {

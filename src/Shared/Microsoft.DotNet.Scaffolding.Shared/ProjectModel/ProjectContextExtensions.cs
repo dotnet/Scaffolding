@@ -69,6 +69,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
                 newProjectContext.Analyzers = commonProjectContext.Analyzers;
                 newProjectContext.AdditionalFiles = commonProjectContext.AdditionalFiles;
                 newProjectContext.AnalyzerConfigFiles = commonProjectContext.AnalyzerConfigFiles;
+                newProjectContext.DefineConstants = commonProjectContext.DefineConstants;
+                newProjectContext.LangVersion = commonProjectContext.LangVersion;
             }
 
             return newProjectContext;

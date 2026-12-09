@@ -89,5 +89,15 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
         /// Full paths of analyzer config files (.editorconfig and the generated MSBuild global config).
         /// </summary>
         public IEnumerable<string> AnalyzerConfigFiles { get; set; }
+
+        /// <summary>
+        /// Preprocessor symbols passed to the compiler ($(DefineConstants)).
+        /// </summary>
+        public string DefineConstants { get; set; }
+
+        /// <summary>
+        /// C# language version passed to the compiler ($(LangVersion)).
+        /// </summary>
+        public string LangVersion { get; set; }
     }
 }

@@ -95,6 +95,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
         public ITaskItem[] AdditionalFiles { get; set; }
 
         public ITaskItem[] AnalyzerConfigFiles { get; set; }
+
+        public string DefineConstants { get; set; }
+
+        public string LangVersion { get; set; }
         #endregion
 
         public override bool Execute()
@@ -125,7 +129,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 Nullable = this.Nullable,
                 Analyzers = GetFullPaths(this.Analyzers),
                 AdditionalFiles = GetFullPaths(this.AdditionalFiles),
-                AnalyzerConfigFiles = GetFullPaths(this.AnalyzerConfigFiles)
+                AnalyzerConfigFiles = GetFullPaths(this.AnalyzerConfigFiles),
+                DefineConstants = this.DefineConstants,
+                LangVersion = this.LangVersion
             };
 
             var projectReferences = msBuildContext.ProjectReferences;

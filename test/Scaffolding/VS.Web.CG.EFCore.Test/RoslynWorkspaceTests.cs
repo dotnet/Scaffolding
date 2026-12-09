@@ -86,6 +86,75 @@ public class DependentTypeGenerator : IIncrementalGenerator
     }
 }";
 
+        // Emits a type only when the project defines the NET9_0_OR_GREATER preprocessor symbol.
+        private const string SymbolGeneratorSource = @"
+using System.Linq;
+using Microsoft.CodeAnalysis;
+
+[Generator]
+public class SymbolTypeGenerator : IIncrementalGenerator
+{
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        context.RegisterSourceOutput(context.ParseOptionsProvider, (spc, options) =>
+        {
+            if (options.PreprocessorSymbolNames.Contains(""NET9_0_OR_GREATER""))
+            {
+                spc.AddSource(""Symbol.g.cs"", ""namespace Symbols { public class GroupId { } }"");
+            }
+        });
+    }
+}";
+
+        private const string ThrowingGeneratorSource = @"
+using System;
+using Microsoft.CodeAnalysis;
+
+[Generator]
+public class ThrowingGenerator : IIncrementalGenerator
+{
+    public void Initialize(IncrementalGeneratorInitializationContext context)
+    {
+        context.RegisterSourceOutput(context.AdditionalTextsProvider, (spc, file) => throw new InvalidOperationException(""generator exploded""));
+    }
+}";
+
+        private const string InitializationFailureGeneratorSource = @"
+using System;
+using Microsoft.CodeAnalysis;
+
+[Generator]
+public class InitializationFailureGenerator : ISourceGenerator
+{
+    public void Initialize(GeneratorInitializationContext context)
+    {
+        throw new InvalidOperationException(""initialization exploded"");
+    }
+
+    public void Execute(GeneratorExecutionContext context) { }
+}";
+
+        private const string SequencedGeneratorSource = @"
+using System.Threading;
+using Microsoft.CodeAnalysis;
+
+[Generator]
+public class SequencedGenerator : ISourceGenerator
+{
+    private static int _run;
+    private static readonly DiagnosticDescriptor Failure = new DiagnosticDescriptor(
+        ""GEN001"", ""Run marker"", ""Generator run {0}"", ""Test"", DiagnosticSeverity.Error, true);
+
+    public void Initialize(GeneratorInitializationContext context) { }
+
+    public void Execute(GeneratorExecutionContext context)
+    {
+        var run = Interlocked.Increment(ref _run);
+        context.ReportDiagnostic(Diagnostic.Create(Failure, Location.None, run));
+        context.AddSource(""Run.g.cs"", ""namespace Runs { public class Run"" + run + "" { } }"");
+    }
+}";
+
         private readonly string _root;
         private readonly List<string> _platformReferences;
 
@@ -161,16 +230,74 @@ public class DependentTypeGenerator : IIncrementalGenerator
             var compilation = await CreateCompilationAsync("FromDependency.GroupId", new[] { generatorPath }, logger: logger);
 
             Assert.Null(compilation.GetTypeByMetadataName("FromDependency.GroupId"));
+            Assert.Contains(logger.Messages, m => m.Level == LogMessageLevel.Error
+                && m.Text.Contains(generatorPath)
+                && m.Text.Contains("GeneratorDependency"));
+        }
+
+        [Fact]
+        public async Task CompilationUsesProjectPreprocessorSymbols()
+        {
+            var generatorPath = EmitAssembly("SymbolGenerator", SymbolGeneratorSource, "generator");
+
+            var withSymbols = await CreateCompilationAsync("Symbols.GroupId", new[] { generatorPath }, defineConstants: "TRACE;DEBUG;NET9_0_OR_GREATER", langVersion: "13.0");
+            var withoutSymbols = await CreateCompilationAsync("Symbols.GroupId", new[] { generatorPath });
+
+            Assert.NotNull(withSymbols.GetTypeByMetadataName("Symbols.GroupId"));
+            Assert.Equal(LanguageVersion.CSharp13, ((CSharpParseOptions)withSymbols.SyntaxTrees.First().Options).LanguageVersion);
+            Assert.Null(withoutSymbols.GetTypeByMetadataName("Symbols.GroupId"));
+        }
+
+        [Fact]
+        public async Task GeneratorExecutionFailureIsReported()
+        {
+            var generatorPath = EmitAssembly("ThrowingGenerator", ThrowingGeneratorSource, "generator");
+            var logger = new RecordingLogger();
+
+            await CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger);
+
             var message = Assert.Single(logger.Messages, m => m.Level == LogMessageLevel.Error);
-            Assert.Contains(generatorPath, message.Text);
-            Assert.Contains("GeneratorDependency", message.Text);
+            Assert.Contains("CS8785", message.Text);
+            Assert.Contains("ThrowingGenerator", message.Text);
+            Assert.Contains("generator exploded", message.Text);
+        }
+
+        [Fact]
+        public async Task GeneratorInitializationFailureIsReported()
+        {
+            var generatorPath = EmitAssembly("InitializationFailureGenerator", InitializationFailureGeneratorSource, "generator");
+            var logger = new RecordingLogger();
+
+            await CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger);
+
+            var message = Assert.Single(logger.Messages, m => m.Level == LogMessageLevel.Error);
+            Assert.Contains("CS8784", message.Text);
+            Assert.Contains("InitializationFailureGenerator", message.Text);
+            Assert.Contains("initialization exploded", message.Text);
+        }
+
+        [Fact]
+        public async Task GeneratorDiagnosticsMatchTheOutputAddedToTheWorkspace()
+        {
+            var generatorPath = EmitAssembly("SequencedGenerator", SequencedGeneratorSource, "generator");
+            var logger = new RecordingLogger();
+
+            var compilation = await CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger);
+
+            Assert.NotNull(compilation.GetTypeByMetadataName("Runs.Run1"));
+            Assert.Null(compilation.GetTypeByMetadataName("Runs.Run2"));
+            var message = Assert.Single(logger.Messages, m => m.Level == LogMessageLevel.Error);
+            Assert.Contains("GEN001", message.Text);
+            Assert.Contains("Generator run 1", message.Text);
         }
 
         private async Task<Compilation> CreateCompilationAsync(
             string generatedTypeName,
             string[] analyzers,
             string[] analyzerConfigFiles = null,
-            ILogger logger = null)
+            ILogger logger = null,
+            string defineConstants = null,
+            string langVersion = null)
         {
             var projectDirectory = Path.Combine(_root, "project-" + Path.GetRandomFileName());
             Directory.CreateDirectory(projectDirectory);
@@ -190,6 +317,8 @@ public class DependentTypeGenerator : IIncrementalGenerator
                 Analyzers = analyzers,
                 AdditionalFiles = new[] { additionalFilePath },
                 AnalyzerConfigFiles = analyzerConfigFiles,
+                DefineConstants = defineConstants,
+                LangVersion = langVersion,
             };
 
             var workspace = new RoslynWorkspace(context, "debug", logger);

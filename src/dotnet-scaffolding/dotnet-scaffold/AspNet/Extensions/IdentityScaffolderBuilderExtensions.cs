@@ -126,10 +126,10 @@ internal static class IdentityScaffolderBuilderExtensions
             config.Context.Properties.TryGetValue(nameof(IdentitySettings), out var identitySettingsObj);
             var identitySettings = identitySettingsObj as IdentitySettings;
             string targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(identitySettings?.Project);
-            string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("identityMinimalHostingChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
+            string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("identityChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
             if (string.IsNullOrEmpty(codeModificationFilePath))
             {
-                codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("identityChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
+                codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("identityMinimalHostingChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
             }
             config.Context.Properties.TryGetValue(nameof(IdentityModel), out var identityModelObj);
             config.Context.Properties.TryGetValue(Internal.Constants.StepConstants.CodeModifierProperties, out var codeModifierPropertiesObj);

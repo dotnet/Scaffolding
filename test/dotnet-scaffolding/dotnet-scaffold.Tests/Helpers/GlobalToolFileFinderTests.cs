@@ -51,7 +51,26 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
+    }
+
+    [Fact]
+    public void FindCodeModificationConfigFile_WithDirectFilePrecedence_UsesExactPathCase()
+    {
+        // Arrange
+        var (assembly, directFile) = SetupTestEnvironment("net11.0", "config.json");
+        var nestedDir = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "subfolder");
+        Directory.CreateDirectory(nestedDir);
+        var nestedFile = Path.Combine(nestedDir, "config.json");
+        File.WriteAllText(nestedFile, "{}");
+        _createdDirectories.Add(nestedDir);
+        _createdFiles.Add(nestedFile);
+
+        // Act
+        var result = GlobalToolFileFinder.FindCodeModificationConfigFile("config.json", assembly);
+
+        // Assert
+        AssertSamePath(directFile, result!);
     }
 
     [Fact]
@@ -65,7 +84,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -79,7 +98,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -93,7 +112,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -114,7 +133,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        Assert.Equal(configFile, result, ignoreCase: true);
     }
 
     [Fact]
@@ -205,7 +224,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -219,7 +238,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -271,7 +290,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(directFile, result);
+        AssertSamePath(directFile, result!);
     }
 
     [Fact]
@@ -309,7 +328,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -343,7 +362,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert - Should return Aspnet file (checked first)
         Assert.NotNull(result);
-        Assert.Equal(aspnetFile, result);
+        AssertSamePath(aspnetFile, result!);
     }
 
     [Fact]
@@ -373,7 +392,7 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
     }
 
     [Fact]
@@ -409,7 +428,12 @@ public class GlobalToolFileFinderTests : IDisposable
 
         // Assert
         Assert.NotNull(result);
-        Assert.Equal(configFile, result);
+        AssertSamePath(configFile, result!);
+    }
+
+    private static void AssertSamePath(string expected, string actual)
+    {
+        Assert.Equal(Path.GetFullPath(expected), Path.GetFullPath(actual));
     }
 
     private (Assembly assembly, string configFile) SetupTestEnvironment(string targetFramework, string? fileName)

@@ -20,9 +20,20 @@ internal static class GlobalToolFileFinder
 
         foreach (var searchRoot in searchRoots)
         {
-            foreach (var configFolder in GetCandidateConfigFolders(searchRoot, tfmFolder))
+            var candidateFolders = GetCandidateConfigFolders(searchRoot, tfmFolder).ToList();
+
+            foreach (var configFolder in candidateFolders)
             {
-                var result = SearchForConfigFile(configFolder, fileName);
+                var result = SearchDirectConfigFile(configFolder, fileName);
+                if (result != null)
+                {
+                    return result;
+                }
+            }
+
+            foreach (var configFolder in candidateFolders)
+            {
+                var result = SearchNestedConfigFile(configFolder, fileName);
                 if (result != null)
                 {
                     return result;
@@ -62,8 +73,8 @@ internal static class GlobalToolFileFinder
     {
         var folderNames = new[]
         {
-            "AspNet",
-            "Aspnet"
+            "Aspnet",
+            "AspNet"
         };
 
         foreach (var folderName in folderNames)
@@ -76,23 +87,103 @@ internal static class GlobalToolFileFinder
         yield return Path.Combine(searchRoot, "Templates", tfmFolder, "CodeModificationConfigs");
     }
 
-    private static string? SearchForConfigFile(string configFolder, string fileName)
+    private static string? SearchDirectConfigFile(string configFolder, string fileName)
     {
         if (!Directory.Exists(configFolder))
         {
             return null;
         }
 
-        // check for the file as a relative path (e.g., "subfolder/config.json")
+        var resolvedConfigFolder = ResolveActualPath(configFolder);
+        if (resolvedConfigFolder is null)
+        {
+            return null;
+        }
+
         if (fileName.Contains(Path.DirectorySeparatorChar) || fileName.Contains(Path.AltDirectorySeparatorChar))
         {
-            var fullPath = Path.Combine(configFolder, fileName);
+            var fullPath = Path.Combine(resolvedConfigFolder, fileName);
             return File.Exists(fullPath) ? fullPath : null;
         }
 
-        // Search for the file by name case-insensitively (Linux file systems are case-sensitive)
-        return Directory.EnumerateFiles(configFolder, "*", SearchOption.AllDirectories)
+        var exactMatch = Directory.EnumerateFiles(resolvedConfigFolder, "*", SearchOption.TopDirectoryOnly)
+            .FirstOrDefault(f => Path.GetFileName(f).Equals(fileName, StringComparison.Ordinal));
+        if (exactMatch is not null)
+        {
+            return exactMatch;
+        }
+
+        return Directory.EnumerateFiles(resolvedConfigFolder, "*", SearchOption.TopDirectoryOnly)
             .FirstOrDefault(f => Path.GetFileName(f).Equals(fileName, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? SearchNestedConfigFile(string configFolder, string fileName)
+    {
+        if (!Directory.Exists(configFolder))
+        {
+            return null;
+        }
+
+        if (fileName.Contains(Path.DirectorySeparatorChar) || fileName.Contains(Path.AltDirectorySeparatorChar))
+        {
+            return null;
+        }
+
+        var resolvedConfigFolder = ResolveActualPath(configFolder);
+        if (resolvedConfigFolder is null)
+        {
+            return null;
+        }
+
+        return Directory.EnumerateFiles(resolvedConfigFolder, "*", SearchOption.AllDirectories)
+            .Where(f => Path.GetFileName(f).Equals(fileName, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(f => Path.GetRelativePath(resolvedConfigFolder, f).Count(ch => ch == Path.DirectorySeparatorChar || ch == Path.AltDirectorySeparatorChar))
+            .ThenBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
+    private static string? ResolveActualPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        if (Directory.Exists(path))
+        {
+            return new DirectoryInfo(path).FullName;
+        }
+
+        var root = Path.GetPathRoot(path);
+        var current = root ?? string.Empty;
+        var segments = path.Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var segment in segments)
+        {
+            if (string.IsNullOrEmpty(current))
+            {
+                current = segment;
+                continue;
+            }
+
+            if (!Directory.Exists(current))
+            {
+                return null;
+            }
+
+            var matching = Directory.EnumerateFileSystemEntries(current)
+                .Where(entry => string.Equals(Path.GetFileName(entry), segment, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            if (matching.Count == 0)
+            {
+                return null;
+            }
+
+            current = matching[0];
+        }
+
+        return Directory.Exists(current) ? current : null;
     }
 
     private static string? FindFolderWithToolsFolder(string startPath)

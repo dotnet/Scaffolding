@@ -250,7 +250,7 @@ internal class ValidateIdentityStep : ScaffoldStep
         }
 
         string identityNamespace = string.Empty;
-        string userClassNamespace = string.Empty;
+        string userClassNamespace = AspNetConstants.Identity.UserClassNamespace;
         string identityLayoutNamespace = string.Empty;
         var projectName = Path.GetFileNameWithoutExtension(settings.Project);
         if (!string.IsNullOrEmpty(projectName))
@@ -260,8 +260,23 @@ internal class ValidateIdentityStep : ScaffoldStep
             {
                 identityLayoutNamespace = $"{projectName}.Components.Layout.MainLayout";
             }
+        }
 
-            userClassNamespace = $"{projectName}.Data";
+        var userClassName = AspNetConstants.Identity.UserClassName;
+        var existingUserClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals("IdentityUser", StringComparison.OrdinalIgnoreCase));
+        if (existingUserClassSymbol is not null)
+        {
+            userClassName = existingUserClassSymbol.Name;
+            userClassNamespace = existingUserClassSymbol.ContainingNamespace.ToDisplayString();
+        }
+        else
+        {
+            var existingApplicationUserSymbol = allClasses.FirstOrDefault(x => x.Name.Equals("ApplicationUser", StringComparison.OrdinalIgnoreCase));
+            if (existingApplicationUserSymbol is not null)
+            {
+                userClassName = existingApplicationUserSymbol.Name;
+                userClassNamespace = existingApplicationUserSymbol.ContainingNamespace.ToDisplayString();
+            }
         }
 
         bool usesInteractiveServer = false;
@@ -312,7 +327,7 @@ internal class ValidateIdentityStep : ScaffoldStep
                 ? dbContextInfo.DbContextNamespace
                 : string.Empty,
             IdentityNamespace = identityNamespace,
-            UserClassName = AspNetConstants.Identity.UserClassName,
+            UserClassName = userClassName,
             UserClassNamespace = userClassNamespace,
             IdentityLayoutNamespace = identityLayoutNamespace,
             BaseOutputPath = projectDirectory,

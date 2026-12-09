@@ -37,8 +37,8 @@ public class IdentityNet8IntegrationTests : IdentityIntegrationTestsBase
         // Assert — expected files/directories were created
         Assert.True(File.Exists(Path.Combine(_testProjectDir, "Data", "TestDbContext.cs")),
             "DbContext file should be created.");
-        Assert.True(File.Exists(Path.Combine(_testProjectDir, "Data", "ApplicationUser.cs")),
-            "ApplicationUser file should be created.");
+        Assert.False(File.Exists(Path.Combine(_testProjectDir, "Data", "ApplicationUser.cs")),
+            "ApplicationUser file should not be created when the app uses IdentityUser by default.");
         var identityPagesDir = Path.Combine(_testProjectDir, "Areas", "Identity", "Pages");
         Assert.True(Directory.Exists(identityPagesDir), "Areas/Identity/Pages directory should be created.");
         var accountDir = Path.Combine(identityPagesDir, "Account");

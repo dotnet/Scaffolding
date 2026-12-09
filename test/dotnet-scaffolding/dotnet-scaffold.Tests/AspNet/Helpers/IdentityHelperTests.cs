@@ -123,6 +123,22 @@ public class IdentityHelperTests
     }
 
     [Fact]
+    public void GetApplicationUserTextTemplatingProperty_WithDefaultIdentityUser_ReturnsNull()
+    {
+        // Arrange
+        string templatePath = Path.Combine("templates", "ApplicationUser.tt");
+        IdentityModel identityModel = CreateTestIdentityModel();
+        identityModel.UserClassName = "IdentityUser";
+        identityModel.UserClassNamespace = "Microsoft.AspNetCore.Identity";
+
+        // Act
+        TextTemplatingProperty? result = IdentityHelper.GetApplicationUserTextTemplatingProperty(templatePath, identityModel);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
     public void GetApplicationUserTextTemplatingProperty_WithValidUserClassName_IncludesUserClassNameInOutputPath()
     {
         // Arrange

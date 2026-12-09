@@ -68,6 +68,24 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools {
                 return ResourceManager.GetString("AddDesignPackage", resourceCulture);
             }
         }
+
+        internal static string BundledWorkerNotFound {
+            get {
+                return ResourceManager.GetString("BundledWorkerNotFound", resourceCulture);
+            }
+        }
+
+        internal static string WorkerVersionMismatch {
+            get {
+                return ResourceManager.GetString("WorkerVersionMismatch", resourceCulture);
+            }
+        }
+
+        internal static string WorkerVersionNotFound {
+            get {
+                return ResourceManager.GetString("WorkerVersionNotFound", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Code generation for Asp.net Core.

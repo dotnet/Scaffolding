@@ -2,10 +2,12 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Versioning;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Messaging;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
@@ -172,6 +174,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             var context = GetProjectInformation(projectPath, configuration);
             var tfmMoniker = context.TargetFrameworkMoniker;
             var shortFramework = context.TargetFramework;
+            var coreWorkerPath = DotnetToolDispatcher.IsNetCoreAppFramework(tfmMoniker)
+                ? ResolveCoreWorker(context.CompilationAssemblies, tfmMoniker)
+                : null;
             if (!noBuild)
             {
                 var result = Build(logger, projectPath, configuration, shortFramework, buildBasePath);
@@ -192,6 +197,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                     configuration,
                     tfmMoniker,
                     shortFramework,
+                    coreWorkerPath,
                     server);
 
                 var exitCode = command
@@ -216,6 +222,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             string configuration,
             string tfmMoniker,
             string shortFramework,
+            string coreWorkerPath,
             ScaffoldingServer server)
         {
             var projectDirectory = Directory.GetParent(context.ProjectFullPath).FullName;
@@ -229,20 +236,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             var targetDir = Path.GetDirectoryName(context.AssemblyFullPath);
             var runtimeConfigPath = Path.Combine(targetDir, context.RuntimeConfig);
             var depsFile = Path.Combine(targetDir, context.DepsFile);
-            string dotnetCodeGenInsideManPath = string.Empty;
-            if (DotnetToolDispatcher.IsNetCoreAppFramework(tfmMoniker))
-            {
-                dotnetCodeGenInsideManPath = context.CompilationAssemblies
-                .Where(c => Path.GetFileNameWithoutExtension(c.Name)
-                            .Equals(DESIGN_TOOL_NAME, StringComparison.OrdinalIgnoreCase))
-                .Select(reference => reference.ResolvedPath)
-                .FirstOrDefault();
-                if (string.IsNullOrEmpty(dotnetCodeGenInsideManPath))
-                {
-                    throw new InvalidOperationException(Resources.AddDesignPackage);
-                }
-            }
-            else
+            string dotnetCodeGenInsideManPath = coreWorkerPath;
+            if (dotnetCodeGenInsideManPath == null)
             {
                 dotnetCodeGenInsideManPath = Path.Combine(Path.GetDirectoryName(context.AssemblyFullPath), DESIGN_TOOL_NAME + ".exe");
                 if (!File.Exists(dotnetCodeGenInsideManPath))
@@ -266,6 +261,45 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                     projectDirectory: projectDirectory,
                     assemblyFullPath: context.AssemblyFullPath)
                 .InWorkingDirectory(projectDirectory);
+        }
+
+        internal static string ResolveCoreWorker(IEnumerable<ResolvedReference> references, string tfmMoniker)
+        {
+            var projectWorker = references
+                .FirstOrDefault(reference => string.Equals(Path.GetFileNameWithoutExtension(reference.Name),
+                    DESIGN_TOOL_NAME, StringComparison.OrdinalIgnoreCase))?.ResolvedPath;
+            if (string.IsNullOrEmpty(projectWorker))
+            {
+                throw new InvalidOperationException(Resources.AddDesignPackage);
+            }
+
+            var version = new FrameworkName(tfmMoniker).Version;
+            var framework = $"net{version.Major}.{version.Minor}";
+            var workerPath = Path.Combine(AppContext.BaseDirectory, "workers", framework, DESIGN_TOOL_NAME + ".dll");
+            if (!File.Exists(workerPath))
+            {
+                throw new InvalidOperationException(string.Format(Resources.BundledWorkerNotFound, framework));
+            }
+
+            var bundledVersion = GetWorkerVersion(workerPath);
+            var projectVersion = GetWorkerVersion(projectWorker);
+            if (!string.Equals(projectVersion, bundledVersion, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(string.Format(Resources.WorkerVersionMismatch, bundledVersion, projectVersion));
+            }
+
+            return workerPath;
+        }
+
+        private static string GetWorkerVersion(string path)
+        {
+            var version = FileVersionInfo.GetVersionInfo(path).ProductVersion?.Split('+')[0];
+            if (string.IsNullOrEmpty(version))
+            {
+                throw new InvalidOperationException(string.Format(Resources.WorkerVersionNotFound, path));
+            }
+
+            return version;
         }
 
         private IProjectContext GetProjectInformation(string projectPath, string configuration)

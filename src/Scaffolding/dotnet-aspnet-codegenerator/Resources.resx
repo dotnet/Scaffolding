@@ -120,6 +120,15 @@
   <data name="AddDesignPackage" xml:space="preserve">
     <value>Add Microsoft.VisualStudio.Web.CodeGeneration.Design package to the project as a NuGet package reference.</value>
   </data>
+  <data name="BundledWorkerNotFound" xml:space="preserve">
+    <value>The scaffolding tool does not include a worker for '{0}'.</value>
+  </data>
+  <data name="WorkerVersionMismatch" xml:space="preserve">
+    <value>The scaffolding tool requires Microsoft.VisualStudio.Web.CodeGeneration.Design version '{0}', but the project references version '{1}'. Install matching versions of the tool and the package.</value>
+  </data>
+  <data name="WorkerVersionNotFound" xml:space="preserve">
+    <value>Could not determine the scaffolding worker version for '{0}'.</value>
+  </data>
   <data name="AppDesc" xml:space="preserve">
     <value>Code generation for Asp.net Core</value>
   </data>

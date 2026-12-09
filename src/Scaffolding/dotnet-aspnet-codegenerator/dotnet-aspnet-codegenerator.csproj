@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\Shared\Microsoft.DotNet.Scaffolding.Shared\Microsoft.DotNet.Scaffolding.Shared.csproj" />
+    <ProjectReference Include="..\VS.Web.CG.Design\VS.Web.CG.Design.csproj" ReferenceOutputAssembly="false" BuildReference="false" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>
@@ -53,5 +54,17 @@
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
   </ItemGroup>
+
+  <Target Name="IncludeScaffoldingWorkers" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
+    <MSBuild Projects="..\VS.Web.CG.Design\VS.Web.CG.Design.csproj" Targets="Build"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishDir;NoBuild"
+             Condition="'$(NoBuild)' != 'true'" />
+    <ItemGroup>
+      <_ScaffoldingWorkerFramework Include="$(BuildTfm)" />
+      <None Include="$(ArtifactsBinDir)VS.Web.CG.Design\$(Configuration)\%(_ScaffoldingWorkerFramework.Identity)\dotnet-aspnet-codegenerator-design.dll"
+            Link="workers\%(_ScaffoldingWorkerFramework.Identity)\dotnet-aspnet-codegenerator-design.dll"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
 </Project>

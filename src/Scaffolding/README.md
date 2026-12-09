@@ -2,6 +2,8 @@
 
 ASP.NET scaffolding generates boilerplate code for web apps to speed up development.
 
+For .NET projects, `dotnet aspnet-codegenerator` runs the worker bundled with the tool. The project's `Microsoft.VisualStudio.Web.CodeGeneration.Design` package must match the tool version. If the versions differ, scaffolding reports both versions and stops before launching the worker.
+
 For more information on ASP.NET scaffolding, see the following tutorials:
 
 * [Add a model to an ASP.NET Core MVC app](https://docs.microsoft.com/aspnet/core/tutorials/first-mvc-app/adding-model)

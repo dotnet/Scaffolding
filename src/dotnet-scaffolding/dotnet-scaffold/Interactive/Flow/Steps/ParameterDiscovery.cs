@@ -463,13 +463,35 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             {
                 var normalizedPath = StringUtil.NormalizePathSeparators(projectPath);
                 var projectName = Path.GetFileName(normalizedPath);
-                if (!baseProjectNames.Contains(projectName, StringComparer.OrdinalIgnoreCase))
+                if (!baseProjectNames.Contains(projectName, StringComparer.OrdinalIgnoreCase) &&
+                    CanReadSolutionProject(normalizedPath))
                 {
                     baseList.Add(normalizedPath);
                 }
             }
 
             return baseList;
+        }
+
+        private bool CanReadSolutionProject(string projectPath)
+        {
+            try
+            {
+                using var projectStream = _fileSystem.OpenFileStream(projectPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return false;
+            }
         }
 
         /// <summary>

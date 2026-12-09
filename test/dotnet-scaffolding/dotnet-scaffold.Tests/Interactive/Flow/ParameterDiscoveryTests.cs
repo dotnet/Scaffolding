@@ -23,8 +23,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 
 public class ParameterDiscoveryTests
 {
-    [SkippableFact]
-    public void ProjectPicker_FindsReadableProjectsWhenASubdirectoryIsInaccessible()
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProjectPicker_FindsReadableProjectsWhenASubdirectoryIsInaccessible(bool includeSolution)
     {
         if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
         {
@@ -33,9 +35,22 @@ public class ParameterDiscoveryTests
         }
 
         var root = Directory.CreateTempSubdirectory();
-        var blocked = root.CreateSubdirectory("blocked");
-        var project = Path.Combine(root.CreateSubdirectory(".projects").FullName, "App.csproj");
+        var workingDirectory = root.CreateSubdirectory("workspace");
+        var blocked = workingDirectory.CreateSubdirectory("blocked");
+        var project = Path.Combine(workingDirectory.CreateSubdirectory(".projects").FullName, "App.csproj");
+        var externalProject = Path.Combine(root.FullName, "External.csproj");
         File.WriteAllText(project, "<Project />");
+        File.WriteAllText(Path.Combine(blocked.FullName, "Blocked.csproj"), "<Project />");
+        if (includeSolution)
+        {
+            File.WriteAllText(externalProject, "<Project />");
+            File.WriteAllText(Path.Combine(workingDirectory.FullName, "App.sln"), """
+                Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Blocked", "blocked/Blocked.csproj", "{11111111-1111-1111-1111-111111111111}"
+                EndProject
+                Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "External", "../External.csproj", "{22222222-2222-2222-2222-222222222222}"
+                EndProject
+                """);
+        }
 
         var mode = File.GetUnixFileMode(blocked.FullName);
         try
@@ -46,13 +61,14 @@ public class ParameterDiscoveryTests
             Assert.IsType<UnauthorizedAccessException>(accessError);
 
             var environment = new Mock<IEnvironmentService>();
-            environment.SetupGet(service => service.CurrentDirectory).Returns(root.FullName);
+            environment.SetupGet(service => service.CurrentDirectory).Returns(workingDirectory.FullName);
             var discovery = new ParameterDiscovery(
                 new Parameter { Name = "project", DisplayName = "Project", Required = true, Type = CliTypes.String },
                 new FileSystem(),
                 environment.Object);
 
-            Assert.Equal(project, Assert.Single(discovery.GetProjectFiles()).Value);
+            string[] expectedProjects = includeSolution ? [project, externalProject] : [project];
+            Assert.Equal(expectedProjects, discovery.GetProjectFiles().Select(option => option.Value));
         }
         finally
         {

@@ -418,14 +418,22 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                 return [];
             }
 
-            List<string> projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", SearchOption.AllDirectories).ToList();
+            // Preserve the SearchOption overload's matching and attribute behavior.
+            var projectSearchOptions = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = 0,
+                MatchType = MatchType.Win32
+            };
+            List<string> projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", projectSearchOptions).ToList();
             var slnFiles = _fileSystem.EnumerateFiles(workingDirectory, "*.sln", SearchOption.TopDirectoryOnly).ToList();
             List<string> projectsFromSlnFiles = GetProjectsFromSolutionFiles(slnFiles, workingDirectory);
             projects = AddUniqueProjects(projects, projectsFromSlnFiles);
 
             if (projects.Count == 0)
             {
-                projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", SearchOption.AllDirectories).ToList();
+                projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", projectSearchOptions).ToList();
             }
 
             return projects.Select(x => new StepOption() { Name = GetProjectDisplayName(x), Value = x }).ToList();

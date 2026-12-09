@@ -23,6 +23,44 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 
 public class ParameterDiscoveryTests
 {
+    [SkippableFact]
+    public void ProjectPicker_FindsReadableProjectsWhenASubdirectoryIsInaccessible()
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+        {
+            Skip.If(true, "This test uses Unix directory permissions.");
+            return;
+        }
+
+        var root = Directory.CreateTempSubdirectory();
+        var blocked = root.CreateSubdirectory("blocked");
+        var project = Path.Combine(root.CreateSubdirectory(".projects").FullName, "App.csproj");
+        File.WriteAllText(project, "<Project />");
+
+        var mode = File.GetUnixFileMode(blocked.FullName);
+        try
+        {
+            File.SetUnixFileMode(blocked.FullName, UnixFileMode.None);
+            var accessError = Record.Exception(() => Directory.GetFileSystemEntries(blocked.FullName));
+            Skip.If(accessError is null, "The test process can read the restricted directory.");
+            Assert.IsType<UnauthorizedAccessException>(accessError);
+
+            var environment = new Mock<IEnvironmentService>();
+            environment.SetupGet(service => service.CurrentDirectory).Returns(root.FullName);
+            var discovery = new ParameterDiscovery(
+                new Parameter { Name = "project", DisplayName = "Project", Required = true, Type = CliTypes.String },
+                new FileSystem(),
+                environment.Object);
+
+            Assert.Equal(project, Assert.Single(discovery.GetProjectFiles()).Value);
+        }
+        finally
+        {
+            File.SetUnixFileMode(blocked.FullName, mode);
+            root.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(80, 25, 0)]
     [InlineData(80, 25, 60)]

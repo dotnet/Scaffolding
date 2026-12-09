@@ -26,7 +26,9 @@ I recommend cloning it under your user profile directory.
 
 3. **Test changes**
 
-   From a cmd (or powershell), test your changes locally. Run `dotnet scaffold` or the command you are trying to test. For debugging testing, attach the debugger as outlined below and repeat these steps. 
+   From a cmd (or powershell), test your changes locally. Run `dotnet scaffold` or the command you are trying to test. For debugging testing, attach the debugger as outlined below and repeat these steps.
+
+   Run the interactive picker from your project or solution directory. It searches recursively for project files and skips subdirectories it cannot access.
 
 
 ## 🧪 Debugging Setup

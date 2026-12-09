@@ -75,6 +75,12 @@ public class FileSystem : IFileSystem
     }
 
     /// <inheritdoc />
+    public IEnumerable<string> EnumerateFiles(string path, string searchPattern, EnumerationOptions options)
+    {
+        return Directory.EnumerateFiles(path, searchPattern, options);
+    }
+
+    /// <inheritdoc />
     public void DeleteFile(string filePath)
     {
         File.Delete(filePath);

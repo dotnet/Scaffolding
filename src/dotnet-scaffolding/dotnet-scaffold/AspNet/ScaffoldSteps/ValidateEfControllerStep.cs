@@ -265,7 +265,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
         else
         {
-            modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
+            modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol, Microsoft.CodeAnalysis.SymbolDisplayFormat.FullyQualifiedFormat);
         }
 
         var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
@@ -278,12 +278,17 @@ internal class ValidateEfControllerStep : ScaffoldStep
         //find DbContext info or create properties for a new one.
         var dbContextClassName = settings.DataContext;
         DbContextInfo dbContextInfo = new();
+        string? pendingGlobalTypeName = null;
 
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
             var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
             dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider, modelInfo);
             dbContextInfo.EfScenario = true;
+            if (dbContextClassSymbol is null && string.IsNullOrEmpty(dbContextInfo.DbContextNamespace))
+            {
+                pendingGlobalTypeName = SyntaxFactory.ParseToken(dbContextClassName).ValueText;
+            }
         }
 
         var projectService = new MSBuildProjectService(settings.Project);
@@ -303,10 +308,10 @@ internal class ValidateEfControllerStep : ScaffoldStep
             return null;
         }
 
-        string controllerNamespace = GetNonConflictingControllerNamespace(originalNamespace, compilation.Assembly.GlobalNamespace);
+        string controllerNamespace = GetNonConflictingControllerNamespace(originalNamespace, compilation.Assembly.GlobalNamespace, pendingGlobalTypeName);
         if (controllerNamespace != originalNamespace)
         {
-            _logger.LogWarning("Controller namespace '{OriginalNamespace}' conflicts with an existing type. Using '{ControllerNamespace}'.",
+            _logger.LogWarning("Controller namespace '{OriginalNamespace}' conflicts with an existing or generated type. Using '{ControllerNamespace}'.",
                 originalNamespace, controllerNamespace);
         }
 
@@ -332,14 +337,15 @@ internal class ValidateEfControllerStep : ScaffoldStep
         return scaffoldingModel;
     }
 
-    internal static string GetNonConflictingControllerNamespace(string controllerNamespace, INamespaceSymbol globalNamespace)
+    internal static string GetNonConflictingControllerNamespace(
+        string controllerNamespace, INamespaceSymbol globalNamespace, string? pendingGlobalTypeName = null)
     {
         var segments = controllerNamespace.Split('.');
         INamespaceSymbol? currentNamespace = globalNamespace;
         for (int i = 0; i < segments.Length && currentNamespace is not null; i++)
         {
             string name = SyntaxFactory.ParseToken(segments[i]).ValueText;
-            while (currentNamespace.GetTypeMembers(name).Length > 0)
+            while (currentNamespace.GetTypeMembers(name).Length > 0 || (i == 0 && name == pendingGlobalTypeName))
             {
                 name = "_" + name;
                 segments[i] = name;

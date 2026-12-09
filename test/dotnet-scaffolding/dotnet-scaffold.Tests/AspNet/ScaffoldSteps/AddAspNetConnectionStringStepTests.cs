@@ -265,6 +265,10 @@ public class AddAspNetConnectionStringStepTests
 
     [Theory]
     [InlineData("{}", "{\"ConnectionStrings\": {\"AppDbContext\":\"new\"}}")]
+    [InlineData("{\"Logging\":{\"A\":\"a\"},\"logging\":{\"B\":\"b\"},\"connectionstrings\":{}}",
+        "{\"Logging\":{\"A\":\"a\"},\"logging\":{\"B\":\"b\"},\"connectionstrings\":{\"AppDbContext\": \"new\"}}")]
+    [InlineData("{\"ConnectionStrings\":{\"Other\":\"keep\"},\"connectionstrings\":{\"appdbcontext\":null}}",
+        "{\"ConnectionStrings\":{\"Other\":\"keep\"},\"connectionstrings\":{\"appdbcontext\":\"new\"}}")]
     [InlineData("{\r\n  // keep\r\n  \"AllowedHosts\": \"*\", /* tail */\r\n}",
         "{\r\n  \"ConnectionStrings\": {\"AppDbContext\":\"new\"},\r\n  // keep\r\n  \"AllowedHosts\": \"*\", /* tail */\r\n}")]
     [InlineData("{\"connectionstrings\": {/* keep */}}",

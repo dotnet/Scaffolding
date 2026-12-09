@@ -20,8 +20,7 @@
     string bindProperties = string.Join(",", Model.ModelInfo.ModelProperties?.Select(p => p.Name) ?? Enumerable.Empty<string>());
 #>
 
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+using global::Microsoft.EntityFrameworkCore;
 <#
     if (!string.IsNullOrEmpty(modelNamespace))
     {
@@ -40,7 +39,7 @@ using Microsoft.EntityFrameworkCore;
 namespace <#= Model.ControllerNamespace #>;
 
 <# } #>
-public class <#= Model.ControllerName #> : Controller
+public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Controller
 {
     private readonly <#= dbContextTypeName #> _context;
 
@@ -50,13 +49,13 @@ public class <#= Model.ControllerName #> : Controller
     }
 
     // GET: <#= pluralModel #>
-    public async Task<IActionResult> Index()    
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Index()
     {
         return View(await _context.<#= entitySetName #>.ToListAsync());
     }
 
     // GET: <#= pluralModel #>/Details/5
-    public async Task<IActionResult> Details(<#= primaryKeyTypeName #>? <#= routeParameterName #>)
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Details(<#= primaryKeyTypeName #>? <#= routeParameterName #>)
     {
         if (<#= routeParameterName #> == null)
         {
@@ -74,7 +73,7 @@ public class <#= Model.ControllerName #> : Controller
     }
 
     // GET: <#= pluralModel #>/Create
-    public IActionResult Create()
+    public global::Microsoft.AspNetCore.Mvc.IActionResult Create()
     {
         return View();
     }
@@ -82,9 +81,9 @@ public class <#= Model.ControllerName #> : Controller
     // POST: <#= pluralModel #>/Create
     // To protect from overposting attacks, enable the specific properties you want to bind to.
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create([Bind("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
+    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute]
+    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Create([global::Microsoft.AspNetCore.Mvc.BindAttribute("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
     {
         if (ModelState.IsValid)
         {
@@ -96,7 +95,7 @@ public class <#= Model.ControllerName #> : Controller
     }
 
     // GET: <#= pluralModel #>/Edit/5
-    public async Task<IActionResult> Edit(<#= primaryKeyTypeName #>? <#= routeParameterName #>)
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit(<#= primaryKeyTypeName #>? <#= routeParameterName #>)
     {
         if (<#= routeParameterName #> == null)
         {
@@ -114,9 +113,9 @@ public class <#= Model.ControllerName #> : Controller
     // POST: <#= pluralModel #>/Edit/5
     // To protect from overposting attacks, enable the specific properties you want to bind to.
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit([FromRoute] <#= primaryKeyTypeName #>? <#= routeParameterName #>, [Bind("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
+    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute]
+    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] <#= primaryKeyTypeName #>? <#= routeParameterName #>, [global::Microsoft.AspNetCore.Mvc.BindAttribute("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
     {
         if (<#= routeParameterName #> != <#= modelNameLowerInv #>.<#= primaryKeyName #>)
         {
@@ -130,7 +129,7 @@ public class <#= Model.ControllerName #> : Controller
                 _context.Update(<#= modelNameLowerInv #>);
                 await _context.SaveChangesAsync();
             }
-            catch (DbUpdateConcurrencyException)
+            catch (global::Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
             {
                 if (!<#= modelNameUpperVariant #>Exists(<#= modelNameLowerInv #>.<#= primaryKeyName #>))
                 {
@@ -147,7 +146,7 @@ public class <#= Model.ControllerName #> : Controller
     }
 
     // GET: <#= pluralModel #>/Delete/5
-    public async Task<IActionResult> Delete(<#= primaryKeyTypeName #>? <#= routeParameterName #>)
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Delete(<#= primaryKeyTypeName #>? <#= routeParameterName #>)
     {
         if (<#= routeParameterName #> == null)
         {
@@ -165,9 +164,9 @@ public class <#= Model.ControllerName #> : Controller
     }
 
     // POST: <#= pluralModel #>/Delete/5
-    [HttpPost, ActionName("Delete")]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> DeleteConfirmed([FromRoute] <#= primaryKeyTypeName #>? <#= routeParameterName #>)
+    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute, global::Microsoft.AspNetCore.Mvc.ActionNameAttribute("Delete")]
+    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> DeleteConfirmed([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] <#= primaryKeyTypeName #>? <#= routeParameterName #>)
     {
         var <#= modelNameLowerInv #> = await _context.<#= entitySetName #>.FindAsync(<#= routeParameterName #>);
         if (<#= modelNameLowerInv #> != null)

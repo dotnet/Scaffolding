@@ -62,6 +62,16 @@ public class MvcEfControllerTemplateTests
             global using System;
             global using System.Linq;
             global using System.Threading.Tasks;
+            namespace Contoso.Inventory
+            {
+                public class Controller { }
+                public class Task { }
+                public class IActionResult { }
+                public class BindAttribute { }
+                public class DbUpdateConcurrencyException { }
+                namespace System { }
+                namespace Microsoft { }
+            }
             namespace Contoso.Inventory.Models
             {
                 public class Inventory
@@ -74,9 +84,9 @@ public class MvcEfControllerTemplateTests
             }
             namespace Contoso.Inventory.Data
             {
-                public class Inventory : Microsoft.EntityFrameworkCore.DbContext
+                public class Inventory : global::Microsoft.EntityFrameworkCore.DbContext
                 {
-                    public Microsoft.EntityFrameworkCore.DbSet<global::Contoso.Inventory.Models.Inventory> Products { get; set; }
+                    public global::Microsoft.EntityFrameworkCore.DbSet<global::Contoso.Inventory.Models.Inventory> Products { get; set; }
                 }
             }
             """;
@@ -185,9 +195,9 @@ public class MvcEfControllerTemplateTests
 
         Assert.Contains("Details(int? id)", result);
         Assert.Contains("Edit(int? id)", result);
-        Assert.Contains("Edit([FromRoute] int? id, [Bind(", result);
+        Assert.Contains("Edit([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] int? id, [global::Microsoft.AspNetCore.Mvc.BindAttribute(", result);
         Assert.Contains("Delete(int? id)", result);
-        Assert.Contains("DeleteConfirmed([FromRoute] int? id)", result);
+        Assert.Contains("DeleteConfirmed([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] int? id)", result);
         Assert.Contains("m.ProductId == id", result);
         Assert.Contains("if (id != product.ProductId)", result);
         Assert.DoesNotContain("int? productid", result);
@@ -227,7 +237,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert – must contain the real property names, not "Title,ReleaseDate,Genre,Price"
-        Assert.Contains("[Bind(\"BlogId,Url\")]", result);
+        Assert.Contains("[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"BlogId,Url\")]", result);
     }
 
     [Fact]
@@ -241,7 +251,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert – parameter must be named 'blog', not 'movie'
-        Assert.Contains("Create([Bind(", result);
+        Assert.Contains("Create([global::Microsoft.AspNetCore.Mvc.BindAttribute(", result);
         Assert.Contains("] global::Models.Blog blog)", result);
         Assert.DoesNotContain("] global::Models.Blog movie)", result);
     }
@@ -269,7 +279,7 @@ public class MvcEfControllerTemplateTests
 
         // Assert – Edit POST [Bind] must use real properties, not "Id,Title,ReleaseDate,Genre,Price"
         // There are two [Bind] occurrences; both should reference the real property names.
-        int bindOccurrences = CountOccurrences(result, "[Bind(\"BlogId,Url\")]");
+        int bindOccurrences = CountOccurrences(result, "[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"BlogId,Url\")]");
         Assert.Equal(2, bindOccurrences);
     }
 
@@ -341,7 +351,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert
-        Assert.Contains("[Bind(\"ProductId,Name,Price\")]", result);
+        Assert.Contains("[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"ProductId,Name,Price\")]", result);
         Assert.Contains("] global::Models.Product product)", result);
     }
 
@@ -360,7 +370,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert
-        Assert.Contains("[Bind(\"BlogId,Url\")]", result);
+        Assert.Contains("[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"BlogId,Url\")]", result);
     }
 
     [Fact]
@@ -400,7 +410,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert
-        int bindOccurrences = CountOccurrences(result, "[Bind(\"BlogId,Url\")]");
+        int bindOccurrences = CountOccurrences(result, "[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"BlogId,Url\")]");
         Assert.Equal(2, bindOccurrences);
     }
 
@@ -461,7 +471,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert
-        Assert.Contains("[Bind(\"BlogId,Url\")]", result);
+        Assert.Contains("[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"BlogId,Url\")]", result);
     }
 
     [Fact]
@@ -501,7 +511,7 @@ public class MvcEfControllerTemplateTests
         string result = template.TransformText();
 
         // Assert
-        int bindOccurrences = CountOccurrences(result, "[Bind(\"BlogId,Url\")]");
+        int bindOccurrences = CountOccurrences(result, "[global::Microsoft.AspNetCore.Mvc.BindAttribute(\"BlogId,Url\")]");
         Assert.Equal(2, bindOccurrences);
     }
 

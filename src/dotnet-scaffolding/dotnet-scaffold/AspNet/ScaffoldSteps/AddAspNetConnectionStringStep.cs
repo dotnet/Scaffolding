@@ -63,7 +63,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             try
             {
                 originalContent = _fileSystem.ReadAllText(appSettingsFile);
-                content = JsonNode.Parse(originalContent, new JsonNodeOptions { PropertyNameCaseInsensitive = true }, new JsonDocumentOptions
+                content = JsonNode.Parse(originalContent, documentOptions: new JsonDocumentOptions
                 {
                     CommentHandling = JsonCommentHandling.Skip,
                     AllowTrailingCommas = true
@@ -77,7 +77,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             }
         }
 
-        if (content is not JsonObject)
+        if (content is not JsonObject settings)
         {
             _logger.LogError("Failed to parse appsettings.json file at {File}: root JSON value must be an object.", appSettingsFile);
             _telemetryService.TrackEvent(new AddAspNetConnectionStringTelemetryEvent(context.Scaffolder.DisplayName, TelemetryConstants.Failure, "Failed to parse appsettings.json"));
@@ -85,31 +85,58 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         }
 
         string connectionStringNodeName = "ConnectionStrings";
-        bool createSection = content[connectionStringNodeName] is null;
-
-        if (!createSection && content[connectionStringNodeName] is not JsonObject)
+        JsonObject? connectionStringObject = null;
+        string? existingKey = null;
+        foreach (var section in settings)
         {
-            _logger.LogError("Failed to update '{File}': ConnectionStrings must be an object or null.", appSettingsFile);
-            _telemetryService.TrackEvent(new AddAspNetConnectionStringTelemetryEvent(context.Scaffolder.DisplayName,
-                TelemetryConstants.Failure, "Invalid ConnectionStrings section"));
-            return Task.FromResult(false);
+            if (!string.Equals(section.Key, "ConnectionStrings", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (section.Value is not null and not JsonObject)
+            {
+                _logger.LogError("Failed to update '{File}': ConnectionStrings must be an object or null.", appSettingsFile);
+                _telemetryService.TrackEvent(new AddAspNetConnectionStringTelemetryEvent(context.Scaffolder.DisplayName,
+                    TelemetryConstants.Failure, "Invalid ConnectionStrings section"));
+                return Task.FromResult(false);
+            }
+
+            if (section.Value is JsonObject candidate)
+            {
+                var entry = candidate.FirstOrDefault(pair =>
+                    string.Equals(pair.Key, ConnectionStringName, StringComparison.OrdinalIgnoreCase));
+                if (connectionStringObject is null || entry.Key is not null)
+                {
+                    connectionStringObject = candidate;
+                    connectionStringNodeName = section.Key;
+                    existingKey = entry.Key;
+                }
+
+                if (entry.Value is not null)
+                {
+                    break;
+                }
+            }
+            else if (connectionStringObject is null)
+            {
+                connectionStringNodeName = section.Key;
+            }
         }
 
-        //find the "ConnectionStrings" node.
-        if (content[connectionStringNodeName] is null)
+        bool createSection = connectionStringObject is null;
+        if (connectionStringObject is null)
         {
             writeContent = true;
-            content[connectionStringNodeName] = new JsonObject();
+            connectionStringObject = new JsonObject();
+            settings[connectionStringNodeName] = connectionStringObject;
         }
 
-        //if a key with the 'databaseName' already exists, skipping adding a connection string.
-        if (content[connectionStringNodeName] is JsonObject connectionStringObject &&
-            connectionStringObject[ConnectionStringName] is null &&
+        if ((existingKey is null || connectionStringObject[existingKey] is null) &&
             !string.IsNullOrEmpty(ConnectionString))
         {
             writeContent = true;
-            connectionStringObject[ConnectionStringName] = ConnectionString;
-            content[connectionStringNodeName] = connectionStringObject;
+            connectionStringObject[existingKey ?? ConnectionStringName] = ConnectionString;
         }
 
         if (writeContent && !string.IsNullOrEmpty(appSettingsFile))
@@ -117,8 +144,8 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             var options = new JsonSerializerOptions { WriteIndented = true };
             string updatedContent = originalContent is null ? content.ToJsonString(options)
                 : createSection
-                    ? SetJsonProperty(originalContent, null, connectionStringNodeName, content[connectionStringNodeName]!.ToJsonString())
-                    : SetJsonProperty(originalContent, connectionStringNodeName, ConnectionStringName, JsonSerializer.Serialize(ConnectionString));
+                    ? SetJsonProperty(originalContent, null, connectionStringNodeName, connectionStringObject.ToJsonString())
+                    : SetJsonProperty(originalContent, connectionStringNodeName, existingKey ?? ConnectionStringName, JsonSerializer.Serialize(ConnectionString));
             _fileSystem.WriteAllText(appSettingsFile, updatedContent);
             _logger.LogInformation($"Updated '{Path.GetFileName(appSettingsFile)}' with connection string '{ConnectionStringName}'");
             _telemetryService.TrackEvent(new AddAspNetConnectionStringTelemetryEvent(context.Scaffolder.Name, TelemetryConstants.Added));
@@ -142,7 +169,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == 1 &&
-                    string.Equals(reader.GetString(), sectionName, StringComparison.OrdinalIgnoreCase))
+                    string.Equals(reader.GetString(), sectionName, StringComparison.Ordinal))
                 {
                     reader.Read();
                     break;
@@ -190,7 +217,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             if (reader.TokenType == JsonTokenType.PropertyName && reader.CurrentDepth == objectDepth + 1)
             {
                 firstPropertyIndex ??= Encoding.UTF8.GetCharCount(utf8.AsSpan(0, (int)reader.TokenStartIndex));
-                bool matches = string.Equals(reader.GetString(), propertyName, StringComparison.OrdinalIgnoreCase);
+                bool matches = string.Equals(reader.GetString(), propertyName, StringComparison.Ordinal);
                 reader.Read();
                 int valueStartByte = (int)reader.TokenStartIndex;
                 reader.Skip();

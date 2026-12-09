@@ -3,6 +3,7 @@
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Core.Builder;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
@@ -132,6 +133,31 @@ public class ValidateEfControllerStepTests
         Assert.NotNull(validate);
         Assert.NotNull(validate.Invoke(step, new object[] { true }));
         Assert.Equal(controllerName, step.ControllerName);
+    }
+
+    [Theory]
+    [InlineData("Store.Controllers", "Store", "_Store.Controllers")]
+    [InlineData("Store.Controllers", "_Store", "Store.Controllers")]
+    [InlineData("Other.Store.Controllers", "Store", "Other.Store.Controllers")]
+    public void ControllerNamespace_AccountsForPendingGlobalContext(string requested, string contextName, string expected)
+    {
+        var compilation = CSharpCompilation.Create("PendingContext");
+        Assert.Equal(expected, ValidateEfControllerStep.GetNonConflictingControllerNamespace(
+            requested, compilation.Assembly.GlobalNamespace, contextName));
+    }
+
+    [Theory]
+    [InlineData("global::System.Guid", "global::System.Guid")]
+    [InlineData("int", "int")]
+    public void ControllerKeyType_QualifiesNonAliasTypes(string keyType, string expected)
+    {
+        var compilation = CSharpCompilation.Create("ControllerKeyType",
+            new[] { CSharpSyntaxTree.ParseText($"namespace Models {{ public class Order {{ public {keyType} Id {{ get; set; }} }} }}") },
+            new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+        var model = Assert.IsAssignableFrom<INamedTypeSymbol>(compilation.GetTypeByMetadataName("Models.Order"));
+
+        Assert.Equal(expected, Microsoft.DotNet.Tools.Scaffold.AspNet.Common.ClassAnalyzers
+            .GetModelClassInfo(model, SymbolDisplayFormat.FullyQualifiedFormat).PrimaryKeyTypeName);
     }
 
     private static ValidateEfControllerStep CreateStep(IFileSystem fileSystem, string controllerName) =>

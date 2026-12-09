@@ -46,13 +46,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Controller
 
         public ModelType ModelType { get; private set; }
 
-        public string ControllerRootName => GetControllerRootName(ControllerName);
-
-        internal static string GetControllerRootName(string controllerName)
+        public string ControllerRootName
         {
-            return controllerName?.EndsWith(Constants.ControllerSuffix, StringComparison.Ordinal) == true
-                ? controllerName.Substring(0, controllerName.Length - Constants.ControllerSuffix.Length)
-                : controllerName;
+            get
+            {
+                if (!string.IsNullOrEmpty(ControllerName))
+                {
+                    if (ControllerName.EndsWith(Constants.ControllerSuffix, StringComparison.Ordinal))
+                    {
+                        return ControllerName.Substring(0, ControllerName.Length - Constants.ControllerSuffix.Length);
+                    }
+                }
+                return ControllerName;
+            }
         }
 
         public string ContextTypeName { get; private set; }

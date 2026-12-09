@@ -25,10 +25,5 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
 
         public string JQueryVersion { get; set; }
         public string NullableEnabled { get; set; }
-
-        public bool UseSharedFormFields { get; set; }
-        public string FormFields { get; set; }
-        // Null renders a partial for both forms; a value renders fields inline for one form.
-        public bool? IsEditForm { get; set; }
     }
 }

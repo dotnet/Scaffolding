@@ -40,7 +40,6 @@
     <None Pack="true" Include="Templates\StaticFiles\*" PackagePath="Templates\StaticFiles\" />
     <None Pack="true" Include="Templates\ViewGenerator\Bootstrap4\*" PackagePath="Templates\ViewGenerator_Versioned\Bootstrap4\" />
     <None Pack="true" Include="Templates\ViewGenerator\Bootstrap5\*" PackagePath="Templates\ViewGenerator\" />
-    <None Pack="true" Include="Templates\ViewGenerator\Shared\_FormFields.cshtml" PackagePath="Templates\ViewGenerator\;Templates\ViewGenerator_Versioned\Bootstrap4\" />
     <None Pack="true" Include="Templates\RazorPageGenerator\Bootstrap4\*" PackagePath="Templates\RazorPageGenerator_Versioned\Bootstrap4\" />
     <None Pack="true" Include="Templates\RazorPageGenerator\Bootstrap5\*" PackagePath="Templates\RazorPageGenerator\" />
 

@@ -15,8 +15,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
 {
     public abstract class ViewScaffolderBase : CommonGeneratorBase
     {
-        protected const string FormFieldsTemplate = "_FormFields.cshtml";
-
         protected readonly IProjectContext _projectContext;
         protected readonly ICodeGeneratorActionsService _codeGeneratorActionsService;
         protected readonly IServiceProvider _serviceProvider;
@@ -151,26 +149,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             }
 
             var templateModel = GetViewGeneratorTemplateModel(viewGeneratorModel, modelTypeAndContextModel);
-            await AddViewFromTemplate(outputPath, viewGeneratorModel.TemplateName, templateFolders, templateModel);
+            var templateName = viewGeneratorModel.TemplateName + Constants.RazorTemplateExtension;
+            await _codeGeneratorActionsService.AddFileFromTemplateAsync(outputPath, templateName, templateFolders, templateModel);
             _logger.LogMessage("Added View : " + outputPath.Substring(ApplicationInfo.ApplicationBasePath.Length));
 
             await AddRequiredFiles(viewGeneratorModel);
-        }
-
-        protected async Task AddViewFromTemplate(string outputPath, string templateName, IEnumerable<string> templateFolders, ViewGeneratorTemplateModel templateModel)
-        {
-            if (!templateModel.UseSharedFormFields)
-            {
-                var isEdit = string.Equals(templateName, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase);
-                if (isEdit || string.Equals(templateName, ViewTemplate.CreateViewTemplate.Name, StringComparison.OrdinalIgnoreCase))
-                {
-                    templateModel.IsEditForm = isEdit;
-                    templateModel.FormFields = await _codeGeneratorActionsService.ExecuteTemplate(FormFieldsTemplate, templateFolders, templateModel);
-                }
-            }
-
-            await _codeGeneratorActionsService.AddFileFromTemplateAsync(
-                outputPath, templateName + Constants.RazorTemplateExtension, templateFolders, templateModel);
         }
 
         protected abstract IEnumerable<RequiredFileEntity> GetRequiredFiles(ViewGeneratorModel viewGeneratorModel);

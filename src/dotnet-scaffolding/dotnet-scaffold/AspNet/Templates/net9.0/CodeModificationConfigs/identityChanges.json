@@ -33,6 +33,18 @@
               "LeadingTrivia": {
                 "Newline": true
               }
+            },
+            {
+              "InsertAfter": "builder.Services.AddControllersWithViews",
+              "CheckBlock": "builder.Services.AddRazorPages",
+              "Block": "builder.Services.AddRazorPages()",
+              "LeadingTrivia": {
+                "Newline": true
+              }
+            },
+            {
+              "InsertAfter": "app.MapControllerRoute",
+              "Block": "app.MapRazorPages()"
             }
           ]
         }

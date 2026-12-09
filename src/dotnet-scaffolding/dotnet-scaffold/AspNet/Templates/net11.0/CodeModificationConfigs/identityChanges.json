@@ -21,7 +21,7 @@
             {
               "InsertAfter": "builder.Configuration.GetConnectionString",
               "CheckBlock": "builder.Services.AddDbContext",
-              "Block": "builder.Services.AddDbContext<$(DbContextName)>(options => options.$(UseDbMethod))",
+              "Block": "builder.Services.AddDbContext<$(DbContextName)>(options => options.$(UseDbMethod));",
               "LeadingTrivia": {
                 "Newline": true
               }
@@ -29,7 +29,7 @@
             {
               "InsertAfter": "builder.Services.AddDbContext",
               "CheckBlock": "builder.Services.AddDefaultIdentity",
-              "Block": "builder.Services.AddDefaultIdentity<$(UserClassName)>(options => options.SignIn.RequireConfirmedAccount = true).AddEntityFrameworkStores<$(DbContextName)>()",
+              "Block": "builder.Services.AddDefaultIdentity<$(UserClassName)>(options => options.SignIn.RequireConfirmedAccount = true).AddEntityFrameworkStores<$(DbContextName)>();",
               "LeadingTrivia": {
                 "Newline": true
               }
@@ -37,14 +37,14 @@
             {
               "InsertAfter": "builder.Services.AddControllersWithViews",
               "CheckBlock": "builder.Services.AddRazorPages",
-              "Block": "builder.Services.AddRazorPages()",
+              "Block": "builder.Services.AddRazorPages();",
               "LeadingTrivia": {
                 "Newline": true
               }
             },
             {
               "InsertAfter": "app.MapControllerRoute",
-              "Block": "app.MapRazorPages()"
+              "Block": "app.MapRazorPages();"
             }
           ]
         }

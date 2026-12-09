@@ -12,6 +12,27 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
     public class TargetInstallerTests
     {
         [Fact]
+        public void TargetInstallationReportsProjectEvaluationDiagnostic()
+        {
+            var workingDirectory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var projectPath = Path.Combine(workingDirectory.FullName, "test.csproj");
+                File.WriteAllText(projectPath, "<Project>");
+
+                var installer = new TargetInstaller(new ConsoleLogger());
+                var exception = Assert.Throws<InvalidOperationException>(
+                    () => installer.EnsureTargetImported(projectPath, "Debug", workingDirectory.FullName));
+
+                Assert.Contains("MSB4025", exception.Message);
+            }
+            finally
+            {
+                workingDirectory.Delete(recursive: true);
+            }
+        }
+
+        [Fact]
         public void TargetInstallationUsesProjectExtensionsPath()
         {
             var workingDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

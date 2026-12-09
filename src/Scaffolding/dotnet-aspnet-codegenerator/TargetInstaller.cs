@@ -92,9 +92,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             if (result.ExitCode != 0 || string.IsNullOrEmpty(extensionsPath))
             {
                 var errorMessage = $"Failed to resolve MSBuildProjectExtensionsPath for {projectPath}.";
-                if (errors.Count > 0)
+                if (output.Count > 0 || errors.Count > 0)
                 {
-                    errorMessage += $"{Environment.NewLine}{string.Join(Environment.NewLine, errors)}";
+                    errorMessage += $"{Environment.NewLine}{string.Join(Environment.NewLine, output.Concat(errors))}";
                 }
 
                 throw new InvalidOperationException(errorMessage);

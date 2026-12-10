@@ -85,8 +85,8 @@ public class IdentityNet9IntegrationTests(ITestOutputHelper output) : IdentityIn
         // Assert — expected files/directories were created
         Assert.True(File.Exists(Path.Combine(_testProjectDir, "Data", "TestDbContext.cs")),
             "DbContext file should be created.");
-        Assert.False(File.Exists(Path.Combine(_testProjectDir, "Data", "ApplicationUser.cs")),
-            "ApplicationUser file should not be created when the app uses IdentityUser by default.");
+        Assert.True(File.Exists(Path.Combine(_testProjectDir, "Data", "ApplicationUser.cs")),
+            "ApplicationUser file should be created.");
         var programContent = File.ReadAllText(Path.Combine(_testProjectDir, "Program.cs"));
         Assert.Contains("TestDbContext", programContent);
 

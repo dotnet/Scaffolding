@@ -273,16 +273,10 @@ internal class ValidateIdentityStep : ScaffoldStep
             IdentityUserTypeResolver.FindExistingDefaultUserClass(allClasses, defaultUserClassNamespace);
         if (userType is null)
         {
-            // Blazor Identity components require a custom user class; Razor Pages Identity defaults to IdentityUser.
-            if (settings.BlazorScenario)
-            {
-                userType = new IdentityUserType(AspNetConstants.Identity.UserClassName, defaultUserClassNamespace);
-                generateUserClass = true;
-            }
-            else
-            {
-                userType = IdentityUserTypeResolver.CreateDefaultIdentityUser();
-            }
+            // When configuring Identity from scratch (no existing registration, DbContext, or user class),
+            // generate the default ApplicationUser class to preserve backwards compatibility.
+            userType = new IdentityUserType(AspNetConstants.Identity.UserClassName, defaultUserClassNamespace);
+            generateUserClass = true;
         }
 
         bool usesInteractiveServer = false;

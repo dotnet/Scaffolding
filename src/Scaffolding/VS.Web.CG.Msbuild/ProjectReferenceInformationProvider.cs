@@ -14,8 +14,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
     {
         public static IEnumerable<ProjectReferenceInformation> GetProjectReferenceInformation(
             string rootProjectPath,
-            IEnumerable<string> projectReferences)
+            IEnumerable<string> projectReferences,
+            IDictionary<string, string> globalProperties = null,
+            string targetFramework = null)
         {
+            globalProperties = globalProperties ?? new Dictionary<string, string>();
             var projectReferenceInformation = new List<ProjectReferenceInformation>();
             if (projectReferences == null)
             {
@@ -39,9 +42,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 }
 
                 addedProjects.Add(currentProjectPath);
-                // If the project is already loaded, it just returns the loaded project.
-                // If it is not already loaded, it will load using global properties, toolsets etc. and return.
-                var currentProject = ProjectCollection.GlobalProjectCollection.LoadProject(currentProjectPath);
+                var currentProject = LoadProject(currentProjectPath, globalProperties, targetFramework);
                 if (currentProject == null)
                 {
                     continue;
@@ -58,6 +59,36 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             }
 
             return projectReferenceInformation;
+        }
+
+        private static Project LoadProject(
+            string projectPath,
+            IDictionary<string, string> globalProperties,
+            string targetFramework)
+        {
+            // Returns the already loaded project when one exists with the same global properties.
+            var project = ProjectCollection.GlobalProjectCollection.LoadProject(projectPath, globalProperties, toolsVersion: null);
+            if (project == null
+                || string.IsNullOrEmpty(targetFramework)
+                || !string.IsNullOrEmpty(project.GetPropertyValue("TargetFramework")))
+            {
+                return project;
+            }
+
+            // Multi-targeted references are evaluated for the target's framework only when they explicitly target it.
+            var targetFrameworks = project.GetPropertyValue("TargetFrameworks")
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(framework => framework.Trim());
+            if (!targetFrameworks.Contains(targetFramework, StringComparer.OrdinalIgnoreCase))
+            {
+                return project;
+            }
+
+            var frameworkProperties = new Dictionary<string, string>(globalProperties, StringComparer.OrdinalIgnoreCase)
+            {
+                ["TargetFramework"] = targetFramework
+            };
+            return ProjectCollection.GlobalProjectCollection.LoadProject(projectPath, frameworkProperties, toolsVersion: null);
         }
 
         private static string EnsurePathRooted(string targetPath, string basePath)

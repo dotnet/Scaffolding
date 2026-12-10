@@ -546,6 +546,53 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Fact]
+        public void ResolveLayoutNamespaceStopsMarkupScanAfterStandaloneHtmlComment()
+        {
+            var fileSystem = new Mock<IFileSystem>();
+            var sharedProjectDirectory = Path.Combine("src", "MyApp.Shared");
+            var mainLayoutPath = SetupLayout(fileSystem, sharedProjectDirectory);
+            fileSystem
+                .Setup(fs => fs.ReadAllText(mainLayoutPath))
+                .Returns("@if (true) { <!-- doc --> }" + Environment.NewLine +
+                    "@namespace Custom.Layout" + Environment.NewLine +
+                    "<main />");
+            var projectReference = CreateProjectReference(sharedProjectDirectory, "MyApp.Shared");
+
+            var result = BlazorIdentityGenerator.ResolveLayoutNamespace(
+                "MyApp.Web",
+                "MyApp.Web",
+                Path.Combine("src", "MyApp.Web"),
+                fileSystem.Object,
+                new[] { projectReference },
+                new[] { projectReference.FullPath });
+
+            Assert.Equal("Custom.Layout.MainLayout", result);
+        }
+
+        [Fact]
+        public void ResolveLayoutNamespaceIgnoresCommentMarkerInAttributeDirectiveArguments()
+        {
+            var fileSystem = new Mock<IFileSystem>();
+            var sharedProjectDirectory = Path.Combine("src", "MyApp.Shared");
+            var mainLayoutPath = SetupLayout(fileSystem, sharedProjectDirectory);
+            fileSystem
+                .Setup(fs => fs.ReadAllText(mainLayoutPath))
+                .Returns("@attribute [System.Obsolete(\"Documentation: @* starts a Razor comment\")]" + Environment.NewLine +
+                    "@namespace Custom.Layout");
+            var projectReference = CreateProjectReference(sharedProjectDirectory, "MyApp.Shared");
+
+            var result = BlazorIdentityGenerator.ResolveLayoutNamespace(
+                "MyApp.Web",
+                "MyApp.Web",
+                Path.Combine("src", "MyApp.Web"),
+                fileSystem.Object,
+                new[] { projectReference },
+                new[] { projectReference.FullPath });
+
+            Assert.Equal("Custom.Layout.MainLayout", result);
+        }
+
+        [Fact]
         public void ResolveLayoutNamespaceIgnoresNamespaceTextInServerLayoutRawString()
         {
             var fileSystem = new Mock<IFileSystem>();

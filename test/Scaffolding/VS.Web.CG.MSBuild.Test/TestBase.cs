@@ -9,7 +9,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
 {
     public class TestBase
     {
-        protected IProjectContext GetProjectContext(string path, bool isMsBuild)
+        protected IProjectContext GetProjectContext(string path, bool isMsBuild, string configuration = "Debug")
         {
             if (isMsBuild)
             {
@@ -20,7 +20,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                  */
                 var codeGenerationTargetLocation = "Dummy";
                 // TODO: Need to include the build task and target
-                return new MsBuildProjectContextBuilder(path, codeGenerationTargetLocation)
+                return new MsBuildProjectContextBuilder(path, codeGenerationTargetLocation, configuration)
                     .Build();
             }
             else

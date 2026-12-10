@@ -98,6 +98,44 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
         }
 
         [Fact]
+        public void TestProjectReferenceRootNamespaceUsesTargetConfiguration()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                new MsBuildProjectSetupHelper().SetupBuildPropertyReferencedProject(
+                    fileProvider,
+                    _outputHelper,
+                    MsBuildProjectStrings.ConfigurationDependentRootNamespaceLibrary);
+                var path = Path.Combine(fileProvider.Root, MsBuildProjectStrings.RootProjectFolder, MsBuildProjectStrings.RootProjectName);
+
+                var projectContext = GetProjectContext(path, true, "Release");
+
+                Assert.Equal("Release", projectContext.Configuration);
+                var referencedProject = Assert.Single(projectContext.ProjectReferenceInformation);
+                Assert.Equal("Release.Root", referencedProject.RootNamespace);
+            }
+        }
+
+        [Fact]
+        public void TestProjectReferenceRootNamespaceUsesTargetFramework()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                new MsBuildProjectSetupHelper().SetupBuildPropertyReferencedProject(
+                    fileProvider,
+                    _outputHelper,
+                    MsBuildProjectStrings.TargetFrameworkDependentRootNamespaceLibrary);
+                var path = Path.Combine(fileProvider.Root, MsBuildProjectStrings.RootProjectFolder, MsBuildProjectStrings.RootProjectName);
+
+                var projectContext = GetProjectContext(path, true);
+
+                Assert.Equal("net10.0", projectContext.TargetFramework);
+                var referencedProject = Assert.Single(projectContext.ProjectReferenceInformation);
+                Assert.Equal("Net10.Root", referencedProject.RootNamespace);
+            }
+        }
+
+        [Fact]
         public void TestProjectContextNullableDisabled()
         {
             using (var fileProvider = new TemporaryFileProvider())

@@ -689,6 +689,23 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 return transitionIndex;
             }
 
+            if (string.Equals(identifier, "attribute", StringComparison.Ordinal))
+            {
+                // Consume the directive's C# attribute lists so string arguments containing "@*" are not treated as Razor comments.
+                var attributeEnd = identifierEnd;
+                var listStart = SkipHorizontalWhitespace(contents, attributeEnd);
+                while (listStart < contents.Length && contents[listStart] == '[')
+                {
+                    attributeEnd = FindMatchingCSharpDelimiter(
+                        contents,
+                        listStart,
+                        SyntaxKind.OpenBracketToken,
+                        SyntaxKind.CloseBracketToken);
+                    listStart = SkipHorizontalWhitespace(contents, attributeEnd);
+                }
+                return attributeEnd;
+            }
+
             var end = identifierEnd;
             while (end < contents.Length)
             {
@@ -733,6 +750,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
         private static int SkipWhitespace(string contents, int startIndex)
         {
             while (startIndex < contents.Length && char.IsWhiteSpace(contents[startIndex]))
+            {
+                startIndex++;
+            }
+
+            return startIndex;
+        }
+
+        private static int SkipHorizontalWhitespace(string contents, int startIndex)
+        {
+            while (startIndex < contents.Length && (contents[startIndex] == ' ' || contents[startIndex] == '\t'))
             {
                 startIndex++;
             }
@@ -1100,6 +1127,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     if (commentEnd < 0)
                     {
                         return contents.Length;
+                    }
+                    if (depth == 0)
+                    {
+                        return commentEnd + 3;
                     }
                     index = commentEnd + 3;
                     continue;

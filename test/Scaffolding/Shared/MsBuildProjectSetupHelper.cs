@@ -101,6 +101,28 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             RestoreAndBuild(fileProvider.Root, outputHelper, $"{MsBuildProjectStrings.RootProjectFolder}/{MsBuildProjectStrings.RootProjectName}");
         }
 
+        internal void SetupBuildPropertyReferencedProject(
+            TemporaryFileProvider fileProvider,
+            ITestOutputHelper outputHelper,
+            string libraryProjectText)
+        {
+            fileProvider.Add("global.json", GlobalJsonText);
+            var projectPath = Path.Combine(fileProvider.Root, MsBuildProjectStrings.RootProjectFolder);
+            Directory.CreateDirectory(projectPath);
+            Directory.CreateDirectory(Path.Combine(fileProvider.Root, MsBuildProjectStrings.LibraryProjectFolder));
+            Directory.CreateDirectory(Path.Combine(projectPath, "toolAssets", "net8.0"));
+
+            fileProvider.Add($"{projectPath}//TestCodeGeneration.targets", MsBuildProjectStrings.ProjectContextWriterMsbuildHelperText);
+
+            var msbuildTaskDllPath = Path.Combine(Path.GetDirectoryName(typeof(MsBuildProjectSetupHelper).Assembly.Location), "Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll");
+            fileProvider.Copy(msbuildTaskDllPath, $"{projectPath}/toolAssets/net8.0/Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll");
+            fileProvider.Add($"{MsBuildProjectStrings.RootProjectFolder}/{MsBuildProjectStrings.RootProjectName}", MsBuildProjectStrings.Net10ReferencingProjectText);
+            fileProvider.Add($"{MsBuildProjectStrings.RootProjectFolder}/Program.cs", MsBuildProjectStrings.MinimalProgramcsFile);
+            fileProvider.Add($"{MsBuildProjectStrings.LibraryProjectFolder}/{MsBuildProjectStrings.Library2ProjectName}", libraryProjectText);
+
+            RestoreAndBuild(fileProvider.Root, outputHelper, $"{MsBuildProjectStrings.RootProjectFolder}/{MsBuildProjectStrings.RootProjectName}");
+        }
+
         internal void SetupCodeGenerationProjectNullableDisabled(TemporaryFileProvider fileProvider, ITestOutputHelper outputHelper)
         {
             fileProvider.Add("global.json", GlobalJsonText);

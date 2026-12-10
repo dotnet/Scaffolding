@@ -1017,6 +1017,43 @@ namespace Test
 </Project>
 ";
 
+        public const string Net10ReferencingProjectText = @"
+<Project Sdk=""Microsoft.NET.Sdk.Web"">
+  <Import Project=""$(MSBuildThisFileDirectory)\TestCodeGeneration.targets"" />
+  <PropertyGroup>
+    <RestoreSources>
+      https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-public/nuget/v3/index.json;
+    </RestoreSources>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include=""..\Library\Library.csproj"" />
+  </ItemGroup>
+</Project>
+";
+
+        public const string ConfigurationDependentRootNamespaceLibrary = @"
+<Project Sdk=""Microsoft.NET.Sdk"">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Default.Root</RootNamespace>
+    <RootNamespace Condition=""'$(Configuration)' == 'Release'"">Release.Root</RootNamespace>
+  </PropertyGroup>
+</Project>
+";
+
+        public const string TargetFrameworkDependentRootNamespaceLibrary = @"
+<Project Sdk=""Microsoft.NET.Sdk"">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <RootNamespace>Outer.Root</RootNamespace>
+    <RootNamespace Condition=""'$(TargetFramework)' == 'net10.0'"">Net10.Root</RootNamespace>
+  </PropertyGroup>
+</Project>
+";
+
         public const string Net8LeafLibrary = @"
 <Project Sdk=""Microsoft.NET.Sdk.Razor"">
 

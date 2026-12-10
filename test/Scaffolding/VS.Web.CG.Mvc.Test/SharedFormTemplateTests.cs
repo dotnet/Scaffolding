@@ -81,7 +81,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             }
 
             var application = new ApplicationInfo("TestApp", files.Root);
-            var fileSystem = SimulationModeFileSystem.Instance;
+            var fileSystem = new SimulationModeFileSystem();
             var compilation = new RoslynCompilationService(application, new DefaultAssemblyLoadContext(), context);
             var actions = new CodeGeneratorActionsService(new RazorTemplating(compilation), new FilesLocator(), fileSystem);
             var modelTypes = new Mock<IModelTypesLocator>();
@@ -105,8 +105,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 Assert.Contains("CS1525", error.Message);
             }
             efService.VerifyNoOtherCalls();
-            Assert.DoesNotContain(fileSystem.FileSystemChanges,
-                change => change.FullPath.StartsWith(files.Root + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            Assert.Empty(fileSystem.FileSystemChanges);
         }
 
         [Fact]

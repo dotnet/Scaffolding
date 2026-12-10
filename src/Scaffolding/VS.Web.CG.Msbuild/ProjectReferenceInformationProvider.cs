@@ -107,21 +107,25 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
 
         private static IEnumerable<string> GetRazorComponentItems(Project project)
         {
-            var razorComponentItems = project.GetItems("RazorComponent")
-                .Select(item => item.EvaluatedInclude);
-            var defaultRazorComponentItemsEnabled = !string.Equals(
-                project.GetPropertyValue("EnableDefaultRazorComponentItems"),
-                "false",
-                StringComparison.OrdinalIgnoreCase);
-            if (!defaultRazorComponentItemsEnabled)
+            // References are evaluated without running Razor targets, so target-time item changes are not visible.
+            return GetRazorComponentItems(
+                project.GetItems("RazorComponent").Select(item => item.EvaluatedInclude),
+                project.GetItems("Content").Select(item => item.EvaluatedInclude),
+                project.GetPropertyValue("EnableDefaultRazorComponentItems"));
+        }
+
+        internal static IEnumerable<string> GetRazorComponentItems(
+            IEnumerable<string> razorComponentItems,
+            IEnumerable<string> contentItems,
+            string enableDefaultRazorComponentItems)
+        {
+            if (!string.Equals(enableDefaultRazorComponentItems, "true", StringComparison.OrdinalIgnoreCase))
             {
                 return razorComponentItems;
             }
 
-            var defaultRazorComponentItems = project.GetItems("Content")
-                .Select(item => item.EvaluatedInclude)
-                .Where(path => string.Equals(Path.GetExtension(path), ".razor", StringComparison.OrdinalIgnoreCase));
-            return razorComponentItems.Concat(defaultRazorComponentItems);
+            return razorComponentItems.Concat(contentItems
+                .Where(path => string.Equals(Path.GetExtension(path), ".razor", StringComparison.OrdinalIgnoreCase)));
         }
 
         internal static IEnumerable<string> GetScopedCssItems(IEnumerable<string> noneItems, IEnumerable<string> contentItems)

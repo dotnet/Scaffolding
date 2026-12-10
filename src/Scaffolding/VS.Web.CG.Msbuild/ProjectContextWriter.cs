@@ -42,11 +42,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
 
         public ITaskItem[] RazorComponentItems { get; set; }
 
+        public bool RazorComponentInputsResolved { get; set; }
+
         public ITaskItem[] ContentItems { get; set; }
 
         public ITaskItem[] NoneItems { get; set; }
-
-        public string EnableDefaultRazorComponentItems { get; set; }
 
         [Build.Framework.Required]
         public string TargetFramework { get; set; }
@@ -110,7 +110,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 Configuration = this.Configuration,
                 DepsFile = this.ProjectDepsFileName,
                 EmbededItems = this.EmbeddedItems.Select(i => i.ItemSpec),
-                RazorComponentItems = GetRazorComponentItems().ToList(),
+                RazorComponentItems = GetRazorComponentItems(),
                 ScopedCssItems = ProjectReferenceInformationProvider.GetScopedCssItems(
                     GetItemSpecs(NoneItems),
                     GetItemSpecs(ContentItems)).ToList(),
@@ -149,16 +149,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 projectReferences);
         }
 
-        private IEnumerable<string> GetRazorComponentItems()
+        private List<string> GetRazorComponentItems()
         {
-            var razorComponentItems = GetItemSpecs(RazorComponentItems);
-            if (string.Equals(EnableDefaultRazorComponentItems, "false", StringComparison.OrdinalIgnoreCase))
-            {
-                return razorComponentItems;
-            }
-
-            return razorComponentItems.Concat(GetItemSpecs(ContentItems)
-                .Where(path => string.Equals(Path.GetExtension(path), ".razor", StringComparison.OrdinalIgnoreCase)));
+            // An empty resolved list is authoritative; null allows the folder fallback when metadata is unavailable.
+            return RazorComponentInputsResolved || RazorComponentItems?.Length > 0
+                ? GetItemSpecs(RazorComponentItems).ToList()
+                : null;
         }
 
         private static IEnumerable<string> GetItemSpecs(ITaskItem[] items)

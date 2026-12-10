@@ -19,6 +19,10 @@ Outputs the Project Information needed for CodeGeneration to a file.
       ResolveReferences;
       ResolveProjectReferences;
     </EvaluateProjectInfoForCodeGenerationDependsOn>
+    <EvaluateProjectInfoForCodeGenerationDependsOn Condition="'$(UsingMicrosoftNETSdkRazor)' == 'true'">
+      $(EvaluateProjectInfoForCodeGenerationDependsOn);
+      ResolveRazorComponentInputs;
+    </EvaluateProjectInfoForCodeGenerationDependsOn>
   </PropertyGroup>
 
   <PropertyGroup>
@@ -45,9 +49,9 @@ Outputs the Project Information needed for CodeGeneration to a file.
                           TargetDirectory="$(TargetDir)"
                           EmbeddedItems="@(EmbeddedResource)"
                           RazorComponentItems="@(RazorComponent)"
+                          RazorComponentInputsResolved="$(UsingMicrosoftNETSdkRazor)"
                           ContentItems="@(Content)"
                           NoneItems="@(None)"
-                          EnableDefaultRazorComponentItems="$(EnableDefaultRazorComponentItems)"
                           Configuration="$(Configuration)"
                           ProjectFullPath="$(MSBuildProjectFullPath)"
                           ProjectDepsFileName="$(ProjectDepsFileName)"

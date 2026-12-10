@@ -217,6 +217,39 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Fact]
+        public void ResolveDocumentToModifySkipsProjectAnchoredFileIncludedByReference()
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var target = AddProject(workspace, fileProvider.Root, "Web");
+            var reference = AddProject(workspace, fileProvider.Root, "Shared");
+            var app = AddFile(target, "Components", "App.razor");
+            var projectReferences = CreateProjectReferences(reference);
+            projectReferences[0].RazorComponentItems = new List<string>
+            {
+                Path.GetRelativePath(Path.GetDirectoryName(reference.FilePath), app)
+            };
+            target = workspace.CurrentSolution.GetProject(target.Id);
+            var logger = new Mock<ILogger>();
+
+            var result = BlazorIdentityGenerator.ResolveDocumentToModify(
+                target,
+                "Components\\App.razor",
+                new DefaultFileSystem(),
+                projectReferences,
+                new[] { reference.FilePath },
+                required: false,
+                targetRazorComponentItems: new[] { app },
+                logger: logger.Object);
+
+            Assert.Null(result);
+            logger.Verify(l => l.LogMessage(
+                It.Is<string>(message => message.Contains("also included by directly referenced project") &&
+                    message.Contains(app) && message.Contains(reference.FilePath)),
+                LogMessageLevel.Warning), Times.Once);
+        }
+
+        [Fact]
         public void ResolveDocumentToModifyAcceptsTargetRoutesWhenReferenceHasSeparateRoutes()
         {
             using var fileProvider = new TemporaryFileProvider();
@@ -517,15 +550,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Theory]
-        [InlineData("Components\\_Imports.razor", "_Imports.razor")]
-        [InlineData("Components\\App.razor", "App.razor")]
-        public void ResolveDocumentToModifyPreservesConfiguredRelativePath(string fileName, string baseName)
+        [InlineData("Components\\_Imports.razor", "_Imports.razor", false)]
+        [InlineData("Components\\_Imports.razor", "_Imports.razor", true)]
+        [InlineData("Components\\App.razor", "App.razor", false)]
+        [InlineData("Components\\App.razor", "App.razor", true)]
+        public void ResolveDocumentToModifyPreservesConfiguredRelativePath(
+            string fileName, string baseName, bool useEvaluatedItems)
         {
             using var fileProvider = new TemporaryFileProvider();
             using var workspace = new AdhocWorkspace();
             var target = AddProject(workspace, fileProvider.Root, "Web");
-            AddFile(target, "Other", baseName);
+            var nested = AddFile(target, "Samples", "Components", baseName);
             var expected = AddFile(target, "Components", baseName);
+            var logger = new Mock<ILogger>();
 
             var result = BlazorIdentityGenerator.ResolveDocumentToModify(
                 target,
@@ -533,9 +570,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 new DefaultFileSystem(),
                 Array.Empty<ProjectReferenceInformation>(),
                 Array.Empty<string>(),
-                required: false);
+                required: false,
+                targetRazorComponentItems: useEvaluatedItems ? new[] { nested, expected } : null,
+                logger: logger.Object);
 
             Assert.Equal(expected, result.Name);
+            logger.Verify(l => l.LogMessage(It.IsAny<string>(), LogMessageLevel.Warning),
+                useEvaluatedItems ? Times.Never() : Times.Once());
         }
 
         [Fact]

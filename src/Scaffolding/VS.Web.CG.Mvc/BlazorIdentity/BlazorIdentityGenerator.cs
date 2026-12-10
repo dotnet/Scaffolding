@@ -506,9 +506,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
                 // A file included by both projects is still compiled by the reference, so editing it would add
                 // references from that project to Identity components generated only in the target project.
+                // Check the physical path independently of the configured path relative to the target project.
                 var sharingProjects = FindDirectReferencesContainingFile(
                         targetProject,
-                        fileName,
+                        Path.GetFileName(targetFile),
                         fileSystem,
                         projectReferenceInformation,
                         directProjectReferences,
@@ -661,7 +662,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             return items
                 .Where(item => !string.IsNullOrWhiteSpace(item))
                 .Select(item => NormalizeProjectPath(item, projectDirectory))
-                .Where(path => IsRequestedFile(path, fileName) &&
+                .Where(path => IsRequestedFile(path, fileName, projectDirectory) &&
                     !IsInBuildDirectory(projectDirectory, path) &&
                     fileSystem.FileExists(path))
                 .Distinct(pathComparer);
@@ -687,7 +688,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
                 foreach (var path in files)
                 {
-                    if (IsRequestedFile(path, fileName))
+                    if (IsRequestedFile(path, fileName, projectDirectory))
                     {
                         yield return path;
                     }
@@ -705,14 +706,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             }
         }
 
-        private static bool IsRequestedFile(string path, string fileName)
+        private static bool IsRequestedFile(string path, string fileName, string projectDirectory)
         {
             var requestedPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
             var requestedName = Path.GetFileName(requestedPath);
             var hasRequestedDirectory = !string.Equals(requestedPath, requestedName, StringComparison.OrdinalIgnoreCase);
             return string.Equals(Path.GetFileName(path), requestedName, StringComparison.OrdinalIgnoreCase) &&
                 (!hasRequestedDirectory ||
-                 path.EndsWith(Path.DirectorySeparatorChar + requestedPath, StringComparison.OrdinalIgnoreCase));
+                 string.Equals(
+                     path,
+                     Path.GetFullPath(Path.Combine(projectDirectory, requestedPath)),
+                     StringComparison.OrdinalIgnoreCase));
         }
 
         private static bool IsInBuildDirectory(string projectDirectory, string path)

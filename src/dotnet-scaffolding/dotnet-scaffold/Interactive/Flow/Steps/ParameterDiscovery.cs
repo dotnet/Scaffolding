@@ -475,6 +475,8 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
 
         private bool CanReadSolutionProject(string projectPath)
         {
+            const int sharingViolationHResult = unchecked((int)0x80070020); // HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION)
+
             try
             {
                 using var projectStream = _fileSystem.OpenFileStream(projectPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -489,6 +491,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                 return false;
             }
             catch (DirectoryNotFoundException)
+            {
+                return false;
+            }
+            catch (IOException ex) when (ex.HResult == sharingViolationHResult)
             {
                 return false;
             }

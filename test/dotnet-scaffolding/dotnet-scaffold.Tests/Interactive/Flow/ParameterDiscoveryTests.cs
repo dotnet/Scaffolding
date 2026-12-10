@@ -23,6 +23,45 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 
 public class ParameterDiscoveryTests
 {
+    [Theory]
+    [InlineData(unchecked((int)0x80070020), true)]
+    [InlineData(unchecked((int)0x8007001E), false)]
+    public void ProjectPicker_OnlySkipsSharingViolationsWhenOpeningSolutionProjects(int hresult, bool skipsProject)
+    {
+        var workspace = Path.GetFullPath("workspace");
+        var solution = Path.Combine(workspace, "App.sln");
+        var readableProject = Path.Combine(workspace, "App.csproj");
+        var externalProject = Path.GetFullPath("../External.csproj", workspace);
+        var error = new IOException("Opening the external project failed.", hresult);
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.Setup(files => files.DirectoryExists(workspace)).Returns(true);
+        fileSystem.Setup(files => files.EnumerateFiles(workspace, "*.csproj", It.IsAny<EnumerationOptions>()))
+            .Returns([readableProject]);
+        fileSystem.Setup(files => files.EnumerateFiles(workspace, "*.sln", SearchOption.TopDirectoryOnly))
+            .Returns([solution]);
+        fileSystem.Setup(files => files.ReadAllText(solution)).Returns("""
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "External", "../External.csproj", "{11111111-1111-1111-1111-111111111111}"
+            EndProject
+            """);
+        fileSystem.Setup(files => files.OpenFileStream(externalProject, FileMode.Open, FileAccess.Read, It.IsAny<FileShare>()))
+            .Throws(error);
+        var environment = new Mock<IEnvironmentService>();
+        environment.SetupGet(service => service.CurrentDirectory).Returns(workspace);
+        var discovery = new ParameterDiscovery(
+            new Parameter { Name = "project", DisplayName = "Project", Required = true, Type = CliTypes.String },
+            fileSystem.Object,
+            environment.Object);
+
+        if (skipsProject)
+        {
+            Assert.Equal(readableProject, Assert.Single(discovery.GetProjectFiles()).Value);
+        }
+        else
+        {
+            Assert.Same(error, Assert.Throws<IOException>(() => discovery.GetProjectFiles()));
+        }
+    }
+
     [SkippableTheory]
     [InlineData(false)]
     [InlineData(true)]

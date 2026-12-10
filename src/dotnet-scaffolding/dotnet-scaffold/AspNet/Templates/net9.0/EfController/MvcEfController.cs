@@ -149,7 +149,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
     [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute]
     [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
-    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] ");
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit([FromRouteOrQueryAttribute] ");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
             this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
@@ -213,7 +213,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
             this.Write(");\r\n    }\r\n\r\n    // POST: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
             this.Write("/Delete/5\r\n    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute, global::Microsoft.AspNetCore.Mvc.ActionNameAttribute(\"Delete\")]\r\n    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]\r\n" +
-                    "    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> DeleteConfirmed([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] ");
+                    "    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> DeleteConfirmed([FromRouteOrQueryAttribute] ");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
             this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
@@ -230,7 +230,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
             this.Write(".Remove(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n        }\r\n\r\n        await _context.SaveChangesAsync();\r\n        return Redir" +
-                    "ectToAction(nameof(Index));\r\n    }\r\n\r\n    private bool ");
+                    "ectToAction(nameof(Index));\r\n    }\r\n\r\n    [global::System.AttributeUsageAttribute(global::System.AttributeTargets.Parameter)]\r\n    private sealed class FromRouteOrQueryAttribute : global::System.Attribute, global::Microsoft.AspNetCore.Mvc.ModelBinding.IBindingSourceMetadata\r\n    {\r\n        public global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource BindingSource { get; } =\r\n            global::Microsoft.AspNetCore.Mvc.ModelBinding.CompositeBindingSource.Create(\r\n                new[] { global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Path, global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Query },\r\n                \"RouteOrQuery\");\r\n    }\r\n\r\n    private bool ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameUpperVariant));
             this.Write("Exists(");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));

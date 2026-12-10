@@ -41,10 +41,16 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Templates;
 public class MvcEfControllerTemplateTests
 {
     [Theory]
-    [InlineData(9)]
-    [InlineData(10)]
-    [InlineData(11)]
-    public async Task MvcController_ShadowedTypesCompileAndPostIdIgnoresFormFields(int version)
+    [InlineData(9, "7", "13", 7)]
+    [InlineData(9, null, "13", 13)]
+    [InlineData(9, null, null, null)]
+    [InlineData(10, "7", "13", 7)]
+    [InlineData(10, null, "13", 13)]
+    [InlineData(10, null, null, null)]
+    [InlineData(11, "7", "13", 7)]
+    [InlineData(11, null, "13", 13)]
+    [InlineData(11, null, null, null)]
+    public async Task MvcController_ShadowedTypesCompileAndPostIdIgnoresFormFields(int version, string? routeId, string? queryId, int? expectedId)
     {
         var model = CreateProductEfControllerModel();
         model.ControllerNamespace = "Contoso.Inventory.Controllers";
@@ -106,22 +112,32 @@ public class MvcEfControllerTemplateTests
         foreach (var action in postActions)
         {
             var route = new RouteData();
-            route.Values["id"] = "7";
+            if (routeId is not null)
+            {
+                route.Values["id"] = routeId;
+            }
+            var httpContext = new DefaultHttpContext();
+            if (queryId is not null)
+            {
+                httpContext.Request.QueryString = new QueryString($"?id={queryId}");
+            }
             var values = new CompositeValueProvider
             {
                 new FormValueProvider(BindingSource.Form, new FormCollection(new Dictionary<string, StringValues>
                 {
                     ["ProductId"] = "7", ["Id"] = "42"
                 }), CultureInfo.InvariantCulture),
-                new RouteValueProvider(BindingSource.Path, route.Values, CultureInfo.InvariantCulture)
+                new RouteValueProvider(BindingSource.Path, route.Values, CultureInfo.InvariantCulture),
+                new QueryStringValueProvider(BindingSource.Query, httpContext.Request.Query, CultureInfo.InvariantCulture)
             };
             var binding = BindingInfo.GetBindingInfo(action.GetParameters()[0].GetCustomAttributes());
             Assert.NotNull(binding);
             var context = DefaultModelBindingContext.CreateBindingContext(
-                new ActionContext(new DefaultHttpContext(), route, new ActionDescriptor()), values,
+                new ActionContext(httpContext, route, new ActionDescriptor()), values,
                 new EmptyModelMetadataProvider().GetMetadataForType(typeof(int?)), binding, "id");
             await new SimpleTypeModelBinder(typeof(int?), NullLoggerFactory.Instance).BindModelAsync(context);
-            Assert.Equal(7, Assert.IsType<int>(context.Result.Model));
+            Assert.Equal(expectedId.HasValue, context.Result.IsModelSet);
+            Assert.Equal(expectedId, (int?)context.Result.Model);
         }
     }
 
@@ -195,9 +211,9 @@ public class MvcEfControllerTemplateTests
 
         Assert.Contains("Details(int? id)", result);
         Assert.Contains("Edit(int? id)", result);
-        Assert.Contains("Edit([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] int? id, [global::Microsoft.AspNetCore.Mvc.BindAttribute(", result);
+        Assert.Contains("Edit([FromRouteOrQueryAttribute] int? id, [global::Microsoft.AspNetCore.Mvc.BindAttribute(", result);
         Assert.Contains("Delete(int? id)", result);
-        Assert.Contains("DeleteConfirmed([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] int? id)", result);
+        Assert.Contains("DeleteConfirmed([FromRouteOrQueryAttribute] int? id)", result);
         Assert.Contains("m.ProductId == id", result);
         Assert.Contains("if (id != product.ProductId)", result);
         Assert.DoesNotContain("int? productid", result);
@@ -219,7 +235,8 @@ public class MvcEfControllerTemplateTests
         };
 
         var root = CSharpSyntaxTree.ParseText(result).GetCompilationUnitRoot();
-        var controller = Assert.Single(root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>());
+        var controller = Assert.Single(root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>(),
+            declaration => declaration.Identifier.ValueText == "ProductsController");
         var controllerNamespace = Assert.IsType<Microsoft.CodeAnalysis.CSharp.Syntax.FileScopedNamespaceDeclarationSyntax>(controller.Parent);
         Assert.Equal("Store.Web.Controllers", controllerNamespace.Name.ToString());
     }

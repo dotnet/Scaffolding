@@ -115,7 +115,7 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
     [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute]
     [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
-    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] <#= primaryKeyTypeName #>? <#= routeParameterName #>, [global::Microsoft.AspNetCore.Mvc.BindAttribute("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit([FromRouteOrQueryAttribute] <#= primaryKeyTypeName #>? <#= routeParameterName #>, [global::Microsoft.AspNetCore.Mvc.BindAttribute("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
     {
         if (<#= routeParameterName #> != <#= modelNameLowerInv #>.<#= primaryKeyName #>)
         {
@@ -166,7 +166,7 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     // POST: <#= pluralModel #>/Delete/5
     [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute, global::Microsoft.AspNetCore.Mvc.ActionNameAttribute("Delete")]
     [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
-    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> DeleteConfirmed([global::Microsoft.AspNetCore.Mvc.FromRouteAttribute] <#= primaryKeyTypeName #>? <#= routeParameterName #>)
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> DeleteConfirmed([FromRouteOrQueryAttribute] <#= primaryKeyTypeName #>? <#= routeParameterName #>)
     {
         var <#= modelNameLowerInv #> = await _context.<#= entitySetName #>.FindAsync(<#= routeParameterName #>);
         if (<#= modelNameLowerInv #> != null)
@@ -176,6 +176,15 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
 
         await _context.SaveChangesAsync();
         return RedirectToAction(nameof(Index));
+    }
+
+    [global::System.AttributeUsageAttribute(global::System.AttributeTargets.Parameter)]
+    private sealed class FromRouteOrQueryAttribute : global::System.Attribute, global::Microsoft.AspNetCore.Mvc.ModelBinding.IBindingSourceMetadata
+    {
+        public global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource BindingSource { get; } =
+            global::Microsoft.AspNetCore.Mvc.ModelBinding.CompositeBindingSource.Create(
+                new[] { global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Path, global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Query },
+                "RouteOrQuery");
     }
 
     private bool <#= modelNameUpperVariant #>Exists(<#= primaryKeyTypeName #>? <#= routeParameterName #>)

@@ -219,7 +219,10 @@ public class AddAspNetConnectionStringStepTests
             new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
         Assert.Equal("*", result?["AllowedHosts"]?.GetValue<string>());
         Assert.Equal(step.ConnectionString, result?["ConnectionStrings"]?["AppDbContext"]?.GetValue<string>());
-        Assert.EndsWith(json[1..], writtenContent);
+        const string existingProperty = "\"AllowedHosts\": \"*\"";
+        int existingValueEnd = json.IndexOf(existingProperty, StringComparison.Ordinal) + existingProperty.Length;
+        Assert.StartsWith(json[..existingValueEnd], writtenContent);
+        Assert.EndsWith(json[existingValueEnd..], writtenContent);
     }
 
     [Theory]
@@ -270,7 +273,9 @@ public class AddAspNetConnectionStringStepTests
     [InlineData("{\"ConnectionStrings\":{\"Other\":\"keep\"},\"connectionstrings\":{\"appdbcontext\":null}}",
         "{\"ConnectionStrings\":{\"Other\":\"keep\"},\"connectionstrings\":{\"appdbcontext\":\"new\"}}")]
     [InlineData("{\r\n  // keep\r\n  \"AllowedHosts\": \"*\", /* tail */\r\n}",
-        "{\r\n  \"ConnectionStrings\": {\"AppDbContext\":\"new\"},\r\n  // keep\r\n  \"AllowedHosts\": \"*\", /* tail */\r\n}")]
+        "{\r\n  // keep\r\n  \"AllowedHosts\": \"*\",\r\n  \"ConnectionStrings\": {\r\n    \"AppDbContext\": \"new\"\r\n  }, /* tail */\r\n}")]
+    [InlineData("{\n  \"Logging\": {},\n  \"AllowedHosts\": \"*\"\n}",
+        "{\n  \"Logging\": {},\n  \"AllowedHosts\": \"*\",\n  \"ConnectionStrings\": {\n    \"AppDbContext\": \"new\"\n  }\n}")]
     [InlineData("{\"connectionstrings\": {/* keep */}}",
         "{\"connectionstrings\": {\"AppDbContext\": \"new\"/* keep */}}")]
     [InlineData("{\"ConnectionStrings\": {\n\t\"Other\": \"keep\", // tail\n}}",

@@ -144,7 +144,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             var options = new JsonSerializerOptions { WriteIndented = true };
             string updatedContent = originalContent is null ? content.ToJsonString(options)
                 : createSection
-                    ? SetJsonProperty(originalContent, null, connectionStringNodeName, connectionStringObject.ToJsonString())
+                    ? SetJsonProperty(originalContent, null, connectionStringNodeName, connectionStringObject.ToJsonString(), connectionStringObject.ToJsonString(options))
                     : SetJsonProperty(originalContent, connectionStringNodeName, existingKey ?? ConnectionStringName, JsonSerializer.Serialize(ConnectionString));
             _fileSystem.WriteAllText(appSettingsFile, updatedContent);
             _logger.LogInformation($"Updated '{Path.GetFileName(appSettingsFile)}' with connection string '{ConnectionStringName}'");
@@ -158,7 +158,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         return Task.FromResult(true);
     }
 
-    private static string SetJsonProperty(string json, string? sectionName, string propertyName, string serializedValue)
+    private static string SetJsonProperty(string json, string? sectionName, string propertyName, string serializedValue, string? indentedValue = null)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(json);
         var reader = new Utf8JsonReader(utf8,
@@ -185,11 +185,29 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         int insertionIndex = Encoding.UTF8.GetCharCount(utf8.AsSpan(0, (int)reader.BytesConsumed));
         int objectDepth = reader.CurrentDepth;
         int? firstPropertyIndex = null;
+        int lastValueEndByte = 0;
         while (reader.Read())
         {
             if (reader.TokenType == JsonTokenType.EndObject && reader.CurrentDepth == objectDepth)
             {
                 int closingIndex = Encoding.UTF8.GetCharCount(utf8.AsSpan(0, (int)reader.TokenStartIndex));
+                if (indentedValue is not null && firstPropertyIndex is int firstIndex)
+                {
+                    int lastValueEnd = Encoding.UTF8.GetCharCount(utf8.AsSpan(0, lastValueEndByte));
+                    string separator = ", ";
+                    if (json.AsSpan(insertionIndex, closingIndex - insertionIndex).Contains('\n'))
+                    {
+                        int lineStart = json.LastIndexOf('\n', firstIndex - 1) + 1;
+                        string indent = new string(json[lineStart..firstIndex].TakeWhile(c => c is ' ' or '\t').ToArray());
+                        string newline = json.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+                        separator = "," + newline + indent;
+                        serializedValue = indentedValue.ReplaceLineEndings(newline + indent);
+                    }
+
+                    // Insert before trailing trivia so any existing trailing comma remains valid.
+                    return json.Insert(lastValueEnd, $"{separator}{JsonSerializer.Serialize(propertyName)}: {serializedValue}");
+                }
+
                 string property = $"{JsonSerializer.Serialize(propertyName)}: {serializedValue}";
                 if (firstPropertyIndex is not null)
                 {
@@ -221,6 +239,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
                 reader.Read();
                 int valueStartByte = (int)reader.TokenStartIndex;
                 reader.Skip();
+                lastValueEndByte = (int)reader.BytesConsumed;
                 if (matches)
                 {
                     int valueStart = Encoding.UTF8.GetCharCount(utf8.AsSpan(0, valueStartByte));

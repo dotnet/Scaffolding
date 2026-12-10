@@ -73,10 +73,12 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         Document document, string contextName, string? useDbMethod, ILogger logger, CancellationToken cancellationToken)
     {
         var builderName = "builder";
-        Document? Warn(string reason)
+        // reuseExistingOptions: an existing context registration may already configure the options,
+        // so suggest a scoped factory that reuses them instead of a provider call.
+        Document? Warn(string reason, bool reuseExistingOptions = false)
         {
-            var provider = string.IsNullOrWhiteSpace(useDbMethod) ? null : SyntaxFactory.ParseExpression(useDbMethod);
-            var arguments = "";
+            var provider = reuseExistingOptions || string.IsNullOrWhiteSpace(useDbMethod) ? null : SyntaxFactory.ParseExpression(useDbMethod);
+            var arguments = reuseExistingOptions ? "lifetime: ServiceLifetime.Scoped" : "";
             if (provider is InvocationExpressionSyntax invocation && !invocation.ContainsDiagnostics)
             {
                 provider = provider.ReplaceNodes(provider.DescendantNodes().OfType<IdentifierNameSyntax>()
@@ -84,7 +86,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
                     (identifier, _) => SyntaxFactory.IdentifierName(builderName).WithTriviaFrom(identifier));
                 arguments = $"options => options.{provider}";
             }
-            else
+            else if (!reuseExistingOptions)
             {
                 reason += " Configure the database provider options for this registration.";
             }
@@ -164,11 +166,32 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             return Warn("The Build call is not in unconditional application startup code.");
         }
 
+        var conditionalDirectives = root.DescendantTrivia().Select(trivia => trivia.GetStructure())
+            .Where(directive => directive is IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax)
+            .Cast<DirectiveTriviaSyntax>().ToArray();
+        bool IsInsideConditionalDirective(SyntaxNode statement) => conditionalDirectives.Any(directive =>
+            directive.SpanStart < statement.SpanStart &&
+            directive.GetRelatedDirectives().OfType<EndIfDirectiveTriviaSyntax>().All(endIf => endIf.SpanStart > statement.SpanStart));
+        if (IsInsideConditionalDirective(buildStatement))
+        {
+            return Warn($"The {builderName}.Build() call is inside a conditional compilation region.");
+        }
+
+        // Registrations in inactive #if branches aren't parsed, so detect them by text only.
+        string[] registrationNames = ["AddDbContext", "AddDbContextPool", "ConfigureDbContext", "AddDbContextFactory",
+            "AddPooledDbContextFactory", "AddQuickGridEntityFrameworkAdapter"];
+        if (root.DescendantTrivia().Any(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia) &&
+            registrationNames.Any(registrationName => trivia.ToString().Contains(registrationName, StringComparison.Ordinal))))
+        {
+            return Warn("A DbContext or QuickGrid registration may exist in an inactive preprocessor branch.", reuseExistingOptions: true);
+        }
+
         bool IsUnconditionalStartupStatement(InvocationExpressionSyntax invocation)
         {
             var statement = invocation.Ancestors().OfType<StatementSyntax>().FirstOrDefault();
             var parent = statement?.Parent is GlobalStatementSyntax wrapper ? wrapper.Parent : statement?.Parent;
-            return parent == container && statement is ExpressionStatementSyntax &&
+            return parent == container && statement is ExpressionStatementSyntax expressionStatement &&
+                !IsInsideConditionalDirective(expressionStatement) &&
                 !invocation.Ancestors().TakeWhile(node => node != statement).Any(node =>
                     node is AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax or ConditionalExpressionSyntax or
                         ConditionalAccessExpressionSyntax or SwitchExpressionSyntax ||
@@ -204,7 +227,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
                 continue;
             }
 
-            var typeArgument = name.Identifier.ValueText == "AddDbContext"
+            var typeArgument = name.Identifier.ValueText is "AddDbContext" or "AddDbContextPool"
                 ? name.TypeArgumentList.Arguments.Last()
                 : name.TypeArgumentList.Arguments.First();
             if (!SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(typeArgument, cancellationToken).Type, contextType))
@@ -225,17 +248,52 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         var factories = registrations.Where(invocation =>
             semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol
             { Name: "AddDbContextFactory" or "AddPooledDbContextFactory" }).ToArray();
+        var hasOptionsRegistration = registrations.Any(invocation =>
+            semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol
+            { Name: "AddDbContext" or "AddDbContextPool" or "ConfigureDbContext" });
         foreach (var registration in registrations)
         {
             if (!IsUnconditionalStartupStatement(registration))
             {
-                return Warn($"Registration for '{contextName}' is not an unconditional startup statement before {builderName}.Build().");
+                return Warn($"Registration for '{contextName}' is not an unconditional startup statement before {builderName}.Build().",
+                    hasOptionsRegistration);
             }
 
             if (!IsCalledOnBuilderServices(registration))
             {
-                return Warn($"Cannot verify that registration '{registration}' uses {builderName}.Services.");
+                return Warn($"Cannot verify that registration '{registration}' uses {builderName}.Services.", hasOptionsRegistration);
             }
+        }
+
+        bool IsChainedOnBuilderServices(InvocationExpressionSyntax invocation)
+        {
+            ExpressionSyntax receiver = invocation;
+            while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member })
+            {
+                receiver = member.Expression;
+                while (receiver is ParenthesizedExpressionSyntax parentheses)
+                {
+                    receiver = parentheses.Expression;
+                }
+            }
+
+            return receiver is MemberAccessExpressionSyntax
+                {
+                    Expression: IdentifierNameSyntax builderReference,
+                    Name.Identifier.ValueText: "Services"
+                } && SymbolEqualityComparer.Default.Equals(
+                    semanticModel.GetSymbolInfo(builderReference, cancellationToken).Symbol,
+                    semanticModel.GetDeclaredSymbol(builder, cancellationToken));
+        }
+
+        // Project-defined helpers (e.g. AddPersistence) may register the context in code we don't analyze.
+        if (registrations.Count == 0 && root.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation =>
+            semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { IsExtensionMethod: true } method &&
+            method.Locations.Any(location => location.IsInSource) &&
+            !method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.", StringComparison.Ordinal) &&
+            IsChainedOnBuilderServices(invocation)))
+        {
+            return Warn($"A project-defined service registration method may register '{contextName}'.", reuseExistingOptions: true);
         }
 
         var hasQuickGridAdapter = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation =>
@@ -293,12 +351,25 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             additions.Add(SyntaxFactory.ParseStatement($"{builderName}.Services.AddQuickGridEntityFrameworkAdapter();"));
         }
 
-        additions = additions.Select(statement => statement.NormalizeWhitespace()
-            .WithLeadingTrivia(buildStatement.GetLeadingTrivia())
+        // Keep the Build statement's directives/comments exactly once by moving them to the first
+        // added statement, so the additions are placed after any #endif/#endregion. The other statements
+        // keep only the whitespace/blank lines so the spacing matches the original layout.
+        var buildTrivia = buildStatement.GetLeadingTrivia();
+        static bool IsSpacing(SyntaxTrivia trivia) =>
+            trivia.IsKind(SyntaxKind.WhitespaceTrivia) || trivia.IsKind(SyntaxKind.EndOfLineTrivia);
+        // Whitespace next to a removed comment/directive would leave a whitespace-only line, so drop it too.
+        var spacing = SyntaxFactory.TriviaList(buildTrivia.Where((trivia, index) =>
+            trivia.IsKind(SyntaxKind.EndOfLineTrivia) ||
+            trivia.IsKind(SyntaxKind.WhitespaceTrivia) &&
+            (index + 1 >= buildTrivia.Count || IsSpacing(buildTrivia[index + 1])) &&
+            (index == 0 || IsSpacing(buildTrivia[index - 1]))));
+        additions = additions.Select((statement, index) => statement.NormalizeWhitespace()
+            .WithLeadingTrivia(index == 0 ? buildTrivia : spacing)
             .WithTrailingTrivia(SyntaxFactory.EndOfLine(Environment.NewLine))).ToList();
         root = buildStatement.Parent is GlobalStatementSyntax globalStatement
-            ? root.InsertNodesBefore(globalStatement, additions.Select(SyntaxFactory.GlobalStatement))
-            : root.InsertNodesBefore(buildStatement, additions);
+            ? root.ReplaceNode(globalStatement,
+                additions.Select(SyntaxFactory.GlobalStatement).Append(globalStatement.WithLeadingTrivia(spacing)))
+            : root.ReplaceNode(buildStatement, additions.Append(buildStatement.WithLeadingTrivia(spacing)));
         var updated = document.WithSyntaxRoot(root);
         if (factories.Length == 0)
         {
@@ -311,7 +382,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
                     method.ContainingType.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions" &&
                     method.TypeArguments[0].ToDisplayString() == contextType.ToDisplayString()))
             {
-                return Warn($"The generated IDbContextFactory<{contextName}> registration could not be resolved.");
+                return Warn($"The generated IDbContextFactory<{contextName}> registration could not be resolved.", registrations.Count != 0);
             }
         }
 

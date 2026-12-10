@@ -39,6 +39,22 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild.Test
             _output = output;
         }
 
+        [Theory]
+        [InlineData("true", true)]
+        [InlineData("TRUE", true)]
+        [InlineData("false", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void GetRazorComponentItemsOnlyAddsContentWhenEnabled(string enableDefaultItems, bool includesContent)
+        {
+            var items = ProjectReferenceInformationProvider.GetRazorComponentItems(
+                new[] { "Explicit.razor" },
+                new[] { "Routes.razor", "Routes.razor.css" },
+                enableDefaultItems);
+
+            Assert.Equal(includesContent ? new[] { "Explicit.razor", "Routes.razor" } : new[] { "Explicit.razor" }, items);
+        }
+
         [Theory(Skip = "Could not determine a valid location to Msbuild")]
         [InlineData("Root/Root.csproj", ".", "../Library1/Library1.csproj")]
         [InlineData("src/Root/Root.csproj", ".", "../../Library1/Library1.csproj")]

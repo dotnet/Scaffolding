@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.VisualStudio.Web.CodeGeneration.Msbuild;
 using Xunit;
 using Xunit.Abstractions;
@@ -75,6 +76,135 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
                 Assert.True(projectContext.ProjectReferenceInformation.Any());
                 Assert.True(projectContext.ProjectReferenceInformation.FirstOrDefault(x => x.CompilationItems.Contains("Blog.cs")) != null);
             }
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TestProjectContextPreservesRazorComponentExclusions(bool excludeAfterResolution)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            Directory.CreateDirectory(Path.Combine(fileProvider.Root, "Components"));
+            Directory.CreateDirectory(Path.Combine(fileProvider.Root, "Samples"));
+            fileProvider.Add(Path.Combine("Components", "Routes.razor"), "<h1>Routes</h1>");
+            fileProvider.Add(Path.Combine("Samples", "Routes.razor"), "<h1>Sample routes</h1>");
+
+            var exclusion = excludeAfterResolution
+                ? """
+                  <Target Name="ExcludeSampleRoutes" AfterTargets="ResolveRazorComponentInputs">
+                    <ItemGroup>
+                      <RazorComponent Remove="Samples\Routes.razor" />
+                    </ItemGroup>
+                  </Target>
+                  """
+                : """
+                  <ItemGroup>
+                    <Content Remove="Samples\**" />
+                  </ItemGroup>
+                  """;
+
+            var projectContext = GetRazorTestProjectContext(fileProvider, exclusion);
+
+            Assert.Equal(Path.Combine("Components", "Routes.razor"), Assert.Single(projectContext.RazorComponentItems));
+        }
+
+        [Theory]
+        [InlineData("Microsoft.NET.Sdk", false)]
+        [InlineData("Microsoft.NET.Sdk.Web", true)]
+        public void TestProjectContextDistinguishesUnavailableRazorItemsFromResolvedEmptyList(
+            string sdk, bool resolvesRazorItems)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            fileProvider.Add("Routes.razor", "<h1>Routes</h1>");
+            var content = resolvesRazorItems
+                ? """<Content Remove="Routes.razor" />"""
+                : """<Content Include="Routes.razor" />""";
+
+            var projectContext = GetRazorTestProjectContext(fileProvider, $"<ItemGroup>{content}</ItemGroup>", sdk);
+
+            if (resolvesRazorItems)
+            {
+                Assert.Empty(projectContext.RazorComponentItems);
+            }
+            else
+            {
+                Assert.Null(projectContext.RazorComponentItems);
+            }
+        }
+
+        [Theory]
+        [InlineData("Microsoft.NET.Sdk", false)]
+        [InlineData("Microsoft.NET.Sdk.Razor", true)]
+        public void TestProjectContextCollectsReferencedRazorItemsForLinkedRoutes(string referenceSdk, bool isRazorReference)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            var routes = isRazorReference ? Path.Combine("Components", "Routes.razor") : "Routes.razor";
+            var linkedRoutes = Path.Combine("Library", routes);
+            Directory.CreateDirectory(Path.Combine(fileProvider.Root, Path.GetDirectoryName(linkedRoutes)));
+            fileProvider.Add(linkedRoutes, "<h1>Routes</h1>");
+
+            if (isRazorReference)
+            {
+                Directory.CreateDirectory(Path.Combine(fileProvider.Root, "Library", "Samples"));
+                fileProvider.Add(Path.Combine("Library", "Samples", "Routes.razor"), "<h1>Sample routes</h1>");
+            }
+
+            var referenceItems = isRazorReference
+                ? """
+                  <FrameworkReference Include="Microsoft.AspNetCore.App" />
+                  <Content Remove="Samples\**" />
+                  """
+                : """<Content Include="Routes.razor" />""";
+            fileProvider.Add(Path.Combine("Library", "Library.csproj"), $"""
+                <Project Sdk="{referenceSdk}">
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    {referenceItems}
+                  </ItemGroup>
+                </Project>
+                """);
+
+            var projectContext = GetRazorTestProjectContext(fileProvider, $"""
+                <ItemGroup>
+                  <ProjectReference Include="Library\Library.csproj" BuildReference="false" />
+                  <Content Remove="Library\**" />
+                  <Content Include="{linkedRoutes}" Link="Components\Routes.razor" />
+                </ItemGroup>
+                """);
+
+            Assert.Equal(linkedRoutes, Assert.Single(projectContext.RazorComponentItems));
+            var reference = Assert.Single(projectContext.ProjectReferenceInformation);
+            if (isRazorReference)
+            {
+                Assert.Equal(routes, Assert.Single(reference.RazorComponentItems));
+            }
+            else
+            {
+                Assert.Empty(reference.RazorComponentItems);
+            }
+        }
+
+        private CommonProjectContext GetRazorTestProjectContext(
+            TemporaryFileProvider fileProvider, string projectBody, string sdk = "Microsoft.NET.Sdk.Web")
+        {
+            var taskPath = Path.Combine("toolAssets", "net8.0", "Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll");
+            Directory.CreateDirectory(Path.Combine(fileProvider.Root, Path.GetDirectoryName(taskPath)));
+            fileProvider.Copy(typeof(ProjectContextWriter).Assembly.Location, taskPath);
+            fileProvider.Add("TestCodeGeneration.targets", MsBuildProjectStrings.ProjectContextWriterMsbuildHelperText);
+            fileProvider.Add(MsBuildProjectStrings.RootProjectName, $"""
+                <Project Sdk="{sdk}">
+                  <Import Project="TestCodeGeneration.targets" />
+                  <PropertyGroup>
+                    <TargetFramework>net8.0</TargetFramework>
+                  </PropertyGroup>
+                  {projectBody}
+                </Project>
+                """);
+
+            return Assert.IsType<CommonProjectContext>(GetProjectContext(
+                Path.Combine(fileProvider.Root, MsBuildProjectStrings.RootProjectName), true));
         }
 
         [Fact]

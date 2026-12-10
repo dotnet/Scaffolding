@@ -86,6 +86,78 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
                 return ResourceManager.GetString("AdditionalStepsRequired", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The required Blazor Identity modification file &apos;{0}&apos; was found only in directly referenced projects: {1}. This project layout is not currently supported. Blazor Identity scaffolding currently requires &apos;{0}&apos; in the target project. No files were generated..
+        /// </summary>
+        internal static string BlazorIdentityFileAmbiguous {
+            get {
+                return ResourceManager.GetString("BlazorIdentityFileAmbiguous", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The required Blazor Identity modification file &apos;{0}&apos; was found in referenced project &apos;{1}&apos;, but generated Identity components belong to target project &apos;{2}&apos;. This project layout is not currently supported because modifying the referenced file would create invalid cross-project component references. No files were generated..
+        /// </summary>
+        internal static string BlazorIdentityFileInReferencedProjectNotSupported {
+            get {
+                return ResourceManager.GetString("BlazorIdentityFileInReferencedProjectNotSupported", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Could not find the required Blazor Identity modification file &apos;{0}&apos; in the target project &apos;{1}&apos; or any directly referenced project. No files were generated..
+        /// </summary>
+        internal static string BlazorIdentityRequiredFileNotFound {
+            get {
+                return ResourceManager.GetString("BlazorIdentityRequiredFileNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Multiple files named &apos;{0}&apos; were found in the target project &apos;{1}&apos;: {2}. Blazor Identity scaffolding requires exactly one such file in the target project. No files were generated..
+        /// </summary>
+        internal static string BlazorIdentityTargetFilesAmbiguous {
+            get {
+                return ResourceManager.GetString("BlazorIdentityTargetFilesAmbiguous", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Could not find the target project &apos;{0}&apos; in the current workspace. No files were generated..
+        /// </summary>
+        internal static string BlazorIdentityTargetProjectNotFound {
+            get {
+                return ResourceManager.GetString("BlazorIdentityTargetProjectNotFound", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Evaluated {0} metadata is unavailable for project &apos;{1}&apos;. Falling back to a folder-based search for &apos;{2}&apos;. This can happen with an older Microsoft.VisualStudio.Web.CodeGeneration.Design package or code generator tool..
+        /// </summary>
+        internal static string BlazorIdentityEvaluatedItemsUnavailable {
+            get {
+                return ResourceManager.GetString("BlazorIdentityEvaluatedItemsUnavailable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The optional Blazor Identity modification file &apos;{0}&apos; at &apos;{1}&apos; is also included by directly referenced project(s): {2}. Skipping the optional Blazor Identity modification for &apos;{0}&apos;..
+        /// </summary>
+        internal static string BlazorIdentityOptionalFileSharedWithReferencedProject {
+            get {
+                return ResourceManager.GetString("BlazorIdentityOptionalFileSharedWithReferencedProject", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Multiple files named &apos;{0}&apos; were found in the target project &apos;{1}&apos;: {2}. Skipping the optional Blazor Identity modification for &apos;{0}&apos;..
+        /// </summary>
+        internal static string BlazorIdentityOptionalFilesAmbiguous {
+            get {
+                return ResourceManager.GetString("BlazorIdentityOptionalFilesAmbiguous", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Checkout the &apos;{0}&apos; file that got generated..

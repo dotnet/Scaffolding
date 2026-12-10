@@ -43,6 +43,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
         private ICodeGenAssemblyLoadContext AssemblyLoadContextLoader { get; set; }
         private const string Main = nameof(Main);
         private bool CalledFromCommandline => !(FileSystem is SimulationModeFileSystem);
+        private CodeModifierConfig _blazorIdentityChanges;
+        private IReadOnlyDictionary<string, Document> _documentsToModify;
 
         private IEnumerable<string> _templateFolders;
         //Folders where the .tt templates for Blazor Identity scenario live. Should be in VS.Web.CG.Mvc\Templates\BlazorIdentity
@@ -145,6 +147,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 return;
             }
 
+            // Resolve files to modify before ValidateAndBuild, which writes the user class, DbContext and connection string.
+            PrepareFileModifications();
             var blazorTemplateModel = await ValidateAndBuild(model);
             ExecuteTemplates(blazorTemplateModel);
             AddStaticFiles(blazorTemplateModel);
@@ -365,30 +369,22 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         internal async Task ModifyFilesAsync(BlazorIdentityModel blazorIdentityModel)
         {
-            var assembly = Assembly.GetExecutingAssembly();
-            var resourceName = "blazorIdentityChanges.json";
-            var jsonText = ProjectModelHelper.GetManifestResource(assembly, resourceName);
-            CodeModifierConfig minimalApiChangesConfig = null;
-            try
-            {
-                minimalApiChangesConfig = JsonSerializer.Deserialize<CodeModifierConfig>(jsonText);
-            }
-            catch (JsonException ex)
-            {
-                Logger.LogMessage($"Error deserializing {resourceName}. {ex.Message}");
-            }
+            PrepareFileModifications();
 
             //Getting Program.cs document
-            var programCsFile = minimalApiChangesConfig.Files.FirstOrDefault(x => x.FileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase));
+            var programCsFile = _blazorIdentityChanges.Files.FirstOrDefault(x => x.FileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase));
             await ModifyProgramCsAsync(programCsFile, blazorIdentityModel);
 
             //Modify all other non .cs files
-            var otherFiles = minimalApiChangesConfig.Files.Where(x => !x.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
-            var projectPath = Path.GetDirectoryName(ProjectContext.ProjectFullPath);
-            var project = Workspace.CurrentSolution.Projects.FirstOrDefault(p => p.AssemblyName.Equals(ProjectContext.AssemblyName, StringComparison.OrdinalIgnoreCase));
+            var otherFiles = _blazorIdentityChanges.Files.Where(x => !x.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
             foreach (var file in otherFiles)
             {
-                var fileDoc = project.GetDocumentFromName(file.FileName, FileSystem);
+                var fileDoc = _documentsToModify[file.FileName];
+                if (fileDoc is null)
+                {
+                    continue;
+                }
+
                 await DocumentBuilder.ApplyTextReplacements(file, fileDoc, new CodeChangeOptions(), FileSystem);
                 if (file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase) &&
                     FileSystem.FileExists(fileDoc.Name))
@@ -403,6 +399,340 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     }
                 }
             }
+        }
+
+        private void PrepareFileModifications()
+        {
+            if (_blazorIdentityChanges is not null && _documentsToModify is not null)
+            {
+                return;
+            }
+
+            var resourceName = "blazorIdentityChanges.json";
+            var jsonText = ProjectModelHelper.GetManifestResource(Assembly.GetExecutingAssembly(), resourceName);
+            try
+            {
+                _blazorIdentityChanges = JsonSerializer.Deserialize<CodeModifierConfig>(jsonText);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException($"Error deserializing {resourceName}. {ex.Message}", ex);
+            }
+
+            if (_blazorIdentityChanges?.Files is null)
+            {
+                throw new InvalidOperationException($"Could not load Blazor Identity changes from {resourceName}.");
+            }
+
+            var project = Workspace.CurrentSolution.Projects.FirstOrDefault(
+                p => p.AssemblyName.Equals(ProjectContext.AssemblyName, StringComparison.OrdinalIgnoreCase));
+            if (project is null)
+            {
+                throw new InvalidOperationException(
+                    string.Format(MessageStrings.BlazorIdentityTargetProjectNotFound, ProjectContext.AssemblyName));
+            }
+
+            var documentsToModify = new Dictionary<string, Document>(StringComparer.OrdinalIgnoreCase);
+            var commonProjectContext = ProjectContext as CommonProjectContext;
+            var nonCodeFiles = _blazorIdentityChanges.Files.Where(
+                file => !file.FileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+            foreach (var file in nonCodeFiles)
+            {
+                var required = file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase);
+                documentsToModify[file.FileName] = ResolveDocumentToModify(
+                    project,
+                    file.FileName,
+                    FileSystem,
+                    ProjectContext.ProjectReferenceInformation,
+                    ProjectContext.ProjectReferences,
+                    required,
+                    commonProjectContext?.RazorComponentItems,
+                    commonProjectContext?.ScopedCssItems,
+                    Logger);
+            }
+
+            _documentsToModify = documentsToModify;
+        }
+
+        internal static Document ResolveDocumentToModify(
+            Microsoft.CodeAnalysis.Project targetProject,
+            string fileName,
+            IFileSystem fileSystem,
+            IEnumerable<ProjectReferenceInformation> projectReferenceInformation,
+            IEnumerable<string> directProjectReferences,
+            bool required,
+            IEnumerable<string> targetRazorComponentItems = null,
+            IEnumerable<string> targetScopedCssItems = null,
+            ILogger logger = null)
+        {
+            ArgumentNullException.ThrowIfNull(targetProject);
+
+            var targetFiles = FindProjectFiles(
+                    targetProject,
+                    fileName,
+                    fileSystem,
+                    targetRazorComponentItems,
+                    targetScopedCssItems,
+                    logger)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+            if (targetFiles.Length > 1)
+            {
+                var duplicateFiles = string.Join(", ", targetFiles);
+                if (!required)
+                {
+                    logger?.LogMessage(
+                        string.Format(
+                            MessageStrings.BlazorIdentityOptionalFilesAmbiguous,
+                            fileName,
+                            targetProject.FilePath,
+                            duplicateFiles),
+                        LogMessageLevel.Warning);
+                    return null;
+                }
+
+                throw new InvalidOperationException(
+                    string.Format(
+                        MessageStrings.BlazorIdentityTargetFilesAmbiguous,
+                        fileName,
+                        targetProject.FilePath,
+                        duplicateFiles));
+            }
+
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            if (targetFiles.Length == 1)
+            {
+                var targetFile = targetFiles[0];
+
+                // A file included by both projects is still compiled by the reference, so editing it would add
+                // references from that project to Identity components generated only in the target project.
+                // Check the physical path independently of the configured path relative to the target project.
+                var sharingProjects = FindDirectReferencesContainingFile(
+                        targetProject,
+                        Path.GetFileName(targetFile),
+                        fileSystem,
+                        projectReferenceInformation,
+                        directProjectReferences,
+                        logger)
+                    .Where(reference => reference.Files.Contains(targetFile, pathComparer))
+                    .Select(reference => reference.ProjectPath)
+                    .OrderBy(path => path, pathComparer)
+                    .ToArray();
+                if (sharingProjects.Length > 0)
+                {
+                    if (!required)
+                    {
+                        logger?.LogMessage(
+                            string.Format(
+                                MessageStrings.BlazorIdentityOptionalFileSharedWithReferencedProject,
+                                fileName,
+                                targetFile,
+                                string.Join(", ", sharingProjects)),
+                            LogMessageLevel.Warning);
+                        return null;
+                    }
+
+                    throw new InvalidOperationException(
+                        string.Format(
+                            MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
+                            fileName,
+                            string.Join(", ", sharingProjects),
+                            targetProject.FilePath));
+                }
+
+                return targetProject.AddDocument(targetFile, fileSystem.ReadAllText(targetFile));
+            }
+
+            if (!required)
+            {
+                return null;
+            }
+
+            var candidateProjects = FindDirectReferencesContainingFile(
+                    targetProject,
+                    fileName,
+                    fileSystem,
+                    projectReferenceInformation,
+                    directProjectReferences,
+                    logger)
+                .Select(reference => reference.ProjectPath)
+                .Distinct(pathComparer)
+                .ToArray();
+
+            if (candidateProjects.Length == 1)
+            {
+                throw new InvalidOperationException(
+                    string.Format(
+                        MessageStrings.BlazorIdentityFileInReferencedProjectNotSupported,
+                        fileName,
+                        candidateProjects.Single(),
+                        targetProject.FilePath));
+            }
+
+            if (candidateProjects.Length > 1)
+            {
+                var projectPaths = string.Join(", ", candidateProjects.OrderBy(path => path, pathComparer));
+                throw new InvalidOperationException(
+                    string.Format(MessageStrings.BlazorIdentityFileAmbiguous, fileName, projectPaths));
+            }
+
+            throw new InvalidOperationException(
+                string.Format(MessageStrings.BlazorIdentityRequiredFileNotFound, fileName, targetProject.FilePath));
+        }
+
+        private static IEnumerable<(string ProjectPath, string[] Files)> FindDirectReferencesContainingFile(
+            Microsoft.CodeAnalysis.Project targetProject,
+            string fileName,
+            IFileSystem fileSystem,
+            IEnumerable<ProjectReferenceInformation> projectReferenceInformation,
+            IEnumerable<string> directProjectReferences,
+            ILogger logger)
+        {
+            var targetProjectDirectory = Path.GetDirectoryName(targetProject.FilePath);
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var directReferencePaths = new HashSet<string>(
+                (directProjectReferences ?? Enumerable.Empty<string>())
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Select(path => NormalizeProjectPath(path, targetProjectDirectory)),
+                pathComparer);
+
+            foreach (var projectReference in projectReferenceInformation ?? Enumerable.Empty<ProjectReferenceInformation>())
+            {
+                if (string.IsNullOrWhiteSpace(projectReference.FullPath))
+                {
+                    continue;
+                }
+
+                var projectPath = NormalizeProjectPath(projectReference.FullPath, targetProjectDirectory);
+                if (!directReferencePaths.Contains(projectPath))
+                {
+                    continue;
+                }
+
+                var referencedProject = targetProject.Solution.Projects.FirstOrDefault(
+                    project => !string.IsNullOrEmpty(project.FilePath) &&
+                        pathComparer.Equals(Path.GetFullPath(project.FilePath), projectPath));
+                if (referencedProject is null)
+                {
+                    continue;
+                }
+
+                var files = FindProjectFiles(
+                        referencedProject,
+                        fileName,
+                        fileSystem,
+                        projectReference.RazorComponentItems,
+                        projectReference.ScopedCssItems,
+                        logger)
+                    .ToArray();
+                if (files.Length > 0)
+                {
+                    yield return (referencedProject.FilePath, files);
+                }
+            }
+        }
+
+        private static IEnumerable<string> FindProjectFiles(
+            Microsoft.CodeAnalysis.Project project,
+            string fileName,
+            IFileSystem fileSystem,
+            IEnumerable<string> razorComponentItems,
+            IEnumerable<string> scopedCssItems,
+            ILogger logger)
+        {
+            var (items, itemDescription) = fileName.EndsWith(".razor.css", StringComparison.OrdinalIgnoreCase)
+                ? (scopedCssItems, "scoped CSS item")
+                : fileName.EndsWith(".razor", StringComparison.OrdinalIgnoreCase)
+                    ? (razorComponentItems, "Razor component item")
+                    : (null, "project item");
+            if (items is null)
+            {
+                logger?.LogMessage(
+                    string.Format(
+                        MessageStrings.BlazorIdentityEvaluatedItemsUnavailable,
+                        itemDescription,
+                        project.FilePath,
+                        fileName),
+                    LogMessageLevel.Warning);
+                return FindProjectFilesInFolder(project, fileName);
+            }
+
+            var projectDirectory = Path.GetDirectoryName(project.FilePath);
+            var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            return items
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => NormalizeProjectPath(item, projectDirectory))
+                .Where(path => IsRequestedFile(path, fileName, projectDirectory) &&
+                    !IsInBuildDirectory(projectDirectory, path) &&
+                    fileSystem.FileExists(path))
+                .Distinct(pathComparer);
+        }
+
+        private static IEnumerable<string> FindProjectFilesInFolder(Microsoft.CodeAnalysis.Project project, string fileName)
+        {
+            var projectDirectory = Path.GetDirectoryName(project.FilePath);
+            var directories = new Stack<string>();
+            directories.Push(projectDirectory);
+
+            while (directories.Count > 0)
+            {
+                var directory = directories.Pop();
+                var files = Directory.EnumerateFiles(directory).ToArray();
+                var containsProject = files.Any(path =>
+                    string.Equals(Path.GetExtension(path), ".csproj", StringComparison.OrdinalIgnoreCase));
+                var isProjectDirectory = string.Equals(directory, projectDirectory, StringComparison.Ordinal);
+                if (isProjectDirectory ? !containsProject : containsProject)
+                {
+                    continue;
+                }
+
+                foreach (var path in files)
+                {
+                    if (IsRequestedFile(path, fileName, projectDirectory))
+                    {
+                        yield return path;
+                    }
+                }
+
+                foreach (var childDirectory in Directory.EnumerateDirectories(directory))
+                {
+                    var directoryName = Path.GetFileName(childDirectory);
+                    if (!string.Equals(directoryName, "bin", StringComparison.OrdinalIgnoreCase) &&
+                        !string.Equals(directoryName, "obj", StringComparison.OrdinalIgnoreCase))
+                    {
+                        directories.Push(childDirectory);
+                    }
+                }
+            }
+        }
+
+        private static bool IsRequestedFile(string path, string fileName, string projectDirectory)
+        {
+            var requestedPath = fileName.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            var requestedName = Path.GetFileName(requestedPath);
+            var hasRequestedDirectory = !string.Equals(requestedPath, requestedName, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(Path.GetFileName(path), requestedName, StringComparison.OrdinalIgnoreCase) &&
+                (!hasRequestedDirectory ||
+                 string.Equals(
+                     path,
+                     Path.GetFullPath(Path.Combine(projectDirectory, requestedPath)),
+                     StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static bool IsInBuildDirectory(string projectDirectory, string path)
+        {
+            return Path.GetRelativePath(projectDirectory, path)
+                .Split(new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries)
+                .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string NormalizeProjectPath(string projectPath, string basePath)
+        {
+            return Path.GetFullPath(
+                Path.IsPathRooted(projectPath)
+                    ? projectPath
+                    : Path.Combine(basePath, projectPath));
         }
 
         internal async Task ModifyProgramCsAsync(CodeFile programCsFile, BlazorIdentityModel blazorIdentityModel)

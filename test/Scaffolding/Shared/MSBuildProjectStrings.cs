@@ -1235,6 +1235,10 @@ Outputs the Project Information needed for CodeGeneration to a file.
       ResolveReferences;
       ResolveProjectReferences;
     </EvaluateProjectInfoForCodeGenerationDependsOn>
+    <EvaluateProjectInfoForCodeGenerationDependsOn Condition=""'$(UsingMicrosoftNETSdkRazor)' == 'true'"">
+      $(EvaluateProjectInfoForCodeGenerationDependsOn);
+      ResolveRazorComponentInputs;
+    </EvaluateProjectInfoForCodeGenerationDependsOn>
   </PropertyGroup>
   <PropertyGroup>
     <EvaluateProjectInfoForCodeGenerationAssemblyPath>$(MSBuildThisFileDirectory)\toolAssets\net8.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll</EvaluateProjectInfoForCodeGenerationAssemblyPath>
@@ -1259,6 +1263,10 @@ Outputs the Project Information needed for CodeGeneration to a file.
                           ProjectCapability = ""@(ProjectCapability)""
                           TargetDirectory=""$(TargetDir)""
                           EmbeddedItems=""@(EmbeddedResource)""
+                          RazorComponentItems=""@(RazorComponent)""
+                          RazorComponentInputsResolved=""$(UsingMicrosoftNETSdkRazor)""
+                          ContentItems=""@(Content)""
+                          NoneItems=""@(None)""
                           Configuration=""$(Configuration)""
                           ProjectFullPath=""$(MSBuildProjectFullPath)""
                           ProjectDepsFileName=""$(ProjectDepsFileName)""

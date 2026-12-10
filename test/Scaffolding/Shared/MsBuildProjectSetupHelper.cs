@@ -192,7 +192,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             var libraryProject = MsBuildProjectStrings.LibraryProjectTxt;
             if (contextInReferencedProject)
             {
-                libraryProject = libraryProject.Replace("</Project>", """
+                libraryProject = libraryProject
+                    .Replace("<TargetFramework>netstandard2.0</TargetFramework>", "<TargetFramework>netcoreapp3.0</TargetFramework>")
+                    .Replace("</Project>", """
                   <ItemGroup>
                     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="3.0.0-preview5-19227-01" />
                   </ItemGroup>

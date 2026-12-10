@@ -41,7 +41,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.Contains(existingContext
                 ? "host.Services.AddDefaultIdentity<global::Domain.Users.ApplicationUser>"
                 : "host.Services.AddDefaultIdentity<IdentityUser>", result);
-            Assert.Contains("AddEntityFrameworkStores<AppContext>", result);
+            Assert.Contains("AddEntityFrameworkStores<global::App.Data.AppContext>", result);
             Assert.True(result.IndexOf("AddDefaultIdentity", System.StringComparison.Ordinal) <
                 result.IndexOf("host.Build()", System.StringComparison.Ordinal));
             if (existingContext)
@@ -53,9 +53,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             }
             else
             {
-                Assert.Contains("AddDbContext<AppContext>", result);
+                Assert.Contains("AddDbContext<global::App.Data.AppContext>", result);
                 Assert.Contains("UseSqlServer", result);
                 Assert.Contains("GetConnectionString", result);
+                Assert.Contains("GetConnectionString(\"AppContextConnection\")", result);
             }
         }
 
@@ -84,7 +85,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 {
                     for (int i = 0; i < unModifiedStrings.Count; i++)
                     {
-                        string editResult = IdentityGenerator.EditIdentityStrings(unModifiedStrings[i], dbContext, identityUser, DotNet.Scaffolding.Shared.DbProvider.SqlServer, 0);
+                        string editResult = IdentityGenerator.EditIdentityStrings(unModifiedStrings[i], dbContext, dbContext, identityUser, DbProvider.SqlServer);
                         Assert.Contains(editResult, modifiedStrings);
                     }
                 }

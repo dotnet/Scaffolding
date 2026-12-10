@@ -294,7 +294,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     var identityUserTypeName = string.IsNullOrEmpty(identityUserNamespace)
                         ? identityUserClassName
                         : $"global::{identityUserNamespace}.{identityUserClassName}";
-                    ApplyIdentityChanges(filteredChanges, dbContextClassName, identityUserTypeName, databaseProvider);
+                    var dbContextTypeName = string.IsNullOrEmpty(dbContextNamespace)
+                        ? $"global::{dbContextClassName}"
+                        : $"global::{dbContextNamespace}.{dbContextClassName}";
+                    ApplyIdentityChanges(filteredChanges, dbContextClassName, dbContextTypeName, identityUserTypeName, databaseProvider);
 
                     if (useTopLevelsStatements)
                     {
@@ -322,16 +325,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
         }
 
-        private static void ApplyIdentityChanges(CodeSnippet[] filteredChanges, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider)
+        private static void ApplyIdentityChanges(CodeSnippet[] filteredChanges, string dbContextClassName, string dbContextTypeName, string identityUserClassName, DbProvider databaseProvider)
         {
             foreach (var codeChange in filteredChanges)
             {
                 codeChange.LeadingTrivia = codeChange.LeadingTrivia ?? new Formatting();
-                codeChange.Block = EditIdentityStrings(codeChange.Block, dbContextClassName, identityUserClassName, databaseProvider, codeChange?.LeadingTrivia?.NumberOfSpaces);
+                codeChange.Block = EditIdentityStrings(codeChange.Block, dbContextClassName, dbContextTypeName, identityUserClassName, databaseProvider);
             }
         }
 
-        internal static string EditIdentityStrings(string stringToModify, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider, int? spaces)
+        internal static string EditIdentityStrings(string stringToModify, string dbContextClassName, string dbContextTypeName, string identityUserClassName, DbProvider databaseProvider)
         {
             if (string.IsNullOrEmpty(stringToModify))
             {
@@ -341,7 +344,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             string modifiedString = stringToModify;
             if (stringToModify.Contains(AddDbContext))
             {
-                modifiedString = modifiedString.Replace("AddDbContext<{0}>", $"{AddDbContext}<{dbContextClassName}>");
+                modifiedString = modifiedString.Replace("AddDbContext<{0}>", $"{AddDbContext}<{dbContextTypeName}>");
             }
             if (stringToModify.Contains(AddDefaultIdentity))
             {
@@ -349,7 +352,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
             if (stringToModify.Contains(AddEntityFrameworkStores))
             {
-                modifiedString = modifiedString.Replace("AddEntityFrameworkStores<{0}>", $"{AddEntityFrameworkStores}<{dbContextClassName}>");
+                modifiedString = modifiedString.Replace("AddEntityFrameworkStores<{0}>", $"{AddEntityFrameworkStores}<{dbContextTypeName}>");
             }
             if (stringToModify.Contains(OptionsUseConnectionString))
             {

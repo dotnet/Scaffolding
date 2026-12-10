@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -111,15 +112,42 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
         [Theory]
         [InlineData("Startup_RegisterContext_Before.txt", "Startup_RegisterContext_After.txt", "DbContext_Before.txt")]
         [InlineData("Startup_Empty_Method_RegisterContext_Before.txt", "Startup_Empty_Method_RegisterContext_After.txt", "DbContext_Before.txt")]
-        public void TryEditStartupForNewContext_Adds_Context_Registration_To_ConfigureServices(string beforeStartupResource, string afterStartupResource, string dbContextResource)
+        [InlineData("Startup_RegisterContext_Before.txt", "Startup_RegisterContext_After.txt", "DbContext_Before.txt", "Microsoft.Extensions.Configuration.IConfigurationRoot")]
+        [InlineData("Startup_RegisterContext_Before.txt", "Startup_RegisterContext_After.txt", "DbContext_Before.txt", "ICustomConfiguration")]
+        [InlineData("Startup_RegisterContext_Before.txt", "Startup_RegisterContext_After.txt", "DbContext_Before.txt", "CustomConfiguration")]
+        [InlineData("Startup_RegisterContext_Before.txt", "Startup_RegisterContext_After.txt", "DbContext_Before.txt", "DerivedConfiguration")]
+        public void TryEditStartupForNewContext_Adds_Context_Registration_To_ConfigureServices(
+            string beforeStartupResource,
+            string afterStartupResource,
+            string dbContextResource,
+            string configurationType = "Microsoft.Extensions.Configuration.IConfiguration")
         {
             string resourcePrefix = "compiler/resources/";
 
-            var beforeStartupText = ResourceUtilities.GetEmbeddedResourceFileContent(resourcePrefix + beforeStartupResource);
-            var afterStartupText = ResourceUtilities.GetEmbeddedResourceFileContent(resourcePrefix + afterStartupResource);
+            var beforeStartupText = ResourceUtilities.GetEmbeddedResourceFileContent(resourcePrefix + beforeStartupResource)
+                .Replace("Microsoft.Extensions.Configuration.IConfiguration", configurationType);
+            var afterStartupText = ResourceUtilities.GetEmbeddedResourceFileContent(resourcePrefix + afterStartupResource)
+                .Replace("Microsoft.Extensions.Configuration.IConfiguration", configurationType);
             var dbContextText = ResourceUtilities.GetEmbeddedResourceFileContent(resourcePrefix + dbContextResource);
             var startupTree = CSharpSyntaxTree.ParseText(beforeStartupText);
             var contextTree = CSharpSyntaxTree.ParseText(dbContextText);
+            var configurationTree = CSharpSyntaxTree.ParseText(@"
+                using System.Collections.Generic;
+                using Microsoft.Extensions.Configuration;
+                using Microsoft.Extensions.Primitives;
+
+                public interface ICustomConfiguration : IConfiguration { }
+
+                public abstract class CustomConfiguration : ICustomConfiguration
+                {
+                    public abstract string this[string key] { get; set; }
+                    public abstract IConfigurationSection GetSection(string key);
+                    public abstract IEnumerable<IConfigurationSection> GetChildren();
+                    public abstract IChangeToken GetReloadToken();
+                }
+
+                public abstract class DerivedConfiguration : CustomConfiguration { }
+                ");
             var testAssembly =
                 Assembly.Load(new AssemblyName("Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test"));
             var configAssembly =
@@ -129,7 +157,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             var configReference = MetadataReference.CreateFromFile(configAssembly.Location);
 
 
-            var compilation = CSharpCompilation.Create("DoesNotMatter", new[] { startupTree, contextTree }, new[] { efReference, configReference });
+            var compilation = CSharpCompilation.Create("DoesNotMatter", new[] { startupTree, contextTree, configurationTree }, new[] { efReference, configReference });
 
             DbContextEditorServices testObj = GetTestObject();
 
@@ -149,6 +177,62 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
 
             Assert.True(result.Edited);
             Assert.Equal(afterStartupText, result.NewTree.GetText().ToString(), ignoreCase: false, ignoreLineEndingDifferences: true);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void EditStartupForNewContext_Preserves_Configuration_Selection_And_Compiles(bool includeExactConfiguration)
+        {
+            var exactConfigurationProperty = includeExactConfiguration
+                ? "public Microsoft.Extensions.Configuration.IConfiguration Configuration { get; set; }"
+                : string.Empty;
+            var startupTree = CSharpSyntaxTree.ParseText(@"
+                using Microsoft.Extensions.DependencyInjection;
+
+                namespace WebAppNamespace
+                {
+                    public class Startup
+                    {
+                        public Microsoft.Extensions.Configuration.IConfigurationRoot SecondaryConfiguration { get; set; }
+                        " + exactConfigurationProperty + @"
+
+                        public void ConfigureServices(IServiceCollection services) { }
+                    }
+                }
+
+                namespace ContextNamespace
+                {
+                    public class MyContext : Microsoft.EntityFrameworkCore.DbContext { }
+                }
+                ");
+            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
+                .Split(Path.PathSeparator)
+                .Select(path => MetadataReference.CreateFromFile(path));
+            var compilation = CSharpCompilation.Create(
+                "StartupRegistration",
+                new[] { startupTree },
+                references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var startupType = ModelType.FromITypeSymbol(compilation.GetTypeByMetadataName("WebAppNamespace.Startup"));
+            var parameters = new Dictionary<string, string>
+            {
+                { nameof(NewDbContextTemplateModel.DbContextTypeName), "MyContext" },
+                { nameof(NewDbContextTemplateModel.DbContextNamespace), "ContextNamespace" },
+                { "dataBaseName", "MyContext" },
+                { "databaseProvider", DbProvider.SqlServer.ToString() },
+                { "useTopLevelStatements", "false" }
+            };
+
+            var result = GetTestObject().EditStartupForNewContext(startupType, parameters);
+
+            Assert.True(result.Edited);
+            var expectedProperty = includeExactConfiguration ? "Configuration" : "SecondaryConfiguration";
+            Assert.Contains("(" + expectedProperty + ".GetConnectionString(\"MyContext\")", result.NewTree.GetText().ToString());
+
+            using var assembly = new MemoryStream();
+            var emitResult = compilation.ReplaceSyntaxTree(startupTree, result.NewTree).Emit(assembly);
+            Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
         }
 
         [Fact]

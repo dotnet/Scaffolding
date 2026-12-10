@@ -1,8 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
@@ -85,13 +85,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [Fact]
         public void IdentityMinimalHostingChanges_ContainsRazorPagesRegistrationAndMapping()
         {
-            var configPath = Path.GetFullPath(Path.Combine(
-                AppContext.BaseDirectory,
-                "..", "..", "..", "..", "..", "..",
-                "src", "Scaffolding", "VS.Web.CG.Mvc", "Identity", "identityMinimalHostingChanges.json"));
-            Assert.True(File.Exists(configPath), $"Config file not found at {configPath}");
+            var assembly = typeof(IdentityGenerator).Assembly;
+            var resourceName = assembly.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith("identityMinimalHostingChanges.json", StringComparison.OrdinalIgnoreCase));
+            Assert.False(string.IsNullOrEmpty(resourceName), "Embedded resource 'identityMinimalHostingChanges.json' not found.");
 
-            using var doc = JsonDocument.Parse(File.ReadAllText(configPath));
+            using var stream = assembly.GetManifestResourceStream(resourceName);
+            Assert.NotNull(stream);
+
+            using var doc = JsonDocument.Parse(stream);
             var codeChanges = doc.RootElement
                 .GetProperty("Files")[0]
                 .GetProperty("Methods")

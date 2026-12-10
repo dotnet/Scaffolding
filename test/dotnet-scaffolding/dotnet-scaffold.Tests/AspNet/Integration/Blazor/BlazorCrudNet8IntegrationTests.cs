@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Tools.Scaffold.Tests.Helpers;
@@ -13,13 +14,53 @@ public class BlazorCrudNet8IntegrationTests : BlazorCrudIntegrationTestsBase
     protected override string TargetFramework => "net8.0";
     protected override string TestClassName => nameof(BlazorCrudNet8IntegrationTests);
 
+    private const string BuilderDeclaration = "var builder = WebApplication.CreateBuilder(args);";
+
     [Fact]
     public async Task Scaffold_BlazorCrud_Net8_CliInvocation()
+    {
+        var programContent = await ScaffoldBlazorCrudAndVerifyAsync(ScaffoldCliHelper.GetBlazorProgramCs("TestProject"));
+
+        Assert.Contains("builder.Configuration.GetConnectionString", programContent);
+        Assert.Contains("builder.Services.AddDbContextFactory<TestDbContext>", programContent);
+    }
+
+    [Theory]
+    [InlineData("UnrelatedLookupBeforeDeclaration",
+        "var reportingConnection = builder.Configuration.GetConnectionString(\"Reporting\");\nvar connectionString = builder.Configuration.GetConnectionString(\"TestDbContext\") ?? throw new InvalidOperationException(\"x\");")]
+    [InlineData("ExplicitlyTypedDeclaration",
+        "string connectionString = builder.Configuration.GetConnectionString(\"TestDbContext\") ?? throw new InvalidOperationException(\"x\");")]
+    public async Task Scaffold_BlazorCrud_Net8_ExistingConnectionString(string scenario, string connectionStringStatements)
+    {
+        var originalProgramCs = ScaffoldCliHelper.GetBlazorProgramCs("TestProject");
+        var programCs = originalProgramCs.Replace(BuilderDeclaration, BuilderDeclaration + "\n" + connectionStringStatements);
+        Assert.NotEqual(originalProgramCs, programCs);
+
+        var programContent = await ScaffoldBlazorCrudAndVerifyAsync(programCs);
+
+        Assert.Equal(1, CountOccurrences(programContent, "AddDbContextFactory<TestDbContext>"));
+        switch (scenario)
+        {
+            case "UnrelatedLookupBeforeDeclaration":
+                var declarationIndex = programContent.IndexOf("var connectionString =", StringComparison.Ordinal);
+                Assert.True(declarationIndex >= 0, $"Program.cs should keep the connectionString declaration.\n{programContent}");
+                Assert.True(programContent.IndexOf("AddDbContextFactory<TestDbContext>", StringComparison.Ordinal) > declarationIndex,
+                    $"AddDbContextFactory<TestDbContext> should be inserted after the connectionString declaration.\n{programContent}");
+                break;
+            case "ExplicitlyTypedDeclaration":
+                Assert.Equal(1, CountOccurrences(programContent, "connectionString ="));
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "Unknown scenario.");
+        }
+    }
+
+    private async Task<string> ScaffoldBlazorCrudAndVerifyAsync(string programCs)
     {
         // Arrange — set up project with Blazor Program.cs, model class, and Blazor structure
         File.WriteAllText(_testProjectPath, ProjectContent);
         File.WriteAllText(Path.Combine(_testProjectDir, "NuGet.config"), ScaffoldCliHelper.StableNuGetConfig);
-        File.WriteAllText(Path.Combine(_testProjectDir, "Program.cs"), ScaffoldCliHelper.GetBlazorProgramCs("TestProject"));
+        File.WriteAllText(Path.Combine(_testProjectDir, "Program.cs"), programCs);
         var modelsDir = Path.Combine(_testProjectDir, "Models");
         Directory.CreateDirectory(modelsDir);
         File.WriteAllText(Path.Combine(modelsDir, "TestModel.cs"), ScaffoldCliHelper.GetModelClassContent("TestProject", "TestModel"));
@@ -60,15 +101,26 @@ public class BlazorCrudNet8IntegrationTests : BlazorCrudIntegrationTestsBase
         Assert.True(File.Exists(Path.Combine(_testProjectDir, "Data", "TestDbContext.cs")),
             "DbContext file 'Data/TestDbContext.cs' should be created.");
 
-        var programContent = File.ReadAllText(Path.Combine(_testProjectDir, "Program.cs"));
-        Assert.Contains("builder.Configuration.GetConnectionString", programContent);
-        Assert.Contains("builder.Services.AddDbContextFactory<TestDbContext>", programContent);
-
         // Assert — no NuGet errors and project builds after scaffolding
         Assert.False(cliOutput.Contains("error: NU"),
             $"Scaffolding should not produce NuGet errors for {TargetFramework}.\nOutput: {cliOutput}");
         var (afterExitCode, afterOutput, afterError) = await RunBuildAsync(_testProjectDir);
         Assert.True(afterExitCode == 0,
             $"Project should still build after scaffolding.\nOutput: {afterOutput}\nError: {afterError}");
+
+        return File.ReadAllText(Path.Combine(_testProjectDir, "Program.cs"));
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        var count = 0;
+        var index = 0;
+        while ((index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += value.Length;
+        }
+
+        return count;
     }
 }

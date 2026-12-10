@@ -10,11 +10,11 @@
           "CodeChanges": [
             {
               "InsertAfter": "WebApplication.CreateBuilder",
-              "CheckBlock": "var connectionString =",
+              "CheckBlock": "connectionString =",
               "Block": "\nvar connectionString = WebApplication.CreateBuilder.Configuration.GetConnectionString(\"$(ConnectionStringName)\") ?? throw new InvalidOperationException(\"Connection string '$(ConnectionStringName)' not found.\")"
             },
             {
-              "InsertAfter": "WebApplication.CreateBuilder.Configuration.GetConnectionString",
+              "InsertAfter": "connectionString",
               "CheckBlock": "AddDbContextFactory<$(DbContextName)>",
               "Block": "WebApplication.CreateBuilder.Services.AddDbContextFactory<$(DbContextName)>(options => options.$(UseDbMethod))",
               "LeadingTrivia": { "Newline": true }

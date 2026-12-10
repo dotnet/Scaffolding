@@ -8,6 +8,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Microsoft.Build.Exceptions;
+using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.MSBuild;
@@ -27,12 +28,20 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Helpers;
 
 public class ReferencedProjectModelResolverBoundaryTests
 {
+    public ReferencedProjectModelResolverBoundaryTests()
+    {
+        if (!MSBuildLocator.IsRegistered)
+        {
+            MSBuildLocator.RegisterDefaults();
+        }
+    }
+
     [Fact]
     public async Task ReferenceGate_InvalidEvaluationPropagates()
     {
         await WithProject("<Project>", async path =>
-            await Assert.ThrowsAsync<InvalidProjectFileException>(() =>
-                ValidateRazorPagesStep.ResolveReferencedProjectsAsync(path, null, "NewContext", NullLogger.Instance)));
+            Assert.IsType<InvalidProjectFileException>(await Record.ExceptionAsync(() =>
+                ValidateRazorPagesStep.ResolveReferencedProjectsAsync(path, null, "NewContext", NullLogger.Instance))));
     }
 
     [Theory]

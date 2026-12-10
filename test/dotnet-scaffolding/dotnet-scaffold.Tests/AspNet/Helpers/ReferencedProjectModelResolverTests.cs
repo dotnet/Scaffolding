@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Build.Locator;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.CodeModification.Helpers;
@@ -20,6 +21,14 @@ public class ReferencedProjectModelResolverTests : IDisposable
 {
     private const string ContactUsSource = "namespace Lib; public class ContactUs { public int Id { get; set; } public string Name { get; set; } }";
     private readonly AdhocWorkspace _workspace = new();
+
+    public ReferencedProjectModelResolverTests()
+    {
+        if (!MSBuildLocator.IsRegistered)
+        {
+            MSBuildLocator.RegisterDefaults();
+        }
+    }
 
     public void Dispose() => _workspace.Dispose();
 
@@ -329,9 +338,12 @@ public class ReferencedProjectModelResolverTests : IDisposable
             File.WriteAllText(projectPath, "<Project><Import Project=\"missing.props\" /></Project>");
             var logger = new ListLogger();
             var loads = 0;
-            await Assert.ThrowsAsync<Microsoft.Build.Exceptions.InvalidProjectFileException>(() =>
+            // Avoid awaiting a Task<InvalidProjectFileException>: its awaiter field would make test discovery load
+            // Microsoft.Build before MSBuildLocator registers it.
+            var exception = await Record.ExceptionAsync(() =>
                 ValidateRazorPagesStep.ResolveReferencedProjectsAsync(projectPath, modelName, "NewContext", logger,
                     loadProject: _ => { loads++; throw new InvalidOperationException("Workspace must not load"); }));
+            Assert.IsType<Microsoft.Build.Exceptions.InvalidProjectFileException>(exception);
             Assert.Equal(0, loads);
             Assert.Empty(logger.Warnings);
             Assert.Empty(Directory.GetFiles(directory, "*.cs", SearchOption.AllDirectories));

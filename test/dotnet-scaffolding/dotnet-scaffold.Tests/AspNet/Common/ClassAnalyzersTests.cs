@@ -53,6 +53,51 @@ public class ClassAnalyzersTests
     }
 
     [Theory]
+    [InlineData("Product", false)]
+    [InlineData("Library.Product", false)]
+    [InlineData("Product", true)]
+    [InlineData("Library.Product", true)]
+    public void TryResolveClass_IgnoresInaccessibleReferencedMatches(string name, bool sameQualifiedName)
+    {
+        var library = CreateCompilation("namespace Library { public class Product { public int Id { get; set; } } }")
+            .WithAssemblyName("Library");
+        var otherNamespace = sameQualifiedName ? "Library" : "Other";
+        var other = CreateCompilation($"namespace {otherNamespace} {{ internal class Product {{ }} }}").WithAssemblyName("Other");
+        var consumer = CreateCompilation("public class Controller { }").WithAssemblyName("App")
+            .AddReferences(library.ToMetadataReference(), other.ToMetadataReference());
+        ISymbol[] classes =
+        {
+            other.GetTypeByMetadataName($"{otherNamespace}.Product")!,
+            library.GetTypeByMetadataName("Library.Product")!
+        };
+
+        Assert.True(ClassAnalyzers.TryResolveClass(classes, name, consumer, _mockLogger.Object, out var selected));
+        Assert.Equal("Library.Product", selected!.ToDisplayString());
+        Assert.NotNull(ClassAnalyzers.GetValidatedModelInfo(selected, name, _mockLogger.Object, consumer));
+    }
+
+    [Theory]
+    [InlineData("private string Secret { get; set; }", false, true)]
+    [InlineData("public static string Shared { get; set; }", false, true)]
+    [InlineData("public string Name { private get; set; }", false, true)]
+    [InlineData("private string Secret { get; set; }", true, false)]
+    [InlineData("public static string Shared { get; set; }", true, false)]
+    public void GetValidatedModelInfo_ValidatesOnlyPropertiesUsedByTheScaffolder(
+        string member, bool validateAllProperties, bool expected)
+    {
+        var library = CreateCompilation(
+            $"namespace Library {{ public class Product {{ public int Id {{ get; set; }} {member} }} }}")
+            .WithAssemblyName("Library");
+        var consumer = CreateCompilation("public class Controller { }").WithAssemblyName("App")
+            .AddReferences(library.ToMetadataReference());
+
+        var result = ClassAnalyzers.GetValidatedModelInfo(
+            library.GetTypeByMetadataName("Library.Product"), "Product", _mockLogger.Object, consumer, validateAllProperties);
+
+        Assert.Equal(expected, result is not null);
+    }
+
+    [Theory]
     [InlineData("public DbSet<Product> Products { get; set; }", true)]
     [InlineData("public DbSet<Product> Products { private get; set; }", false)]
     [InlineData("internal DbSet<Product> Products { get; set; }", false)]
@@ -91,15 +136,18 @@ public class ClassAnalyzersTests
             compilation, new DbContextInfo(), _mockLogger.Object));
     }
 
-    [Fact]
-    public void GetValidatedModelInfo_RejectsModelWithUnreadableKey()
+    [Theory]
+    [InlineData(true, "public int Id { private get; set; }")]
+    [InlineData(false, "public int Id { private get; set; }")]
+    [InlineData(false, "public static int Id { get; set; }")]
+    public void GetValidatedModelInfo_RejectsModelWithUnreadableKey(bool validateAllProperties, string key)
     {
-        var library = CreateCompilation("namespace Library { public class Product { public int Id { private get; set; } } }")
+        var library = CreateCompilation($"namespace Library {{ public class Product {{ {key} }} }}")
             .WithAssemblyName("Library");
         var consumer = CreateCompilation("public class Controller { }").WithAssemblyName("App")
             .AddReferences(library.ToMetadataReference());
         Assert.Null(ClassAnalyzers.GetValidatedModelInfo(
-            library.GetTypeByMetadataName("Library.Product"), "Product", _mockLogger.Object, consumer));
+            library.GetTypeByMetadataName("Library.Product"), "Product", _mockLogger.Object, consumer, validateAllProperties));
     }
 
     [Theory]

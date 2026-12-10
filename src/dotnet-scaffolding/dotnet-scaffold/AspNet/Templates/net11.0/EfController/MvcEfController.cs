@@ -27,11 +27,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.EfController
         {
 
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelInfo.ModelTypeReference ?? modelName;
     string modelNameUpperVariant = Model.ModelInfo.ModelTypeNameCapitalized;
     string pluralModel = Model.ModelInfo.ModelTypePluralName.ToUpperInvariant();
     string modelNameLowerInv = modelName.ToLowerInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
-    string dbContextName = Model.DbContextInfo.DbContextClassName;
+    string dbContextName = Model.DbContextInfo.RegistrationTypeName ?? Model.DbContextInfo.DbContextClassName;
     string entitySetName = string.IsNullOrWhiteSpace(Model.DbContextInfo.EntitySetVariableName) ? modelName : Model.DbContextInfo.EntitySetVariableName;
     string modelNamespace = Model.ModelInfo.ModelNamespace;
     string primaryKeyName = Model.ModelInfo.PrimaryKeyName;
@@ -106,7 +107,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.EfController
     public async Task<IActionResult> Create([Bind(""");
             this.Write(this.ToStringHelper.ToStringWithCulture(bindProperties));
             this.Write(@""")] ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(")\r\n    {\r\n        if (ModelState.IsValid)\r\n        {\r\n            _context.Add(");
@@ -147,7 +148,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.EfController
             this.Write(", [Bind(\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(bindProperties));
             this.Write("\")] ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(")\r\n    {\r\n        if (");

@@ -5,11 +5,12 @@
 <#@  import namespace="System.Linq" #>
 <#
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelInfo.ModelTypeReference ?? modelName;
     string modelNameUpperVariant = Model.ModelInfo.ModelTypeNameCapitalized;
     string pluralModel = Model.ModelInfo.ModelTypePluralName.ToUpperInvariant();
     string modelNameLowerInv = modelName.ToLowerInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
-    string dbContextName = Model.DbContextInfo.DbContextClassName;
+    string dbContextName = Model.DbContextInfo.RegistrationTypeName ?? Model.DbContextInfo.DbContextClassName;
     string entitySetName = string.IsNullOrWhiteSpace(Model.DbContextInfo.EntitySetVariableName) ? modelName : Model.DbContextInfo.EntitySetVariableName;
     string modelNamespace = Model.ModelInfo.ModelNamespace;
     string primaryKeyName = Model.ModelInfo.PrimaryKeyName;
@@ -78,7 +79,7 @@ public class <#= Model.ControllerName #> : Controller
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create([Bind("<#= bindProperties #>")] <#= modelName #> <#= modelNameLowerInv #>)
+    public async Task<IActionResult> Create([Bind("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
     {
         if (ModelState.IsValid)
         {
@@ -110,7 +111,7 @@ public class <#= Model.ControllerName #> : Controller
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(<#= primaryKeyTypeName #>? <#= primaryKeyNameLowerInv #>, [Bind("<#= bindProperties #>")] <#= modelName #> <#= modelNameLowerInv #>)
+    public async Task<IActionResult> Edit(<#= primaryKeyTypeName #>? <#= primaryKeyNameLowerInv #>, [Bind("<#= bindProperties #>")] <#= modelTypeName #> <#= modelNameLowerInv #>)
     {
         if (<#= primaryKeyNameLowerInv #> != <#= modelNameLowerInv #>.<#= primaryKeyName #>)
         {

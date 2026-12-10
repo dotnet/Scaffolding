@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -89,6 +90,64 @@ public class CodeServiceTests : IDisposable
         {
             Assert.Equal(2, symbols.Count);
         }
+    }
+
+    [Fact]
+    public async Task GetAllClassSymbolsAsync_FallbackWorkspace_UsesRestoredPackageReferencesForValidation()
+    {
+        var packageDirectory = Path.Combine(_directory, "packages", "test.ef", "1.0.0");
+        Directory.CreateDirectory(packageDirectory);
+        var referencePath = Path.Combine(packageDirectory, "Test.Ef.dll");
+        var package = CSharpCompilation.Create("Test.Ef",
+            new[] { CSharpSyntaxTree.ParseText("""
+                namespace Microsoft.EntityFrameworkCore
+                {
+                    public class DbContext { }
+                    public class DbSet<T> { }
+                }
+                """) },
+            new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) },
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var emitResult = package.Emit(referencePath);
+        Assert.True(emitResult.Success, string.Join(Environment.NewLine, emitResult.Diagnostics));
+        var objDirectory = Path.Combine(_directory, "obj");
+        Directory.CreateDirectory(objDirectory);
+        File.WriteAllText(Path.Combine(objDirectory, "project.assets.json"), $$"""
+            {
+                "targets": {
+                    "net10.0/win-x64": {},
+                    "net11.0": {},
+                    "net10.0": {
+                        "Test.Ef/1.0.0": { "compile": { "Test.Ef.dll": {} } }
+                    }
+                },
+                "libraries": { "Test.Ef/1.0.0": { "type": "package", "path": "test.ef/1.0.0" } },
+                "packageFolders": { {{JsonSerializer.Serialize(Path.Combine(_directory, "packages"))}}: {} }
+            }
+            """);
+        File.WriteAllText(Path.Combine(_directory, "Context.cs"), """
+            using Microsoft.EntityFrameworkCore;
+            public class Product { public int Id { get; set; } }
+            public class Context : DbContext { public DbSet<Product> Products { get; set; } }
+            """);
+        using var service = new CodeService(NullLogger.Instance, Path.Combine(_directory, "Missing.csproj"));
+
+        var classes = await service.GetAllClassSymbolsAsync(includeReferencedProjects: true);
+        var workspace = Assert.IsType<AdhocWorkspace>(await service.GetWorkspaceAsync());
+        var compilation = await Assert.Single(workspace.CurrentSolution.Projects).GetCompilationAsync();
+        Assert.NotNull(compilation);
+        var context = Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(classes, symbol => symbol.Name == "Context"));
+
+        Assert.True(SymbolEqualityComparer.Default.Equals(
+            compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbContext"), context.BaseType));
+        var products = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(context.GetMembers("Products")));
+        Assert.True(SymbolEqualityComparer.Default.Equals(
+            compilation.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbSet`1"),
+            Assert.IsAssignableFrom<INamedTypeSymbol>(products.Type).OriginalDefinition));
+        Assert.Equal(SpecialType.System_Int32,
+            Assert.IsAssignableFrom<IPropertySymbol>(
+                Assert.Single(compilation.GetTypeByMetadataName("Product")!.GetMembers("Id"))).Type.SpecialType);
+        Assert.DoesNotContain(classes, symbol => symbol.Name == "DbContext");
     }
 
     [Fact]

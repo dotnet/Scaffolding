@@ -14,14 +14,15 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 /// </summary>
 internal static class ClassAnalyzers
 {
-    internal static ModelInfo? GetValidatedModelInfo(ISymbol? symbol, string modelName, ILogger logger, Compilation consumer)
+    internal static ModelInfo? GetValidatedModelInfo(
+        ISymbol? symbol, string modelName, ILogger logger, Compilation consumer, bool validateAllProperties = true)
     {
         if (symbol is not null)
         {
             var modelInfo = GetModelClassInfo(symbol);
             if (ValidateModelForCrudScaffolders(modelInfo, logger))
             {
-                var consumedModel = consumer.GetTypeByMetadataName(symbol.ToDisplayString());
+                var consumedModel = GetConsumerType(symbol, consumer);
                 if (consumedModel is null)
                 {
                     logger.LogError($"Unable to resolve model '{symbol.ToDisplayString()}' in the target project's compilation.");
@@ -29,12 +30,14 @@ internal static class ClassAnalyzers
                 }
                 var properties = EfDbContextHelpers.GetModelProperties(consumedModel)?.AllModelProperties;
                 if (properties is not null && properties.Any(property =>
-                    property.IsStatic || property.IsIndexer || property.GetMethod is null ||
-                    !consumer.IsSymbolAccessibleWithin(property.GetMethod, consumer.Assembly, consumedModel)))
+                    (validateAllProperties || property.Name == modelInfo.PrimaryKeyName) &&
+                    (property.IsStatic || property.IsIndexer || property.GetMethod is null ||
+                    !consumer.IsSymbolAccessibleWithin(property.GetMethod, consumer.Assembly, consumedModel))))
                 {
                     logger.LogError($"Model '{symbol.ToDisplayString()}' has properties that cannot be read from the target project.");
                     return null;
                 }
+                modelInfo.ModelTypeReference = consumedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 return modelInfo;
             }
         }
@@ -59,6 +62,18 @@ internal static class ClassAnalyzers
         {
             matches = [local[0]];
         }
+        else if (matches.Count > 0)
+        {
+            matches.RemoveAll(candidate =>
+                GetConsumerType(candidate, consumer) is not INamedTypeSymbol consumedType ||
+                !consumer.IsSymbolAccessibleWithin(consumedType, consumer.Assembly));
+            if (matches.Count == 0)
+            {
+                symbol = null;
+                logger.LogError($"Type '{name}' is not accessible from the target project.");
+                return false;
+            }
+        }
 
         symbol = null;
         if (matches.Count > 1)
@@ -72,7 +87,7 @@ internal static class ClassAnalyzers
         }
 
         var selected = matches[0];
-        var consumedType = consumer.GetTypeByMetadataName(selected.ToDisplayString());
+        var consumedType = GetConsumerType(selected, consumer);
         if (consumedType is null || !consumer.IsSymbolAccessibleWithin(consumedType, consumer.Assembly))
         {
             logger.LogError($"Type '{selected.ToDisplayString()}' is not accessible from the target project.");
@@ -83,11 +98,20 @@ internal static class ClassAnalyzers
         return true;
     }
 
+    private static INamedTypeSymbol? GetConsumerType(ISymbol symbol, Compilation consumer)
+    {
+        var assembly = symbol.ContainingAssembly.Identity.Equals(consumer.Assembly.Identity)
+            ? consumer.Assembly
+            : consumer.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(
+                candidate => candidate.Identity.Equals(symbol.ContainingAssembly.Identity));
+        return assembly?.GetTypeByMetadataName(symbol.ToDisplayString());
+    }
+
     internal static bool ValidateControllerTypes(
         INamedTypeSymbol model, INamedTypeSymbol context, Compilation consumer, DbContextInfo contextInfo, ILogger logger)
     {
-        var consumedContext = consumer.GetTypeByMetadataName(context.ToDisplayString());
-        var consumedModel = consumer.GetTypeByMetadataName(model.ToDisplayString());
+        var consumedContext = GetConsumerType(context, consumer);
+        var consumedModel = GetConsumerType(model, consumer);
         var efContext = consumer.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbContext");
         var efSet = consumer.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbSet`1");
         var current = consumedContext;

@@ -264,7 +264,9 @@ internal class ValidateEfControllerStep : ScaffoldStep
         {
             return null;
         }
-        var modelInfo = ClassAnalyzers.GetValidatedModelInfo(modelSymbol, settings.Model, _logger, consumer);
+        var modelInfo = ClassAnalyzers.GetValidatedModelInfo(
+            modelSymbol, settings.Model, _logger, consumer,
+            validateAllProperties: !settings.ControllerType.Equals("API", StringComparison.OrdinalIgnoreCase));
         if (modelInfo is null || modelSymbol is null)
         {
             return null;

@@ -53,7 +53,11 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
             """);
         var decoyPath = Path.Combine(_testProjectDir, "ContextSource.cs");
         string decoy = qualifiedNames
-            ? "namespace Web { public class Context { } }"
+            ? """
+                namespace Web { public class Context { } public class Product { } }
+                public class Context { }
+                public class Product { }
+                """
             : "namespace Web { public class Unrelated { } }";
         File.WriteAllText(decoyPath, decoy);
         if (qualifiedNames)
@@ -74,6 +78,9 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
         Assert.Equal(decoy, File.ReadAllText(decoyPath));
         Assert.False(File.Exists(Path.Combine(_testProjectDir, "Data", "Context.cs")));
         Assert.True(File.Exists(Path.Combine(_testProjectDir, "Controllers", "ProductsController.cs")));
+        var controller = File.ReadAllText(Path.Combine(_testProjectDir, "Controllers", "ProductsController.cs"));
+        Assert.Contains("global::Library.Context _context", controller);
+        Assert.Contains("] global::Library.Product product)", controller);
         var viewsDirectory = Path.Combine(_testProjectDir, "Views", "Products");
         Assert.Equal(5, Directory.GetFiles(viewsDirectory, "*.cshtml").Length);
         foreach (var view in new[] { "Create", "Delete", "Details", "Edit", "Index" })

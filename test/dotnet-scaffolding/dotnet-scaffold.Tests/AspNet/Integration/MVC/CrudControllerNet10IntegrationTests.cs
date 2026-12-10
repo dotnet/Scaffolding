@@ -223,7 +223,7 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
             .GetProperty("ApplicationDbContext").GetString()));
         var controllerPath = Path.Combine(_testProjectDir, "Controllers", "MoviesController.cs");
         Assert.True(File.Exists(controllerPath));
-        Assert.Contains("public class MoviesController : Controller", File.ReadAllText(controllerPath));
+        Assert.Contains("public class MoviesController : global::Microsoft.AspNetCore.Mvc.Controller", File.ReadAllText(controllerPath));
         var movieViewsDir = Path.Combine(viewsDir, "Movies");
         Assert.True(Directory.Exists(movieViewsDir), "Views/Movies directory should be created.");
         Assert.False(Directory.Exists(Path.Combine(viewsDir, "Movie")));

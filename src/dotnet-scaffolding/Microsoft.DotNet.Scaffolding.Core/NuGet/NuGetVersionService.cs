@@ -71,6 +71,24 @@ internal class NuGetVersionService
         return versions.Where(v => !v.IsPrerelease).OrderByDescending(v => v).FirstOrDefault();
     }
 
+    /// <summary>
+    /// Gets the latest NuGet package version with the specified major version.
+    /// </summary>
+    /// <param name="packageId">the ID of the NuGet package</param>
+    /// <param name="majorVersion">the required major version of the package</param>
+    /// <param name="includePrerelease">whether prerelease versions may be returned</param>
+    /// <param name="projectDirectory">Optional directory of the project being scaffolded, used to load NuGet settings.</param>
+    /// <returns>The highest matching version, or <see langword="null"/> if none is available.</returns>
+    public async Task<NuGetVersion?> GetLatestVersionForMajorAsync(string packageId, int majorVersion, bool includePrerelease, string? projectDirectory = null)
+    {
+        IEnumerable<NuGetVersion> versions = await GetVersionsForPackageAsync(packageId, projectDirectory);
+
+        return versions
+            .Where(v => v.Major == majorVersion && (includePrerelease || !v.IsPrerelease))
+            .OrderByDescending(v => v)
+            .FirstOrDefault();
+    }
+
     protected virtual async Task<IEnumerable<NuGetVersion>> GetVersionsForPackageAsync(string packageId, string? projectDirectory = null)
     {
         // When a project directory is provided, load settings from there so that the package

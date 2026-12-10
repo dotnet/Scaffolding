@@ -293,7 +293,17 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         private static string GetWorkerVersion(string path)
         {
-            var version = FileVersionInfo.GetVersionInfo(path).ProductVersion?.Split('+')[0];
+            var versionPath = path;
+            // Installed tool paths inside the NuGet store can exceed MAX_PATH.
+            if (OperatingSystem.IsWindows() && !path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                var fullPath = Path.GetFullPath(path);
+                versionPath = fullPath.StartsWith(@"\\", StringComparison.Ordinal)
+                    ? @"\\?\UNC\" + fullPath.Substring(2)
+                    : @"\\?\" + fullPath;
+            }
+
+            var version = FileVersionInfo.GetVersionInfo(versionPath).ProductVersion?.Split('+')[0];
             if (string.IsNullOrEmpty(version))
             {
                 throw new InvalidOperationException(string.Format(Resources.WorkerVersionNotFound, path));

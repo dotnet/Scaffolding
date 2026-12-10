@@ -77,10 +77,11 @@ public class CrudControllerNet11IntegrationTests : CrudControllerIntegrationTest
         File.WriteAllText(Path.Combine(_testProjectDir, "NuGet.config"), ScaffoldCliHelper.PreviewNuGetConfig);
 
         var appSettingsPath = Path.Combine(_testProjectDir, "appsettings.json");
+        const string expectedDefaultConnection = "Data Source=aspnet-TestProject.db";
         const string initialAppSettings = """
             {
               "ConnectionStrings": {
-                "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=aspnet-TestProject;Trusted_Connection=True;MultipleActiveResultSets=true"
+                "DefaultConnection": "Data Source=aspnet-TestProject.db"
               }
             }
             """;
@@ -138,9 +139,14 @@ public class CrudControllerNet11IntegrationTests : CrudControllerIntegrationTest
 
         using var settings = JsonDocument.Parse(File.ReadAllText(appSettingsPath));
         var connectionStrings = settings.RootElement.GetProperty("ConnectionStrings");
-        Assert.True(connectionStrings.TryGetProperty("DefaultConnection", out _));
+        Assert.True(connectionStrings.TryGetProperty("DefaultConnection", out var defaultConnection));
+        Assert.Equal(expectedDefaultConnection, defaultConnection.GetString());
         Assert.False(connectionStrings.TryGetProperty("ApplicationDbContext", out _),
             "appsettings.json should not be modified with an unused 'ApplicationDbContext' connection string when startup already uses 'DefaultConnection'.");
+
+        var programContent = File.ReadAllText(programPath);
+        Assert.Contains("builder.Configuration.GetConnectionString(\"DefaultConnection\")", programContent);
+        Assert.Contains("builder.Services.AddDbContext<ApplicationDbContext>", programContent);
 
         var (afterExitCode, afterOutput, afterError) = await RunBuildAsync(_testProjectDir);
         Assert.True(afterExitCode == 0, $"Project should still build after scaffolding.\nOutput: {afterOutput}\nError: {afterError}");

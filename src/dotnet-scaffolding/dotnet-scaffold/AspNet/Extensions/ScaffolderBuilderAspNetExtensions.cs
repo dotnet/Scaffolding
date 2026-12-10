@@ -58,6 +58,7 @@ internal static class ScaffolderBuilderAspNetExtensions
             step.BaseProjectPath = baseProjectPathVal;
             step.ConnectionString = string.Format(dbContextProperties.NewDbConnectionString, connectionStringName ?? dbContextProperties.DbContextName);
             step.ConnectionStringName = dbContextProperties.DbContextName;
+            step.DbContextName = dbContextProperties.DbContextName;
         });
 
         return builder;

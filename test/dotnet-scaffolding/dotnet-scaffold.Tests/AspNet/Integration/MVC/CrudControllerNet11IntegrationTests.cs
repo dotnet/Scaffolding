@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.IO;
+using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Tools.Scaffold.Tests.Helpers;
 using Xunit;
@@ -62,6 +63,85 @@ public class CrudControllerNet11IntegrationTests : CrudControllerIntegrationTest
         Assert.Contains("TestDbContext", programContent);
 
         Assert.DoesNotContain("error: NU", cliOutput);
+        var (afterExitCode, afterOutput, afterError) = await RunBuildAsync(_testProjectDir);
+        Assert.True(afterExitCode == 0, $"Project should still build after scaffolding.\nOutput: {afterOutput}\nError: {afterError}");
+    }
+
+    [Fact]
+    public async Task Scaffold_MvcControllerCrud_WithExistingDbContextAndDefaultConnection_DoesNotAddUnusedConnectionString()
+    {
+        var projectContent = ProjectContent.Replace(
+            "</PropertyGroup>",
+            "    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>\n  </PropertyGroup>");
+        File.WriteAllText(_testProjectPath, projectContent);
+        File.WriteAllText(Path.Combine(_testProjectDir, "NuGet.config"), ScaffoldCliHelper.PreviewNuGetConfig);
+
+        var appSettingsPath = Path.Combine(_testProjectDir, "appsettings.json");
+        const string initialAppSettings = """
+            {
+              "ConnectionStrings": {
+                "DefaultConnection": "Server=(localdb)\\mssqllocaldb;Database=aspnet-TestProject;Trusted_Connection=True;MultipleActiveResultSets=true"
+              }
+            }
+            """;
+        File.WriteAllText(appSettingsPath, initialAppSettings);
+
+        var dataDir = Path.Combine(_testProjectDir, "Data");
+        Directory.CreateDirectory(dataDir);
+        File.WriteAllText(Path.Combine(dataDir, "ApplicationDbContext.cs"), """
+            using Microsoft.EntityFrameworkCore;
+
+            namespace TestProject.Data;
+
+            public class ApplicationDbContext : DbContext
+            {
+                public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
+                    : base(options)
+                {
+                }
+            }
+            """);
+
+        var modelsDir = Path.Combine(_testProjectDir, "Models");
+        Directory.CreateDirectory(modelsDir);
+        File.WriteAllText(Path.Combine(modelsDir, "TestModel.cs"), ScaffoldCliHelper.GetModelClassContent("TestProject", "TestModel"));
+
+        var programPath = Path.Combine(_testProjectDir, "Program.cs");
+        File.WriteAllText(programPath, """
+            using Microsoft.EntityFrameworkCore;
+            using TestProject.Data;
+
+            var builder = WebApplication.CreateBuilder(args);
+            var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+            builder.Services.AddDbContext<ApplicationDbContext>(options =>
+                options.UseSqlite(connectionString));
+            builder.Services.AddControllersWithViews();
+            var app = builder.Build();
+            app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
+            app.Run();
+            """);
+
+        var (cliExitCode, cliOutput, cliError) = await ScaffoldCliHelper.RunScaffoldAsync(
+            TargetFramework,
+            "mvccontroller-crud",
+            "--project", _testProjectPath,
+            "--model", "TestModel",
+            "--controller", "TestController",
+            "--dataContext", "ApplicationDbContext",
+            "--dbProvider", "sqlite-efcore",
+            "--views",
+            "--prerelease");
+        Assert.True(cliExitCode == 0, $"CLI scaffold should succeed.\nOutput: {cliOutput}\nError: {cliError}");
+
+        Assert.True(File.Exists(Path.Combine(_testProjectDir, "Controllers", "TestController.cs")));
+        Assert.True(Directory.Exists(Path.Combine(_testProjectDir, "Views", "Test")));
+
+        using var settings = JsonDocument.Parse(File.ReadAllText(appSettingsPath));
+        var connectionStrings = settings.RootElement.GetProperty("ConnectionStrings");
+        Assert.True(connectionStrings.TryGetProperty("DefaultConnection", out _));
+        Assert.False(connectionStrings.TryGetProperty("ApplicationDbContext", out _),
+            "appsettings.json should not be modified with an unused 'ApplicationDbContext' connection string when startup already uses 'DefaultConnection'.");
+
         var (afterExitCode, afterOutput, afterError) = await RunBuildAsync(_testProjectDir);
         Assert.True(afterExitCode == 0, $"Project should still build after scaffolding.\nOutput: {afterOutput}\nError: {afterError}");
     }

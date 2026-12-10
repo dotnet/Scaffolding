@@ -47,6 +47,13 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
     /// <inheritdoc />
     public override Task<bool> ExecuteAsync(ScaffolderContext context, CancellationToken cancellationToken = default)
     {
+        if (HasExistingConnectionStringInStartup())
+        {
+            _logger.LogInformation($"Skipping adding connection string '{ConnectionStringName}' because project startup already configures a connection string.");
+            _telemetryService.TrackEvent(new AddAspNetConnectionStringTelemetryEvent(context.Scaffolder.Name, TelemetryConstants.NoChange));
+            return Task.FromResult(true);
+        }
+
         var appSettingsFileSearch = _fileSystem.EnumerateFiles(BaseProjectPath, "appsettings.json", SearchOption.AllDirectories);
         var appSettingsFile = appSettingsFileSearch.FirstOrDefault();
         JsonNode? content;
@@ -110,5 +117,36 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         }
 
         return Task.FromResult(true);
+    }
+
+    private bool HasExistingConnectionStringInStartup()
+    {
+        if (string.IsNullOrEmpty(BaseProjectPath) || string.IsNullOrEmpty(ConnectionStringName))
+        {
+            return false;
+        }
+
+        string[] startupFiles =
+        [
+            Path.Combine(BaseProjectPath, "Program.cs"),
+            Path.Combine(BaseProjectPath, "Startup.cs")
+        ];
+
+        foreach (string startupFile in startupFiles)
+        {
+            if (!_fileSystem.FileExists(startupFile))
+            {
+                continue;
+            }
+
+            string content = _fileSystem.ReadAllText(startupFile);
+            if (content.Contains("GetConnectionString(", StringComparison.Ordinal) &&
+                !content.Contains($"\"{ConnectionStringName}\"", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

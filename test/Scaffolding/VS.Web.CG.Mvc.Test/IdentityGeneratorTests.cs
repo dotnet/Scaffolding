@@ -34,10 +34,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.True(workspace.TryApplyChanges(document.Project.Solution));
 
             await IdentityGenerator.EditProgramCsForIdentity(new ModelTypesLocator(workspace),
-                "AppContext", "IdentityUser", "App.Data", DbProvider.SqlServer, existingContext);
+                "AppContext", existingContext ? "ApplicationUser" : "IdentityUser",
+                existingContext ? "Domain.Users" : null, "App.Data", DbProvider.SqlServer, existingContext);
 
             var result = File.ReadAllText(path);
-            Assert.Contains("host.Services.AddDefaultIdentity<IdentityUser>", result);
+            Assert.Contains(existingContext
+                ? "host.Services.AddDefaultIdentity<global::Domain.Users.ApplicationUser>"
+                : "host.Services.AddDefaultIdentity<IdentityUser>", result);
             Assert.Contains("AddEntityFrameworkStores<AppContext>", result);
             Assert.True(result.IndexOf("AddDefaultIdentity", System.StringComparison.Ordinal) <
                 result.IndexOf("host.Build()", System.StringComparison.Ordinal));

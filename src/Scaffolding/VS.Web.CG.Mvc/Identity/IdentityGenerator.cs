@@ -219,6 +219,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     new ModelTypesLocator(_workspace),
                     templateModel.DbContextClass,
                     templateModel.UserClass,
+                    templateModel.UserClassNamespace,
                     templateModel.DbContextNamespace,
                     templateModel.DatabaseProvider,
                     templateModel.IsUsingExistingDbContext);
@@ -234,6 +235,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
         /// <param name="modelTypesLocator">To find Program.cs model type and document for editing</param>
         /// <param name="dbContextClassName">For injecting the DbContext class in statements.</param>
         /// <param name="identityUserClassName">For injecting the IdentityUser class in statements.</param>
+        /// <param name="identityUserNamespace">Namespace used to qualify the Identity user type.</param>
         /// <param name="dbContextNamespace">For injecting the namespace for DbContext class in statements.</param>
         /// <param name="databaseProvider">"Database type to use : DbProvider.SqlServer or DbProvider.SQLite"</param>
         /// <param name="isUsingExistingDbContext">Whether database registration is already the application's responsibility.</param>
@@ -242,6 +244,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             IModelTypesLocator modelTypesLocator,
             string dbContextClassName,
             string identityUserClassName,
+            string identityUserNamespace,
             string dbContextNamespace,
             DbProvider databaseProvider,
             bool isUsingExistingDbContext)
@@ -288,7 +291,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                         filteredChanges = ProjectModifierHelper.UpdateVariables(filteredChanges, "builder.", $"{builderIdentifier}.");
                     }
 
-                    ApplyIdentityChanges(filteredChanges, dbContextClassName, identityUserClassName, databaseProvider);
+                    var identityUserTypeName = string.IsNullOrEmpty(identityUserNamespace)
+                        ? identityUserClassName
+                        : $"global::{identityUserNamespace}.{identityUserClassName}";
+                    ApplyIdentityChanges(filteredChanges, dbContextClassName, identityUserTypeName, databaseProvider);
 
                     if (useTopLevelsStatements)
                     {

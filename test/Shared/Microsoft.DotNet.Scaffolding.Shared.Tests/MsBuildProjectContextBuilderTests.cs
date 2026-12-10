@@ -40,6 +40,45 @@ public class MsBuildProjectContextBuilderTests
         }
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public void BuildIncludesMsBuildWarningWhenContextIsMissingOrInvalid(string contextJson)
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        var outputPathFile = Path.Combine(directory.FullName, "output-path.txt");
+        try
+        {
+            var projectPath = Path.Combine(directory.FullName, "Diagnostic.proj");
+            var writeContext = contextJson == null
+                ? string.Empty
+                : $"""<WriteLinesToFile File="$(OutputFile)" Lines='{contextJson}' />""";
+            File.WriteAllText(projectPath, $"""
+                <Project>
+                  <Target Name="Restore" />
+                  <Target Name="EvaluateProjectInfoForCodeGeneration">
+                    <Warning Code="SCAF0002" Text="Project context is unavailable." />
+                    <WriteLinesToFile File="$(MSBuildProjectDirectory)/output-path.txt" Lines="$(OutputFile)" />
+                    {writeContext}
+                  </Target>
+                </Project>
+                """);
+            var builder = new MsBuildProjectContextBuilder(projectPath, directory.FullName);
+
+            var exception = Assert.Throws<InvalidOperationException>(() => builder.Build());
+
+            Assert.StartsWith("Failed to read the BuildContext information.", exception.Message);
+            Assert.Contains("warning SCAF0002: Project context is unavailable.", exception.Message);
+            Assert.NotNull(exception.InnerException);
+        }
+        finally
+        {
+            DeleteTestOutput(directory, outputPathFile);
+        }
+    }
+
     [Fact]
     public void BuildTracesMsBuildOutputOnSuccess()
     {
@@ -54,7 +93,7 @@ public class MsBuildProjectContextBuilderTests
                   <Target Name="EvaluateProjectInfoForCodeGeneration">
                     <Message Text="Project evaluation ran." Importance="high" />
                     <WriteLinesToFile File="$(MSBuildProjectDirectory)/output-path.txt" Lines="$(OutputFile)" />
-                    <WriteLinesToFile File="$(OutputFile)" Lines='{ "ProjectName": "Diagnostic" }' />
+                    <WriteLinesToFile File="$(OutputFile)" Lines='{ "ProjectName": "Diagnostic", "ProjectFullPath": "Diagnostic.proj" }' />
                   </Target>
                 </Project>
                 """);
@@ -68,12 +107,17 @@ public class MsBuildProjectContextBuilderTests
         }
         finally
         {
-            if (File.Exists(outputPathFile))
-            {
-                File.Delete(File.ReadAllText(outputPathFile).Trim());
-            }
-
-            directory.Delete(recursive: true);
+            DeleteTestOutput(directory, outputPathFile);
         }
+    }
+
+    private static void DeleteTestOutput(DirectoryInfo directory, string outputPathFile)
+    {
+        if (File.Exists(outputPathFile))
+        {
+            File.Delete(File.ReadAllText(outputPathFile).Trim());
+        }
+
+        directory.Delete(recursive: true);
     }
 }

@@ -55,15 +55,28 @@ namespace Microsoft.Extensions.ProjectModel
                 .OnOutputLine(o => output.Add(o))
                 .Execute();
 
+            string WithDiagnostics(string message) => errors.Count > 0 || output.Count > 0
+                ? message + Environment.NewLine + string.Join(Environment.NewLine, errors.Concat(output))
+                : message;
+
             if (result.ExitCode != 0)
             {
-                var message = $"Failed to get Project Context for {_projectPath}.";
-                if (errors.Count > 0 || output.Count > 0)
-                {
-                    message += Environment.NewLine + string.Join(Environment.NewLine, errors.Concat(output));
-                }
+                throw new InvalidOperationException(WithDiagnostics($"Failed to get Project Context for {_projectPath}."));
+            }
 
-                throw new InvalidOperationException(message);
+            CommonProjectContext buildContext;
+            try
+            {
+                var info = File.ReadAllText(tmpFile);
+                buildContext = JsonConvert.DeserializeObject<CommonProjectContext>(info);
+                if (buildContext == null || string.IsNullOrWhiteSpace(buildContext.ProjectFullPath))
+                {
+                    throw new JsonSerializationException("BuildContext does not contain a project path.");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                throw new InvalidOperationException(WithDiagnostics("Failed to read the BuildContext information."), ex);
             }
 
             foreach (var line in output.Concat(errors))
@@ -71,18 +84,7 @@ namespace Microsoft.Extensions.ProjectModel
                 logger.LogMessage(line, LogMessageLevel.Trace);
             }
 
-            try
-            {
-                var info = File.ReadAllText(tmpFile);
-
-                var buildContext = JsonConvert.DeserializeObject<CommonProjectContext>(info);
-
-                return buildContext;
-            }
-            catch (Exception ex)
-            {
-                throw new InvalidOperationException("Failed to read the BuildContext information.", ex);
-            }
+            return buildContext;
         }
     }
 }

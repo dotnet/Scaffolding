@@ -3,6 +3,7 @@ using Microsoft.DotNet.Scaffolding.Core.CommandLine;
 using Microsoft.DotNet.Scaffolding.Core.Model;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.Extensions.Logging;
+using NuGet.Versioning;
 
 namespace Microsoft.DotNet.Scaffolding.Core.Steps;
 
@@ -55,7 +56,12 @@ internal class AddPackagesStep : ScaffoldStep
         {
             string? packageVersion = null;
             Package resolvedPackage = package;
-            if (package.IsVersionRequired && !Prerelease)
+            if (package.IsVersionRequired && package.PackageVersion is null && !string.IsNullOrEmpty(package.MajorVersionAnchorPackage))
+            {
+                packageVersion = await ResolveAnchoredVersionAsync(package, package.MajorVersionAnchorPackage);
+            }
+
+            if (packageVersion is null && package.IsVersionRequired && !Prerelease)
             {
                 resolvedPackage = await package.WithResolvedVersionAsync(targetFramework, _nugetVersionHelper, ProjectPath, _logger);
                 packageVersion = resolvedPackage.PackageVersion;
@@ -80,12 +86,13 @@ internal class AddPackagesStep : ScaffoldStep
             }
 
             // Add the package to the project
+            // An explicit version cannot be combined with --prerelease.
             if (!DotnetCommands.AddPackage(
                 packageName: resolvedPackage.Name,
                 logger: _logger,
                 projectFile: ProjectPath,
                 packageVersion: packageVersion,
-                includePrerelease: Prerelease))
+                includePrerelease: Prerelease && string.IsNullOrEmpty(packageVersion)))
             {
                 _logger.LogError("Failed to add package '{PackageName}' to '{ProjectPath}'.", resolvedPackage.Name, ProjectPath);
                 return false;
@@ -93,5 +100,31 @@ internal class AddPackagesStep : ScaffoldStep
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Resolves the latest version of <paramref name="package"/> that shares the major version of the anchor
+    /// package as resolved in the project, so companion packages stay within the anchor's dependency constraints.
+    /// </summary>
+    private async Task<string?> ResolveAnchoredVersionAsync(Package package, string anchorPackage)
+    {
+        NuGetVersion? anchorVersion = DotnetCommands.GetResolvedPackageVersion(ProjectPath, anchorPackage, _logger);
+        if (anchorVersion is null)
+        {
+            _logger.LogDebug("Could not determine the resolved version of '{AnchorPackage}'; using default version resolution for '{PackageName}'.", anchorPackage, package.Name);
+            return null;
+        }
+
+        NuGetVersion? version = await _nugetVersionHelper.GetLatestVersionForMajorAsync(
+            package.Name,
+            anchorVersion.Major,
+            includePrerelease: anchorVersion.IsPrerelease,
+            Path.GetDirectoryName(ProjectPath));
+        if (version is null)
+        {
+            _logger.LogDebug("No version of '{PackageName}' matches major version {MajorVersion} of '{AnchorPackage}'; using default version resolution.", package.Name, anchorVersion.Major, anchorPackage);
+        }
+
+        return version?.ToNormalizedString();
     }
 }

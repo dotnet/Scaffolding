@@ -79,7 +79,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
             serviceProvider.Add<IApplicationInfo>(applicationInfo);
             serviceProvider.Add<ICodeGenAssemblyLoadContext>(new DefaultAssemblyLoadContext());
 
-            serviceProvider.Add<CodeAnalysis.Workspace>(new RoslynWorkspace(projectInformation, projectInformation.Configuration));
+            serviceProvider.Add<CodeAnalysis.Workspace>(new RoslynWorkspace(projectInformation, projectInformation.Configuration, _logger));
         }
 
         private void AddCodeGenerationServices(ServiceProvider serviceProvider)

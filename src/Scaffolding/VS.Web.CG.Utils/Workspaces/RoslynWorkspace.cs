@@ -7,9 +7,13 @@ using System.IO;
 using System.Linq;
 using System.Reflection.PortableExecutable;
 using System.Text;
+using System.Threading;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Host.Mef;
 using Microsoft.CodeAnalysis.Text;
+using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using PInfo = Microsoft.CodeAnalysis.ProjectInfo;
 
@@ -24,12 +28,24 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
         };
 
         private Dictionary<string, AssemblyMetadata> _cache = new Dictionary<string, AssemblyMetadata>();
+        private readonly ILogger _logger;
+        private readonly AnalyzerAssemblyLoader _analyzerLoader;
 
         public RoslynWorkspace(IProjectContext projectInformation,
             string configuration = "debug")
+            : this(projectInformation, configuration, logger: null)
+        {
+        }
+
+        // The logger receives source generator load failures, which Roslyn otherwise hides.
+        public RoslynWorkspace(IProjectContext projectInformation,
+            string configuration,
+            ILogger logger)
             : base(MefHostServices.DefaultHost, "Custom")
         {
             Requires.NotNull(projectInformation, nameof(projectInformation));
+            _logger = logger;
+            _analyzerLoader = new AnalyzerAssemblyLoader(ReportSourceGeneratorFailure);
             var id = AddProject(projectInformation, configuration);
             // Since we have resolved all references, we can directly use them as MetadataReferences.
             // Trying to get ProjectReferences manually might lead to problems when the projects have circular dependency.
@@ -44,6 +60,149 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
             }
 
             AddMetadataReferences(projectInformation, id);
+            AddSourceGeneratorInputs(projectInformation as CommonProjectContext, id);
+        }
+
+        // Preprocessor symbols and language version affect both parsing and source generator output.
+        private static CSharpParseOptions GetParseOptions(IProjectContext context)
+        {
+            if (context is not CommonProjectContext commonContext)
+            {
+                return null;
+            }
+
+            var symbols = commonContext.DefineConstants?
+                .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => s.Trim())
+                .Where(s => s.Length > 0)
+                .ToArray();
+            var parsed = LanguageVersionFacts.TryParse(commonContext.LangVersion, out var languageVersion);
+
+            if ((symbols is null || symbols.Length == 0) && !parsed)
+            {
+                return null;
+            }
+
+            return new CSharpParseOptions(parsed ? languageVersion : LanguageVersion.Default, preprocessorSymbols: symbols);
+        }
+
+        // Run source generators once and add their output to the workspace compilation so generator
+        // diagnostics correspond to the same run that produced the scaffolding symbols.
+        private void AddSourceGeneratorInputs(CommonProjectContext context, ProjectId id)
+        {
+            if (context is null)
+            {
+                return;
+            }
+
+            var analyzerReferences = new List<AnalyzerFileReference>();
+            if (context.Analyzers != null)
+            {
+                foreach (var analyzerPath in context.Analyzers.Where(p => File.Exists(p) && !IsExcludedAnalyzer(p)))
+                {
+                    var reference = new AnalyzerFileReference(analyzerPath, _analyzerLoader);
+                    reference.AnalyzerLoadFailed += OnAnalyzerLoadFailed;
+                    analyzerReferences.Add(reference);
+                }
+            }
+
+            if (context.AdditionalFiles != null)
+            {
+                foreach (var file in context.AdditionalFiles.Where(File.Exists))
+                {
+                    OnAdditionalDocumentAdded(CreateDocumentInfo(id, file));
+                }
+            }
+
+            if (context.AnalyzerConfigFiles != null)
+            {
+                foreach (var file in context.AnalyzerConfigFiles.Where(File.Exists))
+                {
+                    OnAnalyzerConfigDocumentAdded(CreateDocumentInfo(id, file));
+                }
+            }
+
+            if (analyzerReferences.Count > 0)
+            {
+                RunSourceGenerators(id, analyzerReferences);
+            }
+        }
+
+        private void RunSourceGenerators(ProjectId id, IEnumerable<AnalyzerFileReference> analyzerReferences)
+        {
+            var project = CurrentSolution.GetProject(id);
+            var generators = analyzerReferences.SelectMany(r => r.GetGenerators(project.Language)).ToArray();
+            if (generators.Length == 0)
+            {
+                return;
+            }
+
+            var compilation = project
+                .GetCompilationAsync(CancellationToken.None)
+                .GetAwaiter()
+                .GetResult();
+            var driver = CSharpGeneratorDriver.Create(
+                    generators,
+                    project.AnalyzerOptions.AdditionalFiles,
+                    project.ParseOptions as CSharpParseOptions,
+                    project.AnalyzerOptions.AnalyzerConfigOptionsProvider)
+                .RunGenerators(compilation);
+            var runResult = driver.GetRunResult();
+
+            foreach (var diagnostic in runResult.Diagnostics.Where(d =>
+                d.Id == "CS8784" || d.Id == "CS8785" || d.Severity == DiagnosticSeverity.Error))
+            {
+                ReportSourceGeneratorFailure(diagnostic.ToString());
+            }
+
+            foreach (var generatedSource in runResult.Results.SelectMany(result => result.GeneratedSources))
+            {
+                var loader = TextLoader.From(TextAndVersion.Create(
+                    generatedSource.SourceText,
+                    VersionStamp.Create(),
+                    generatedSource.HintName));
+                var document = DocumentInfo.Create(
+                    DocumentId.CreateNewId(id),
+                    generatedSource.HintName,
+                    filePath: generatedSource.HintName,
+                    loader: loader);
+                OnDocumentAdded(document);
+            }
+        }
+
+        private void OnAnalyzerLoadFailed(object sender, AnalyzerLoadFailureEventArgs e)
+        {
+            // Analyzer-only assemblies legitimately contain no generators.
+            if (e.ErrorCode == AnalyzerLoadFailureEventArgs.FailureErrorCode.NoAnalyzers)
+            {
+                return;
+            }
+
+            var analyzerPath = (sender as AnalyzerFileReference)?.FullPath;
+            var typeName = string.IsNullOrEmpty(e.TypeName) ? string.Empty : $" (type '{e.TypeName}')";
+            ReportSourceGeneratorFailure(
+                $"Unable to load source generator '{analyzerPath}'{typeName}: {e.Exception?.Message ?? e.Message}");
+        }
+
+        private void ReportSourceGeneratorFailure(string message)
+        {
+            // Error level: ConsoleLogger does not print warnings, and generated code from this generator will be missing.
+            _logger?.LogMessage(message, LogMessageLevel.Error);
+        }
+
+        // The Razor SDK generator compiles .cshtml/.razor files. Scaffolding never relied on those generated
+        // types, and running it here would only add cost and risk to the in-memory compilation.
+        private static bool IsExcludedAnalyzer(string analyzerPath)
+        {
+            var segment = Path.DirectorySeparatorChar + "Microsoft.NET.Sdk.Razor" + Path.DirectorySeparatorChar;
+            return analyzerPath.Contains(segment, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static DocumentInfo CreateDocumentInfo(ProjectId projectId, string file)
+        {
+            var sourceText = SourceText.From(File.ReadAllText(file), Encoding.UTF8);
+            var loader = TextLoader.From(TextAndVersion.Create(sourceText, VersionStamp.Create(), file));
+            return DocumentInfo.Create(DocumentId.CreateNewId(projectId), Path.GetFileName(file), filePath: file, loader: loader);
         }
 
         private ProjectId AddProject(ProjectReferenceInformation referenceInfo, string configuration)
@@ -80,7 +239,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
                 context.ProjectName,
                 context.AssemblyName,
                 LanguageNames.CSharp,
-                fullPath);
+                fullPath,
+                parseOptions: GetParseOptions(context));
 
             OnProjectAdded(projectInfo);
             foreach (var file in context.CompilationItems)

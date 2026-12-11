@@ -18,8 +18,20 @@ Outputs the Project Information needed for CodeGeneration to a file.
       $(EvaluateProjectInfoForCodeGenerationDependsOn);
       ResolveReferences;
       ResolveProjectReferences;
+      _SkipCompilerExecutionForCodeGeneration;
+      Compile;
     </EvaluateProjectInfoForCodeGenerationDependsOn>
   </PropertyGroup>
+
+  <!--
+    Run Compile like a Visual Studio design-time build: targets hooked before BeforeCompile/CoreCompile
+    contribute their compiler inputs and options, but the compiler itself does not run.
+  -->
+  <Target Name="_SkipCompilerExecutionForCodeGeneration">
+    <PropertyGroup>
+      <SkipCompilerExecution>true</SkipCompilerExecution>
+    </PropertyGroup>
+  </Target>
 
   <PropertyGroup>
     <EvaluateProjectInfoForCodeGenerationAssemblyPath>$(MSBuildThisFileDirectory)..\toolassets\net9.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll</EvaluateProjectInfoForCodeGenerationAssemblyPath>
@@ -51,6 +63,11 @@ Outputs the Project Information needed for CodeGeneration to a file.
                           ProjectAssetsFile="$(ProjectAssetsFile)"
                           GeneratedImplicitNamespaceImportFile = "$(GeneratedImplicitNamespaceImportFile)"
                           Nullable = "$(Nullable)"
+                          Analyzers = "@(Analyzer)"
+                          AdditionalFiles = "@(AdditionalFiles)"
+                          AnalyzerConfigFiles = "@(EditorConfigFiles)"
+                          DefineConstants = "$(DefineConstants)"
+                          LangVersion = "$(LangVersion)"
     />
  </Target>
 </Project>

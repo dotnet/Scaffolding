@@ -22,6 +22,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
         private const string PackageFoldersProperty = "packageFolders";
         private const string DependencyProperty = "dependencies";
         private const string TypeProperty = "type";
+        private static readonly StringComparer FilePathComparer =
+            Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         #region Inputs
         [Build.Framework.Required]
         public string OutputFile { get; set; }
@@ -86,6 +88,17 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
 
         //not required as it might not get a value (fails if required and value not present).
         public string Nullable { get; set; }
+
+        // Source generator inputs. Optional so older or customized targets continue to work.
+        public ITaskItem[] Analyzers { get; set; }
+
+        public ITaskItem[] AdditionalFiles { get; set; }
+
+        public ITaskItem[] AnalyzerConfigFiles { get; set; }
+
+        public string DefineConstants { get; set; }
+
+        public string LangVersion { get; set; }
         #endregion
 
         public override bool Execute()
@@ -113,7 +126,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 TargetFramework = this.TargetFramework,
                 TargetFrameworkMoniker = this.TargetFrameworkMoniker,
                 GeneratedImplicitNamespaceImportFile = this.GeneratedImplicitNamespaceImportFile,
-                Nullable = this.Nullable
+                Nullable = this.Nullable,
+                Analyzers = GetFullPaths(this.Analyzers),
+                AdditionalFiles = GetFullPaths(this.AdditionalFiles),
+                AnalyzerConfigFiles = GetFullPaths(this.AnalyzerConfigFiles),
+                DefineConstants = this.DefineConstants,
+                LangVersion = this.LangVersion
             };
 
             var projectReferences = msBuildContext.ProjectReferences;
@@ -135,6 +153,20 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             return ProjectReferenceInformationProvider.GetProjectReferenceInformation(
                 rootProjectFullpath,
                 projectReferences);
+        }
+
+        private static IEnumerable<string> GetFullPaths(ITaskItem[] items)
+        {
+            if (items is null)
+            {
+                return Enumerable.Empty<string>();
+            }
+
+            return items
+                .Select(i => i.GetMetadata("FullPath"))
+                .Where(p => !string.IsNullOrEmpty(p))
+                .Distinct(FilePathComparer)
+                .ToList();
         }
 
         private IEnumerable<ResolvedReference> GetCompilationAssemblies(ITaskItem[] resolvedReferences)

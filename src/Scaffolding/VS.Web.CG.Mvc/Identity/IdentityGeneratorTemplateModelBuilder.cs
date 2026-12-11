@@ -542,6 +542,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 
         private void ValidateCommandLine(IdentityGeneratorCommandLineModel model)
         {
+            model.DatabaseProviderString = ModelMetadataUtilities.ResolveDatabaseProviderOptions(model.DatabaseProviderString, model.UseSqlite);
+
             var errorStrings = new List<string>();
             if (!string.IsNullOrEmpty(model.UserClass) && !RoslynUtilities.IsValidNamespace(model.UserClass))
             {

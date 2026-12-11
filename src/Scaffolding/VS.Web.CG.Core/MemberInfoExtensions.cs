@@ -44,6 +44,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                     // code, is there a better way? One good thing is we have unit tests to cover this now.
                     Name = (string)optionAttributeData.GetNamedArgumentValue("Name"),
                     ShortName = (string)optionAttributeData.GetNamedArgumentValue("ShortName"),
+                    Alias = (string)optionAttributeData.GetNamedArgumentValue("Alias"),
                     DefaultValue = optionAttributeData.GetNamedArgumentValue("DefaultValue"),
                     Description = (string)optionAttributeData.GetNamedArgumentValue("Description"),
                 };

@@ -17,4 +17,21 @@
     <ProjectReference Include="$(RepoRoot)src\Shared\Microsoft.DotNet.Scaffolding.Shared\Microsoft.DotNet.Scaffolding.Shared.csproj" />
   </ItemGroup>
 
+  <Target Name="CopyStandaloneScaffoldDependencies" AfterTargets="CopyFilesToOutputDirectory">
+    <!-- The test host uses ASP.NET Core's shared framework, but the CLI subprocess does not. -->
+    <ItemGroup>
+      <_ScaffoldOutput Include="@(_ResolvedProjectReferencePaths)" Condition="'%(Filename)' == 'dotnet-scaffold'" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_ScaffoldOutputDirectory>@(_ScaffoldOutput->'%(RootDir)%(Directory)')</_ScaffoldOutputDirectory>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_ScaffoldOutputDirectory)' != ''">
+      <_ScaffoldDependency Include="$(_ScaffoldOutputDirectory)*.dll" />
+      <_MissingScaffoldDependency Include="@(_ScaffoldDependency)" Condition="!Exists('$(TargetDir)%(Filename)%(Extension)')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_MissingScaffoldDependency)" DestinationFolder="$(TargetDir)">
+      <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
+    </Copy>
+  </Target>
+
 </Project>

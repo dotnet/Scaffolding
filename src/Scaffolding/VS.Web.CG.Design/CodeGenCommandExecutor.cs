@@ -54,20 +54,21 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
 
             try
             {
-                codeGenCommand.Execute(_codeGenArguments);
+                int exitCode = codeGenCommand.Execute(_codeGenArguments);
 
-                if (_isSimulationMode && simModeAction != null)
+                if (exitCode == 0 && _isSimulationMode && simModeAction != null)
                 {
                     simModeAction.Invoke(SimulationModeFileSystem.Instance.FileSystemChanges);
                 }
+
+                return exitCode;
             }
             catch (InvalidOperationException ioe)
             {
                 _logger.LogMessage(ioe.Message, LogMessageLevel.Error);
                 _logger.LogMessage(ioe.StackTrace, LogMessageLevel.Trace);
+                return 1;
             }
-
-            return 0;
         }
 
         private void AddFrameworkServices(ServiceProvider serviceProvider, IProjectContext projectInformation)

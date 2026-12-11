@@ -37,6 +37,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                 typeof(DetectBlazorWasmStep),
                 typeof(DotnetNewScaffolderStep),
                 typeof(EmptyControllerScaffolderStep),
+                typeof(IdentityNavigationStep),
                 typeof(NuGetVersionService),
                 typeof(RegisterAppStep),
                 typeof(UpdateAppAuthorizationStep),
@@ -378,6 +379,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
                 })
+                .WithStep<IdentityNavigationStep>()
                 .WithIdentityAddPackagesStep()
                 .WithIdentityDbContextStep()
                 .WithAspNetConnectionStringStep()

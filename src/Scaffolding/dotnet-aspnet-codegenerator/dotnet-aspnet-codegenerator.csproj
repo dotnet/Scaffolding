@@ -37,7 +37,7 @@
   <ItemGroup>
     <None Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Msbuild\Target\build\Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets" CopyToPublishDirectory="Always" Link="build\microsoft.visualstudio.web.codegeneration.tools.targets" />
     <None Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Msbuild\Target\buildMultiTargeting\Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets" CopyToPublishDirectory="Always" Link="buildMultiTargeting\microsoft.visualstudio.web.codegeneration.tools.targets" />
-    <None Include="$(ArtifactsBinDir)VS.Web.CG.Msbuild\$(Configuration)\net9.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll" CopyToPublishDirectory="Always" Link="toolassets\net9.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll" />
+    <None Include="$(ArtifactsBinDir)VS.Web.CG.Msbuild\$(Configuration)\net8.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll" CopyToPublishDirectory="Always" Link="toolassets\net8.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll" />
     <None Include="$(RepoRoot)src\Scaffolding\README.md" Pack="true" PackagePath="\"/>
   </ItemGroup>
 
@@ -58,7 +58,7 @@
 
   <Target Name="IncludeScaffoldingWorkers" BeforeTargets="AssignTargetPaths" Condition="'$(DesignTimeBuild)' != 'true'">
     <MSBuild Projects="..\VS.Web.CG.Msbuild\VS.Web.CG.Msbuild.csproj" Targets="Build"
-             Properties="TargetFramework=net9.0"
+             Properties="TargetFramework=net8.0"
              RemoveProperties="RuntimeIdentifier;SelfContained;PublishDir;NoBuild"
              Condition="'$(NoBuild)' != 'true'" />
     <MSBuild Projects="..\VS.Web.CG.Design\VS.Web.CG.Design.csproj" Targets="Build"

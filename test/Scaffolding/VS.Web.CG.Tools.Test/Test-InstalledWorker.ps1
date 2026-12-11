@@ -4,7 +4,9 @@
 param(
     [Parameter(Mandatory)][string] $LocalFeed,
     [Parameter(Mandatory)][string] $Version,
-    [string] $MismatchedDesignVersion = '10.0.2'
+    [string] $MismatchedDesignVersion,
+    [ValidateSet('net8.0', 'net10.0')][string] $Framework = 'net10.0',
+    [string] $SdkVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +18,12 @@ $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) ("scaffolding-worker-" + [guid]::NewGuid())
 $oldTrace = $env:DOTNET_HOST_TRACE
 $oldTraceFile = $env:DOTNET_HOST_TRACEFILE
+$oldCorehostTrace = $env:COREHOST_TRACE
+$oldCorehostTraceFile = $env:COREHOST_TRACEFILE
 $oldNodeReuse = $env:MSBUILDDISABLENODEREUSE
+if (!$MismatchedDesignVersion) {
+    $MismatchedDesignVersion = if ($Framework -eq 'net8.0') { '8.0.7' } else { '10.0.2' }
+}
 
 function Invoke-Dotnet {
     dotnet @args
@@ -36,17 +43,18 @@ function Get-ProjectWorker($packageVersion) {
         throw "The application did not resolve $designPackage $packageVersion."
     }
     foreach ($folder in $assets.packageFolders.PSObject.Properties.Name) {
-        $candidate = Join-Path $folder "$($package.Value.path)/lib/net10.0/$worker"
+        $candidate = Join-Path $folder "$($package.Value.path)/lib/$Framework/$worker"
         if (Test-Path -LiteralPath $candidate) { return $candidate }
     }
-    throw "The resolved Design package does not contain a .NET 10 worker."
+    throw "The resolved Design package does not contain a $Framework worker."
 }
 
 function Invoke-Scaffolding($controller, $trace) {
     $env:DOTNET_HOST_TRACE = '1'
     $env:DOTNET_HOST_TRACEFILE = $trace
+    $env:COREHOST_TRACE = '1'
+    $env:COREHOST_TRACEFILE = $trace
     try {
-        $env:MSBUILDDISABLENODEREUSE = '1'
         # Windows PowerShell turns redirected native stderr into nonterminating errors.
         $ErrorActionPreference = 'Continue'
         $lines = & $tool controller -name $controller --no-build 2>&1
@@ -55,6 +63,8 @@ function Invoke-Scaffolding($controller, $trace) {
     finally {
         $env:DOTNET_HOST_TRACE = $oldTrace
         $env:DOTNET_HOST_TRACEFILE = $oldTraceFile
+        $env:COREHOST_TRACE = $oldCorehostTrace
+        $env:COREHOST_TRACEFILE = $oldCorehostTraceFile
     }
 }
 
@@ -68,9 +78,20 @@ foreach ($id in 'dotnet-aspnet-codegenerator', $designPackage) {
 New-Item -ItemType Directory -Path $root | Out-Null
 Push-Location $root
 try {
-    Copy-Item -LiteralPath (Join-Path $repo 'global.json') -Destination $root
+    $env:MSBUILDDISABLENODEREUSE = '1'
+    if ($SdkVersion) {
+        @{ sdk = @{ version = $SdkVersion; rollForward = 'disable' } } |
+            ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $root 'global.json')
+    }
+    else {
+        Copy-Item -LiteralPath (Join-Path $repo 'global.json') -Destination $root
+    }
+    Invoke-Dotnet --version
     $toolPath = Join-Path $root 'tools'
-    Invoke-Dotnet tool install dotnet-aspnet-codegenerator --tool-path $toolPath --source $feed --version $Version
+    # --add-source is available in SDK 8; clear other sources for the tool install.
+    $toolConfig = Join-Path $root 'tool.NuGet.config'
+    '<configuration><packageSources><clear /></packageSources></configuration>' | Set-Content -LiteralPath $toolConfig
+    Invoke-Dotnet tool install dotnet-aspnet-codegenerator --tool-path $toolPath --add-source $feed --configfile $toolConfig --version $Version
     $tool = (Get-Command (Join-Path $toolPath 'dotnet-aspnet-codegenerator')).Source
     [xml] $config = Get-Content (Join-Path $repo 'NuGet.config') -Raw
     foreach ($source in @{ key = 'local-scaffolding'; value = $feed }, @{ key = 'nuget.org'; value = 'https://api.nuget.org/v3/index.json' }) {
@@ -82,7 +103,24 @@ try {
     $config.Save((Join-Path $root 'NuGet.config'))
 
     $app = Join-Path $root 'WorkerTestApp'
-    Invoke-Dotnet new mvc --framework net10.0 --output $app --no-restore
+    New-Item -ItemType Directory -Path $app | Out-Null
+    @"
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>$Framework</TargetFramework>
+  </PropertyGroup>
+</Project>
+"@ | Set-Content -LiteralPath (Join-Path $app 'WorkerTestApp.csproj')
+    @'
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddControllersWithViews();
+var app = builder.Build();
+app.MapDefaultControllerRoute();
+app.Run();
+'@ | Set-Content -LiteralPath (Join-Path $app 'Program.cs')
     Set-Location $app
     Invoke-Dotnet add package $designPackage --version $Version --no-restore
     Invoke-Dotnet build --nologo
@@ -97,9 +135,9 @@ try {
         throw 'The installed bundled worker did not generate the controller.'
     }
     $installedWorkerPattern = '^Launch host:.* app: (?:' + [regex]::Escape('\\?\') + ')?(' + [regex]::Escape($toolPath) +
-        '[/\\].+[/\\]workers[/\\]net10\.0[/\\]' + [regex]::Escape($worker) + '),'
+        '[/\\].+[/\\]workers[/\\]' + [regex]::Escape($Framework) + '[/\\]' + [regex]::Escape($worker) + '),'
     $launch = Select-String -LiteralPath $trace -Pattern $installedWorkerPattern | Select-Object -First 1
-    if (!$launch) { throw 'The .NET 10 worker was not launched from the installed tool.' }
+    if (!$launch) { throw "The $Framework worker was not launched from the installed tool." }
     $bundledWorker = Get-Item -LiteralPath $launch.Matches[0].Groups[1].Value
     $driver = Join-Path $bundledWorker.Directory.Parent.Parent.FullName 'dotnet-aspnet-codegenerator.dll'
     if ((Get-ProductVersion $driver) -cne $Version -or (Get-ProductVersion $bundledWorker.FullName) -cne $Version) {

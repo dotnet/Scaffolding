@@ -2,6 +2,8 @@
 
 ASP.NET scaffolding generates boilerplate code for web apps to speed up development.
 
+If MSBuild fails while evaluating the project or doesn't produce a valid project context, `dotnet aspnet-codegenerator` includes the MSBuild diagnostics in the reported error. Set `codegen_trace=1` to also see MSBuild output from successful project evaluations.
+
 For more information on ASP.NET scaffolding, see the following tutorials:
 
 * [Add a model to an ASP.NET Core MVC app](https://docs.microsoft.com/aspnet/core/tutorials/first-mvc-app/adding-model)

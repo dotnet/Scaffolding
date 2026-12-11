@@ -287,7 +287,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                 }
 
                 return new MsBuildProjectContextBuilder(projectFileFinder.ProjectFilePath, CodeGenerationTargetsLocation, configuration)
-                    .Build();
+                    .Build(Logger);
             }
 
             throw new InvalidOperationException(string.Format(Resources.InvalidMsBuildProjectFile, projectFileFinder.ProjectFilePath));

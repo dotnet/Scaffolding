@@ -4,6 +4,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.Extensions.Internal;
 using Newtonsoft.Json;
@@ -33,7 +35,9 @@ namespace Microsoft.Extensions.ProjectModel
             _targetLocation = targetsLocation;
         }
 
-        public IProjectContext Build()
+        public IProjectContext Build() => Build(new ConsoleLogger());
+
+        internal IProjectContext Build(ILogger logger)
         {
             var errors = new List<string>();
             var output = new List<string>();
@@ -51,33 +55,36 @@ namespace Microsoft.Extensions.ProjectModel
                 .OnOutputLine(o => output.Add(o))
                 .Execute();
 
+            string WithDiagnostics(string message) => errors.Count > 0 || output.Count > 0
+                ? message + Environment.NewLine + string.Join(Environment.NewLine, errors.Concat(output))
+                : message;
+
             if (result.ExitCode != 0)
             {
-                throw CreateProjectContextCreationFailedException(_projectPath, errors);
+                throw new InvalidOperationException(WithDiagnostics($"Failed to get Project Context for {_projectPath}."));
             }
+
+            CommonProjectContext buildContext;
             try
             {
                 var info = File.ReadAllText(tmpFile);
-
-                var buildContext = JsonConvert.DeserializeObject<CommonProjectContext>(info);
-
-                return buildContext;
+                buildContext = JsonConvert.DeserializeObject<CommonProjectContext>(info);
+                if (buildContext == null || string.IsNullOrWhiteSpace(buildContext.ProjectFullPath))
+                {
+                    throw new JsonSerializationException("BuildContext does not contain a project path.");
+                }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
-                throw new InvalidOperationException("Failed to read the BuildContext information.", ex);
+                throw new InvalidOperationException(WithDiagnostics("Failed to read the BuildContext information."), ex);
             }
-        }
 
-        private Exception CreateProjectContextCreationFailedException(string _projectPath, List<string> errors)
-        {
-            var errorMsg = $"Failed to get Project Context for {_projectPath}.";
-            if (errors != null)
+            foreach (var line in output.Concat(errors))
             {
-                errorMsg += $"{Environment.NewLine} {string.Join(Environment.NewLine, errors)} ";
+                logger.LogMessage(line, LogMessageLevel.Trace);
             }
 
-            return new InvalidOperationException(errorMsg);
+            return buildContext;
         }
     }
 }

@@ -1,6 +1,19 @@
 New and improved scaffolding experience. 
 More details coming soon!
 
+### Identity navigation
+
+MVC and Razor Pages Identity scaffolding creates a missing `_LoginPartial.cshtml`
+beside the application's shared layout, preserving any existing login partial.
+If the layout does not already render it, `--overwrite` is required to insert
+`<partial name="_LoginPartial" />` inside the standard collapsible navigation bar.
+Login links follow the navigation list for normal flex rows and precede it for
+`flex-sm-row-reverse` layouts, keeping them inside the mobile menu.
+
+Missing or unsupported layouts fail before installing packages or generating
+Identity files. Add the partial inside a custom layout's navigation manually before
+retrying; unsupported layouts are never rewritten. Blazor Identity is unchanged.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

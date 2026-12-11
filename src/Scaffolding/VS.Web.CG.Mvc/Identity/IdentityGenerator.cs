@@ -202,6 +202,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 _logger);
 
             var templateModel = await templateModelBuilder.ValidateAndBuild();
+            string layoutPath = null;
+            string updatedLayout = null;
+            if (!templateModel.GenerateLayout &&
+                !(templateModel is IdentityGeneratorTemplateModel2 model2 && model2.IsBlazorProject))
+            {
+                layoutPath = Path.Combine(Path.GetDirectoryName(_projectContext.ProjectFullPath), templateModel.Layout);
+                updatedLayout = IdentityHelper.GetLayoutWithLoginPartial(_fileSystem, layoutPath, commandlineModel.Force);
+            }
+
             EnsureFolderLayout(IdentityAreaName, templateModel);
             //Identity is not supported in minimal apps.
             var minimalApp = await ProjectModifierHelper.IsMinimalApp(new ModelTypesLocator(_workspace));
@@ -226,12 +235,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             await AddTemplateFiles(templateModel);
             await AddStaticFiles(templateModel);
 
-            if (!templateModel.GenerateLayout)
+            if (updatedLayout != null)
             {
-                IdentityHelper.AddLoginPartialToLayout(
-                    _fileSystem,
-                    Path.Combine(Path.GetDirectoryName(_projectContext.ProjectFullPath), templateModel.Layout),
-                    _logger);
+                _fileSystem.WriteAllText(layoutPath, updatedLayout);
             }
         }
 

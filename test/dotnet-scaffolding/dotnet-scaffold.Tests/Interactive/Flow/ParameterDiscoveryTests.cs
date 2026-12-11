@@ -11,7 +11,9 @@ using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Internal;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Commands;
 using Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Spectre.Console;
 using Spectre.Console.Flow;
@@ -23,6 +25,180 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 
 public class ParameterDiscoveryTests
 {
+    [Theory]
+    [InlineData(InteractivePickerType.ProjectPicker, "--project", "Project File", "Run 'dotnet scaffold' from a directory containing a .NET project", false)]
+    [InlineData(InteractivePickerType.ClassPicker, "--model", "Model Class", "No options were found for the required parameter", false)]
+    [InlineData(InteractivePickerType.ProjectPicker, "--project", "Project File", "Run 'dotnet scaffold' from a directory containing a .NET project", true)]
+    public async Task RequiredPicker_WithNoChoices_FailsWithoutPrompting(
+        InteractivePickerType pickerType, string name, string displayName, string expectedGuidance, bool hasStaleSolution)
+    {
+        var workingDirectory = Path.GetTempPath();
+        var environment = new Mock<IEnvironmentService>();
+        environment.SetupGet(x => x.CurrentDirectory).Returns(workingDirectory);
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.Setup(x => x.DirectoryExists(workingDirectory)).Returns(true);
+        fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, It.IsAny<string>(), It.IsAny<SearchOption>()))
+            .Returns(Array.Empty<string>());
+        if (hasStaleSolution)
+        {
+            var solution = Path.Combine(workingDirectory, "Stale.sln");
+            fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, "*.sln", SearchOption.TopDirectoryOnly))
+                .Returns(new[] { solution });
+            fileSystem.Setup(x => x.ReadAllText(solution))
+                .Returns("Project(\"{12345678-1234-1234-1234-123456789ABC}\") = \"Deleted\", \"Deleted\\Deleted.csproj\", \"{87654321-4321-4321-4321-CBA987654321}\"");
+        }
+        var step = new ParameterBasedFlowStep(
+            new Parameter { Name = name, DisplayName = displayName, Required = true, Type = CliTypes.String, PickerType = pickerType },
+            nextStep: null, environment.Object, fileSystem.Object, NullLogger.Instance);
+        var flow = new FlowRunner([step], new Dictionary<string, object>(), nonInteractive: false);
+
+        var result = await step.RunAsync(flow.Context, CancellationToken.None);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains(displayName, result.Message);
+        Assert.Contains(expectedGuidance, result.Message);
+    }
+
+    [Fact]
+    public void ProjectDiscovery_KeepsExistingSolutionReferenceWhenAnotherIsMissing()
+    {
+        var root = Path.GetTempPath();
+        var workingDirectory = Path.Combine(root, "Solutions");
+        var solution = Path.Combine(workingDirectory, "Mixed.sln");
+        var existingProject = Path.Combine(root, "Projects", "App.csproj");
+        var environment = new Mock<IEnvironmentService>();
+        environment.SetupGet(x => x.CurrentDirectory).Returns(workingDirectory);
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.Setup(x => x.DirectoryExists(workingDirectory)).Returns(true);
+        fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, "*.csproj", SearchOption.AllDirectories))
+            .Returns(Array.Empty<string>());
+        fileSystem.Setup(x => x.EnumerateFiles(workingDirectory, "*.sln", SearchOption.TopDirectoryOnly))
+            .Returns(new[] { solution });
+        fileSystem.Setup(x => x.ReadAllText(solution)).Returns("""
+            Project("{12345678-1234-1234-1234-123456789ABC}") = "App", "Deleted\App.csproj", "{87654321-4321-4321-4321-CBA987654321}"
+            EndProject
+            Project("{12345678-1234-1234-1234-123456789ABC}") = "App", "..\Projects\App.csproj", "{87654321-4321-4321-4321-CBA987654322}"
+            EndProject
+            """);
+        fileSystem.Setup(x => x.FileExists(existingProject)).Returns(true);
+        var discovery = new ParameterDiscovery(
+            new Parameter { Name = "--project", DisplayName = "Project File", Required = true, Type = CliTypes.String },
+            fileSystem.Object, environment.Object);
+
+        var project = Assert.Single(discovery.GetProjectFiles());
+
+        Assert.Equal(existingProject, project.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RequiredCustomPicker_WithNoConfiguredChoices_ReportsFailure(bool hasEmptyCollection)
+    {
+        var parameter = new Parameter
+        {
+            Name = "--format",
+            DisplayName = "Output format",
+            Required = true,
+            Type = CliTypes.String,
+            PickerType = InteractivePickerType.CustomPicker,
+            CustomPickerValues = hasEmptyCollection ? [] : null
+        };
+        var step = new ParameterBasedFlowStep(parameter, nextStep: null,
+            Mock.Of<IEnvironmentService>(), Mock.Of<IFileSystem>(), NullLogger.Instance);
+        var flow = new FlowRunner([step], new Dictionary<string, object>(), nonInteractive: false);
+
+        var result = await step.RunAsync(flow.Context, CancellationToken.None);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains("No options were found for the required parameter 'Output format'.", result.Message);
+    }
+
+    [Theory]
+    [InlineData("entraIdUsernames")]
+    [InlineData("entraIdTenants")]
+    [InlineData("entraIdAppIds")]
+    public async Task EmptyEntraPicker_ReportsWhichRequiredParameterHasNoChoices(string propertyKey)
+    {
+        var options = new AspNetOptions();
+        var parameter = (propertyKey switch
+        {
+            "entraIdUsernames" => options.Username,
+            "entraIdTenants" => options.TenantId,
+            "entraIdAppIds" => options.ApplicationId,
+            _ => throw new ArgumentOutOfRangeException(nameof(propertyKey))
+        }).ToParameter();
+        var step = new ParameterBasedFlowStep(parameter, nextStep: null,
+            Mock.Of<IEnvironmentService>(), Mock.Of<IFileSystem>(), NullLogger.Instance);
+        var flow = new FlowRunner([step], new Dictionary<string, object> { [propertyKey] = new List<string>() },
+            nonInteractive: false);
+
+        var result = await step.RunAsync(flow.Context, CancellationToken.None);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains($"No options were found for the required parameter '{parameter.DisplayName}'.", result.Message);
+        Assert.Contains("Azure CLI", result.Message);
+    }
+
+    [Fact]
+    public void ExistingEntraApplicationPicker_DoesNotOfferSkipChoice()
+    {
+        var options = CreateApplicationOptions().Take(2).ToList();
+        var parameter = new AspNetOptions().ApplicationId.ToParameter();
+
+        var (result, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], parameter: parameter);
+
+        Assert.Same(options[0], result);
+        Assert.DoesNotContain("None", Assert.Single(frames));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OptionalPicker_AllowsSkippingWithoutDuplicateNoneOptions(bool hasNoneOption)
+    {
+        List<StepOption> options = hasNoneOption ? [new() { Name = "None", Value = string.Empty }] : [];
+
+        var (result, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], required: false);
+
+        Assert.Equal(string.Empty, result?.Value);
+        Assert.Single(Regex.Matches(Assert.Single(frames), "None"));
+    }
+
+    [Fact]
+    public void OptionalPicker_DistinguishesLiteralNoneFromSkipping()
+    {
+        List<StepOption> options = [new() { Name = "None", Value = "None" }];
+
+        var (literal, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], required: false);
+        var (skip, _) = ShowPicker(options, 80, 25, [ConsoleKey.DownArrow, ConsoleKey.Enter], required: false);
+
+        Assert.Equal("None", literal?.Value);
+        Assert.Equal(string.Empty, skip?.Value);
+        Assert.Single(Regex.Matches(Assert.Single(frames), "empty to skip parameter"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PopulatedOptionalPicker_PreservesFirstChoiceAndOffersOneSkipChoice(bool hasNoneOption)
+    {
+        var firstOption = new StepOption { Name = "SQL Server", Value = "sqlserver" };
+        List<StepOption> options = [firstOption, new() { Name = "SQLite", Value = "sqlite" }];
+        if (hasNoneOption)
+        {
+            options.Add(new StepOption { Name = "None", Value = string.Empty });
+        }
+
+        var (defaultResult, frames) = ShowPicker(options, 80, 25, [ConsoleKey.Enter], required: false);
+        var (skipResult, _) = ShowPicker(options, 80, 25,
+            [ConsoleKey.DownArrow, ConsoleKey.DownArrow, ConsoleKey.Enter], required: false);
+
+        Assert.Same(firstOption, defaultResult);
+        Assert.Single(Regex.Matches(Assert.Single(frames), "None"));
+        Assert.Equal(string.Empty, skipResult?.Value);
+    }
+
     [Theory]
     [InlineData(80, 25, 0)]
     [InlineData(80, 25, 60)]
@@ -108,20 +284,20 @@ public class ParameterDiscoveryTests
             })
             .ToList();
 
-    private static ParameterDiscovery CreateDiscovery() =>
+    private static ParameterDiscovery CreateDiscovery(bool required = true, Parameter? parameter = null) =>
         new(
-            new Parameter
+            parameter ?? new Parameter
             {
                 DisplayName = "Select Existing Application",
                 Name = "application",
-                Required = true,
+                Required = required,
                 Type = CliTypes.String
             },
             Mock.Of<IFileSystem>(),
             Mock.Of<IEnvironmentService>());
 
     private static (StepOption? Result, List<string> Frames) ShowPicker(
-        List<StepOption> options, int width, int height, ConsoleKey[] inputKeys)
+        List<StepOption> options, int width, int height, ConsoleKey[] inputKeys, bool required = true, Parameter? parameter = null)
     {
         using var output = new StringWriter();
         var realConsole = AnsiConsole.Create(new AnsiConsoleSettings
@@ -160,7 +336,7 @@ public class ParameterDiscoveryTests
                 realConsole.Write(renderable);
             });
 
-        var prompt = CreateDiscovery().CreateSelectionPrompt(
+        var prompt = CreateDiscovery(required, parameter).CreateSelectionPrompt(
             options, new FlowNavigation { Back = true, Exit = true }, console: console.Object);
         var result = prompt.Raw.Show(console.Object);
 

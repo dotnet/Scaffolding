@@ -1,6 +1,21 @@
 New and improved scaffolding experience. 
 More details coming soon!
 
+### Referenced EF controller types
+
+EF controller scaffolders accept namespace-qualified model and DbContext names
+from referenced projects. Generated controllers retain globally qualified type
+references, while action and variable names continue to use simple model names.
+Inaccessible referenced classes do not make an otherwise unique public type
+ambiguous. API controllers require a readable instance primary key, but do not
+reject a model for unrelated private or static properties.
+
+If MSBuild workspace loading fails, source discovery and validation share a
+fallback compilation using restored package compile assets from
+`obj\project.assets.json`. Restore the project before scaffolding; missing
+package assets are reported rather than silently accepting unresolved EF types.
+The fallback still discovers only the target project's source files.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

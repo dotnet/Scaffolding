@@ -3,6 +3,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.DotNet.Scaffolding.CodeModification.Helpers;
 using Microsoft.DotNet.Scaffolding.Roslyn.Services;
+using Microsoft.DotNet.Scaffolding.Roslyn.Extensions;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Microsoft.Extensions.Logging;
 
@@ -13,6 +14,153 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 /// </summary>
 internal static class ClassAnalyzers
 {
+    internal static ModelInfo? GetValidatedModelInfo(
+        ISymbol? symbol, string modelName, ILogger logger, Compilation consumer, bool validateAllProperties = true)
+    {
+        if (symbol is not null)
+        {
+            var modelInfo = GetModelClassInfo(symbol);
+            if (ValidateModelForCrudScaffolders(modelInfo, logger))
+            {
+                var consumedModel = GetConsumerType(symbol, consumer);
+                if (consumedModel is null)
+                {
+                    logger.LogError($"Unable to resolve model '{symbol.ToDisplayString()}' in the target project's compilation.");
+                    return null;
+                }
+                var properties = EfDbContextHelpers.GetModelProperties(consumedModel)?.AllModelProperties;
+                if (properties is not null && properties.Any(property =>
+                    (validateAllProperties || property.Name == modelInfo.PrimaryKeyName) &&
+                    (property.IsStatic || property.IsIndexer || property.GetMethod is null ||
+                    !consumer.IsSymbolAccessibleWithin(property.GetMethod, consumer.Assembly, consumedModel))))
+                {
+                    logger.LogError($"Model '{symbol.ToDisplayString()}' has properties that cannot be read from the target project.");
+                    return null;
+                }
+                modelInfo.ModelTypeReference = consumedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                return modelInfo;
+            }
+        }
+
+        logger.LogError($"Invalid {Constants.CliOptions.ModelCliOption} '{modelName}'");
+        return null;
+    }
+
+    internal static async Task<Compilation?> GetConsumerCompilationAsync(ProjectInfo projectInfo)
+    {
+        var project = (await projectInfo.CodeService!.GetWorkspaceAsync())?.CurrentSolution.GetProject(projectInfo.ProjectPath);
+        return project is null ? null : await project.GetCompilationAsync();
+    }
+
+    internal static bool TryResolveClass(
+        IEnumerable<ISymbol> classes, string name, Compilation consumer, ILogger logger, out INamedTypeSymbol? symbol)
+    {
+        var matches = classes.OfType<INamedTypeSymbol>().Where(candidate =>
+            (name.Contains('.') ? candidate.ToDisplayString() : candidate.Name).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        var local = matches.Where(candidate => candidate.ContainingAssembly.Identity.Equals(consumer.Assembly.Identity)).ToList();
+        if (local.Count > 0)
+        {
+            matches = [local[0]];
+        }
+        else if (matches.Count > 0)
+        {
+            matches.RemoveAll(candidate =>
+                GetConsumerType(candidate, consumer) is not INamedTypeSymbol consumedType ||
+                !consumer.IsSymbolAccessibleWithin(consumedType, consumer.Assembly));
+            if (matches.Count == 0)
+            {
+                symbol = null;
+                logger.LogError($"Type '{name}' is not accessible from the target project.");
+                return false;
+            }
+        }
+
+        symbol = null;
+        if (matches.Count > 1)
+        {
+            logger.LogError($"Ambiguous type '{name}'. Specify a namespace-qualified name.");
+            return false;
+        }
+        if (matches.Count == 0)
+        {
+            return true;
+        }
+
+        var selected = matches[0];
+        var consumedType = GetConsumerType(selected, consumer);
+        if (consumedType is null || !consumer.IsSymbolAccessibleWithin(consumedType, consumer.Assembly))
+        {
+            logger.LogError($"Type '{selected.ToDisplayString()}' is not accessible from the target project.");
+            return false;
+        }
+
+        symbol = selected;
+        return true;
+    }
+
+    private static INamedTypeSymbol? GetConsumerType(ISymbol symbol, Compilation consumer)
+    {
+        var assembly = symbol.ContainingAssembly.Identity.Equals(consumer.Assembly.Identity)
+            ? consumer.Assembly
+            : consumer.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(
+                candidate => candidate.Identity.Equals(symbol.ContainingAssembly.Identity));
+        return assembly?.GetTypeByMetadataName(symbol.ToDisplayString());
+    }
+
+    internal static bool ValidateControllerTypes(
+        INamedTypeSymbol model, INamedTypeSymbol context, Compilation consumer, DbContextInfo contextInfo, ILogger logger)
+    {
+        var consumedContext = GetConsumerType(context, consumer);
+        var consumedModel = GetConsumerType(model, consumer);
+        var efContext = consumer.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbContext");
+        var efSet = consumer.GetTypeByMetadataName("Microsoft.EntityFrameworkCore.DbSet`1");
+        var current = consumedContext;
+        while (current is not null && !SymbolEqualityComparer.Default.Equals(current, efContext))
+        {
+            current = current.BaseType;
+        }
+        if (current is null || consumedContext is null || consumedModel is null || efSet is null)
+        {
+            logger.LogError($"Type '{context.ToDisplayString()}' must derive from Microsoft.EntityFrameworkCore.DbContext.");
+            return false;
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (current = consumedContext; current is not null; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
+            {
+                if (!names.Add(member.Name) || member is not IPropertySymbol property ||
+                    property.Type is not INamedTypeSymbol propertyType ||
+                    !SymbolEqualityComparer.Default.Equals(propertyType.OriginalDefinition, efSet) ||
+                    !SymbolEqualityComparer.Default.Equals(propertyType.TypeArguments[0], consumedModel))
+                {
+                    continue;
+                }
+
+                if (property.IsStatic || property.IsIndexer || property.GetMethod is null ||
+                    !consumer.IsSymbolAccessibleWithin(property.GetMethod, consumer.Assembly, consumedContext))
+                {
+                    logger.LogError($"DbSet '{property.Name}' on '{context.ToDisplayString()}' must be readable from the target project.");
+                    return false;
+                }
+                contextInfo.EntitySetVariableName = property.Name;
+                contextInfo.NewDbSetStatement = null;
+                return true;
+            }
+        }
+
+        // A missing set can be inserted, but never over an existing member with that name.
+        if (names.Contains(model.Name))
+        {
+            logger.LogError($"Cannot add DbSet '{model.Name}' to '{context.ToDisplayString()}': the member name is already in use.");
+            return false;
+        }
+        contextInfo.EntitySetVariableName = model.Name;
+        contextInfo.NewDbSetStatement = $"public DbSet<{model.ToDisplayString()}> {model.Name} {{ get; set; }} = default!;";
+        return true;
+    }
+
     /// <summary>
     /// Gets information about a DbContext, either existing or to be created, including its name, path, namespace, and entity set variable.
     /// </summary>

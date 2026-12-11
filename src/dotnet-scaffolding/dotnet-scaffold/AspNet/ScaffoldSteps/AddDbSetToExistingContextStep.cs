@@ -1,10 +1,15 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 using System.Text.Json;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.DotNet.Scaffolding.CodeModification;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Core.Steps;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -14,9 +19,8 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
 /// Scaffold step that adds a missing DbSet property to an existing DbContext class.
 /// This is needed when a pre-existing DbContext is selected for CRUD scaffolding but does
 /// not yet contain a DbSet property for the model being scaffolded.
-/// Delegates the actual code modification to <see cref="CodeModificationStep"/> using its
-/// in-memory JSON config path, consistent with how all other code changes are applied in
-/// this project.
+/// EF controller contexts are edited through their exact source declaration and owning project.
+/// Other scaffolders retain the <see cref="CodeModificationStep"/> configuration path.
 /// </summary>
 internal class AddDbSetToExistingContextStep : ScaffoldStep
 {
@@ -48,6 +52,14 @@ internal class AddDbSetToExistingContextStep : ScaffoldStep
 
         string? dbContextPath = dbContextProperties.DbContextPath;
         string? dbSetStatement = dbContextProperties.DbSetStatement;
+
+        if (!string.IsNullOrWhiteSpace(dbSetStatement) &&
+            context.Properties.TryGetValue(nameof(EfControllerModel), out var controllerModel) &&
+            controllerModel is EfControllerModel efModel &&
+            efModel.DbContextInfo.RegistrationTypeName is not null)
+        {
+            return await AddControllerDbSetAsync(efModel, cancellationToken);
+        }
 
         // Only act when:
         //   The target file already exists on disk (existing context — new contexts are
@@ -93,6 +105,84 @@ internal class AddDbSetToExistingContextStep : ScaffoldStep
         }
 
         return result;
+    }
+
+    private async Task<bool> AddControllerDbSetAsync(EfControllerModel model, CancellationToken cancellationToken)
+    {
+        var path = model.DbContextInfo.DbContextClassPath;
+        var service = model.ProjectInfo.CodeService;
+        var modelName = model.ModelInfo.ModelFullName;
+        var name = model.DbContextInfo.EntitySetVariableName;
+        if (service is null || string.IsNullOrEmpty(path) || string.IsNullOrEmpty(modelName) || string.IsNullOrEmpty(name))
+        {
+            _logger.LogError("Cannot insert DbSet: the context source, model, or code service is unavailable.");
+            return false;
+        }
+        try
+        {
+            var solution = (await service.GetWorkspaceAsync())?.CurrentSolution;
+            var documents = solution?.GetDocumentIdsWithFilePath(path).Select(id => solution.GetDocument(id))
+                .OfType<Document>().ToList();
+            if (documents is null || documents.Count == 0 || !File.Exists(path))
+            {
+                _logger.LogError($"Cannot find the source document for DbContext '{path}'.");
+                return false;
+            }
+
+            // Resolve the declaration in its owning project, not by filename in the web project.
+            foreach (var document in documents)
+            {
+                var root = await document.GetSyntaxRootAsync(cancellationToken);
+                var semanticModel = await document.GetSemanticModelAsync(cancellationToken);
+                var declaration = root?.DescendantNodes().OfType<ClassDeclarationSyntax>().FirstOrDefault(candidate =>
+                    semanticModel?.GetDeclaredSymbol(candidate, cancellationToken)?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ==
+                    model.DbContextInfo.RegistrationTypeName);
+                if (declaration is null)
+                {
+                    continue;
+                }
+
+                var entityType = semanticModel!.Compilation.GetTypeByMetadataName(modelName);
+                if (entityType is null ||
+                    !semanticModel.Compilation.IsSymbolAccessibleWithin(entityType, semanticModel.Compilation.Assembly))
+                {
+                    _logger.LogError($"Model '{model.ModelInfo.ModelFullName}' is not accessible from DbContext project '{document.Project.FilePath}'.");
+                    return false;
+                }
+                if (declaration.Members.OfType<PropertyDeclarationSyntax>().Any(property => property.Identifier.ValueText == name))
+                {
+                    _logger.LogError($"Cannot insert DbSet '{name}' into '{path}': the member already exists.");
+                    return false;
+                }
+                var property = SyntaxFactory.ParseMemberDeclaration(
+                    $"public global::Microsoft.EntityFrameworkCore.DbSet<global::{modelName}> {name} {{ get; set; }} = default!;");
+                if (property is null || property.ContainsDiagnostics)
+                {
+                    _logger.LogError($"Cannot construct DbSet '{name}' for '{path}'.");
+                    return false;
+                }
+                var updated = document.WithSyntaxRoot(root!.ReplaceNode(declaration,
+                    declaration.AddMembers(property.WithAdditionalAnnotations(Formatter.Annotation))));
+                updated = await Formatter.FormatAsync(updated, Formatter.Annotation, cancellationToken: cancellationToken);
+                var expected = (await updated.GetTextAsync(cancellationToken)).ToString();
+                if (!service.TryApplyChanges(updated.Project.Solution) ||
+                    await File.ReadAllTextAsync(path, cancellationToken) != expected)
+                {
+                    _logger.LogError($"Failed to persist DbSet '{name}' in '{path}'.");
+                    return false;
+                }
+                _logger.LogInformation($"Added DbSet '{name}' to '{path}'.");
+                return true;
+            }
+
+            _logger.LogError($"Cannot find DbContext '{model.DbContextInfo.RegistrationTypeName}' in '{path}'.");
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            _logger.LogError(ex, "Failed to modify DbContext '{Path}': {Message}", path, ex.Message);
+            return false;
+        }
     }
 
     /// <summary>

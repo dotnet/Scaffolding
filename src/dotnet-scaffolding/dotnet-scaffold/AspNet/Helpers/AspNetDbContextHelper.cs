@@ -51,7 +51,8 @@ internal class AspNetDbContextHelper
 
             if (!string.IsNullOrEmpty(dbContextInfo.DbContextClassName))
             {
-                dbContextProperties.Add(Constants.CodeModifierPropertyConstants.DbContextName, dbContextInfo.DbContextClassName);
+                dbContextProperties.Add(Constants.CodeModifierPropertyConstants.DbContextName,
+                    dbContextInfo.RegistrationTypeName ?? dbContextInfo.DbContextClassName);
                 dbContextProperties.Add(Constants.CodeModifierPropertyConstants.ConnectionStringName, dbContextInfo.DbContextClassName);
             }
 

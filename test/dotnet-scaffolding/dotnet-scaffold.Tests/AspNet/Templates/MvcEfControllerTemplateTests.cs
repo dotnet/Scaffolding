@@ -5,8 +5,11 @@ using System.IO;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.DotNet.Scaffolding.TextTemplating;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 using AspNetProjectInfo = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.ProjectInfo;
@@ -27,6 +30,66 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Templates;
 /// </summary>
 public class MvcEfControllerTemplateTests
 {
+    [Theory]
+    [InlineData(9, false)]
+    [InlineData(10, false)]
+    [InlineData(11, false)]
+    [InlineData(9, true)]
+    [InlineData(10, true)]
+    [InlineData(11, true)]
+    public void QualifiedTypes_ResolveSelectedModelAndContextDespiteNameConflicts(int framework, bool api)
+    {
+        var declarations = CSharpSyntaxTree.ParseText("""
+            namespace Models
+            {
+                public class Blog { public int BlogId { get; set; } public string Url { get; set; } }
+                public class BloggingContext { }
+            }
+            namespace Data { public class Blog { } public class BloggingContext { } }
+            public class Blog { }
+            public class BloggingContext { }
+            """);
+        var compilation = CSharpCompilation.Create("App", new[] { declarations },
+            new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+        var modelInfo = ClassAnalyzers.GetValidatedModelInfo(
+            compilation.GetTypeByMetadataName("Models.Blog"), "Models.Blog", NullLogger.Instance, compilation);
+        Assert.NotNull(modelInfo);
+        var model = CreateBlogEfControllerModel(modelInfo);
+        model.DbContextInfo.DbContextNamespace = "Data";
+        model.DbContextInfo.RegistrationTypeName = "global::Data.BloggingContext";
+        ITextTransformation template = (framework, api) switch
+        {
+            (9, false) => new Net9MvcEfController(),
+            (10, false) => new Net10MvcEfController(),
+            (11, false) => new Net11MvcEfController(),
+            (9, true) => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController.ApiEfController(),
+            (10, true) => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController.ApiEfController(),
+            _ => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.EfController.ApiEfController()
+        };
+        template.Session = new Dictionary<string, object> { { "Model", model } };
+        template.Initialize();
+
+        var result = template.TransformText();
+        var tree = CSharpSyntaxTree.ParseText(result);
+        compilation = compilation.AddSyntaxTrees(tree);
+        var semanticModel = compilation.GetSemanticModel(tree);
+        var typeReferences = tree.GetRoot().DescendantNodes().OfType<QualifiedNameSyntax>().ToList();
+        var modelReferences = typeReferences.Where(type => type.ToString() == "global::Models.Blog").ToList();
+        var contextReferences = typeReferences.Where(type => type.ToString() == "global::Data.BloggingContext").ToList();
+
+        Assert.Equal(api ? 5 : 2, modelReferences.Count);
+        Assert.Equal(2, contextReferences.Count);
+        foreach (var type in modelReferences.Concat(contextReferences))
+        {
+            Assert.True(SymbolEqualityComparer.Default.Equals(
+                compilation.GetTypeByMetadataName(type.ToString()["global::".Length..]),
+                semanticModel.GetTypeInfo(type).Type));
+        }
+        Assert.Contains(api ? "PostBlog(" : "Create([Bind(", result);
+        Assert.DoesNotContain("Getglobal::", result);
+        Assert.DoesNotContain("Postglobal::", result);
+    }
+
     #region Net9 — [Bind] uses actual model properties
 
     [Fact]
@@ -401,7 +464,7 @@ public class MvcEfControllerTemplateTests
 
     #region Helpers
 
-    private static EfControllerModel CreateBlogEfControllerModel()
+    private static EfControllerModel CreateBlogEfControllerModel(ModelInfo? modelInfo = null)
     {
         List<IPropertySymbol> properties = GetPropertiesFromCode(@"
 namespace Models
@@ -425,7 +488,7 @@ namespace Models
                 EfScenario = true,
                 EntitySetVariableName = "Blogs"
             },
-            ModelInfo = new ModelInfo
+            ModelInfo = modelInfo ?? new ModelInfo
             {
                 ModelTypeName = "Blog",
                 ModelNamespace = "Models",

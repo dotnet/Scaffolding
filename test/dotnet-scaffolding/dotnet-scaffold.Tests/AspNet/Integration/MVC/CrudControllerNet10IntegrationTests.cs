@@ -14,6 +14,85 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
     protected override string TargetFramework => "net10.0";
     protected override string TestClassName => nameof(CrudControllerNet10IntegrationTests);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scaffold_ReferencedContextWithoutDbSet_UpdatesOnlyLibraryAndBuilds(bool qualifiedNames)
+    {
+        var libraryDirectory = Path.Combine(_testDirectory, "Library");
+        Directory.CreateDirectory(libraryDirectory);
+        File.WriteAllText(Path.Combine(_testDirectory, "NuGet.config"), ScaffoldCliHelper.StableNuGetConfig);
+        File.WriteAllText(Path.Combine(libraryDirectory, "Library.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+              <ItemGroup><PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.0" /></ItemGroup>
+            </Project>
+            """);
+        var libraryContextPath = Path.Combine(libraryDirectory, "ContextSource.cs");
+        File.WriteAllText(libraryContextPath, """
+            namespace Library;
+            public class Product { public int Id { get; set; } public string Name { get; set; } = ""; }
+            public class Context : Microsoft.EntityFrameworkCore.DbContext
+            {
+                public Context(Microsoft.EntityFrameworkCore.DbContextOptions<Context> options) : base(options) { }
+            }
+            """);
+        File.WriteAllText(_testProjectPath, ProjectContent.Replace("</Project>", """
+            <ItemGroup><ProjectReference Include="..\Library\Library.csproj" /></ItemGroup>
+            </Project>
+            """));
+        File.WriteAllText(Path.Combine(_testProjectDir, "NuGet.config"), ScaffoldCliHelper.StableNuGetConfig);
+        File.WriteAllText(Path.Combine(_testProjectDir, "appsettings.json"), "{}");
+        var programPath = Path.Combine(_testProjectDir, "Program.cs");
+        File.WriteAllText(programPath, """
+            var builder = WebApplication.CreateBuilder(args);
+            builder.Services.AddControllersWithViews();
+            var app = builder.Build();
+            app.MapControllerRoute("default", "{controller=Home}/{action=Index}/{id?}");
+            app.Run();
+            """);
+        var decoyPath = Path.Combine(_testProjectDir, "ContextSource.cs");
+        string decoy = qualifiedNames
+            ? """
+                namespace Web { public class Context { } public class Product { } }
+                public class Context { }
+                public class Product { }
+                """
+            : "namespace Web { public class Unrelated { } }";
+        File.WriteAllText(decoyPath, decoy);
+        if (qualifiedNames)
+        {
+            File.WriteAllText(programPath, "using Web;" + System.Environment.NewLine + File.ReadAllText(programPath));
+        }
+        var (beforeExitCode, beforeOutput, beforeError) = await RunBuildAsync(_testProjectDir);
+        Assert.True(beforeExitCode == 0, $"{beforeOutput}\n{beforeError}");
+
+        var (exitCode, output, error) = await ScaffoldCliHelper.RunScaffoldAsync(
+            TargetFramework, "mvccontroller-crud", "--project", _testProjectPath,
+            "--model", qualifiedNames ? "Library.Product" : "Product",
+            "--controller", "ProductsController", "--dataContext", qualifiedNames ? "Library.Context" : "Context",
+            "--dbProvider", "sqlite-efcore", "--views");
+
+        Assert.True(exitCode == 0, $"{output}\n{error}");
+        Assert.Contains("DbSet<global::Library.Product>", File.ReadAllText(libraryContextPath));
+        Assert.Equal(decoy, File.ReadAllText(decoyPath));
+        Assert.False(File.Exists(Path.Combine(_testProjectDir, "Data", "Context.cs")));
+        Assert.True(File.Exists(Path.Combine(_testProjectDir, "Controllers", "ProductsController.cs")));
+        var controller = File.ReadAllText(Path.Combine(_testProjectDir, "Controllers", "ProductsController.cs"));
+        Assert.Contains("global::Library.Context _context", controller);
+        Assert.Contains("] global::Library.Product product)", controller);
+        var viewsDirectory = Path.Combine(_testProjectDir, "Views", "Products");
+        Assert.Equal(5, Directory.GetFiles(viewsDirectory, "*.cshtml").Length);
+        foreach (var view in new[] { "Create", "Delete", "Details", "Edit", "Index" })
+        {
+            Assert.Contains("Library.Product", File.ReadAllText(Path.Combine(viewsDirectory, $"{view}.cshtml")));
+        }
+        Assert.Contains("AddDbContext<global::Library.Context>", File.ReadAllText(programPath));
+        Assert.Contains("GetConnectionString(\"Context\")", File.ReadAllText(programPath));
+        var (afterExitCode, afterOutput, afterError) = await RunBuildAsync(_testProjectDir);
+        Assert.True(afterExitCode == 0, $"{afterOutput}\n{afterError}");
+    }
+
     [Fact]
     public async Task Scaffold_MvcControllerCrud_Net10_CliInvocation()
     {

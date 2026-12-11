@@ -129,6 +129,9 @@
   <data name="WorkerVersionNotFound" xml:space="preserve">
     <value>Could not determine the scaffolding worker assembly product version for '{0}'.</value>
   </data>
+  <data name="StaleWorkerBuild" xml:space="preserve">
+    <value>The build output does not match the project's restored scaffolding worker dependencies ('{0}'). Rebuild the project or rerun scaffolding without --no-build.</value>
+  </data>
   <data name="AppDesc" xml:space="preserve">
     <value>Code generation for Asp.net Core</value>
   </data>

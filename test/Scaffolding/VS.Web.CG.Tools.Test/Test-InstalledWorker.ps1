@@ -157,7 +157,22 @@ app.Run();
         (Select-String -LiteralPath $trace -Pattern '^Launch host:.*app:.*dotnet-aspnet-codegenerator-design\.dll,' -Quiet)) {
         throw 'The installed tool did not reject the mismatch before dispatch.'
     }
-    Write-Host 'Installed worker dispatch passed for matching and mismatched Design packages.'
+
+    Invoke-Dotnet add package $designPackage --version $Version --no-restore
+    Invoke-Dotnet restore --nologo
+    if ((Get-ProductVersion (Get-ProjectWorker $Version)) -cne $Version) {
+        throw 'The matching Design package was not restored.'
+    }
+
+    $trace = Join-Path $root 'stale.log'
+    $result = Invoke-Scaffolding 'StaleController' $trace
+    Write-Host $result.Output
+    if ($result.ExitCode -eq 0 -or (Test-Path 'StaleController.cs') -or
+        $result.Output -notmatch 'Rebuild the project' -or
+        (Select-String -LiteralPath $trace -Pattern '^Launch host:.*app:.*dotnet-aspnet-codegenerator-design\.dll,' -Quiet)) {
+        throw 'The installed tool did not reject stale build output before dispatch.'
+    }
+    Write-Host 'Installed worker dispatch passed for matching packages, mismatched packages, and stale build output.'
 }
 finally {
     $env:MSBUILDDISABLENODEREUSE = $oldNodeReuse

@@ -86,6 +86,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools {
                 return ResourceManager.GetString("WorkerVersionNotFound", resourceCulture);
             }
         }
+
+        internal static string StaleWorkerBuild {
+            get {
+                return ResourceManager.GetString("StaleWorkerBuild", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Code generation for Asp.net Core.

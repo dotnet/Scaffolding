@@ -13,6 +13,8 @@ using Microsoft.DotNet.Scaffolding.Shared.Messaging;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.Extensions.Internal;
 using Microsoft.Extensions.ProjectModel;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 {
@@ -21,6 +23,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
         private static bool _isNoBuild;
         private const string TOOL_NAME = "dotnet-aspnet-codegenerator";
         private const string DESIGN_TOOL_NAME = "dotnet-aspnet-codegenerator-design";
+        private const string DESIGN_PACKAGE_NAME = "Microsoft.VisualStudio.Web.CodeGeneration.Design";
         private const string PROJECT_JSON_SUPPORT_VERSION = "1.0.0-preview4-final";
         private static ScaffoldingServer server;
 
@@ -186,6 +189,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                 }
             }
 
+            var depsFile = Path.Combine(Path.GetDirectoryName(context.AssemblyFullPath), context.DepsFile);
+            if (coreWorkerPath != null)
+            {
+                ValidateBuildWorker(context, depsFile, coreWorkerPath);
+            }
+
             // Start server
             var server = StartServer(logger, context);
             try
@@ -198,6 +207,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                     tfmMoniker,
                     shortFramework,
                     coreWorkerPath,
+                    depsFile,
                     server);
 
                 var exitCode = command
@@ -223,6 +233,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             string tfmMoniker,
             string shortFramework,
             string coreWorkerPath,
+            string depsFile,
             ScaffoldingServer server)
         {
             var projectDirectory = Directory.GetParent(context.ProjectFullPath).FullName;
@@ -235,7 +246,6 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
             var targetDir = Path.GetDirectoryName(context.AssemblyFullPath);
             var runtimeConfigPath = Path.Combine(targetDir, context.RuntimeConfig);
-            var depsFile = Path.Combine(targetDir, context.DepsFile);
             string dotnetCodeGenInsideManPath = coreWorkerPath;
             if (dotnetCodeGenInsideManPath == null)
             {
@@ -261,6 +271,48 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                     projectDirectory: projectDirectory,
                     assemblyFullPath: context.AssemblyFullPath)
                 .InWorkingDirectory(projectDirectory);
+        }
+
+        private static void ValidateBuildWorker(IProjectContext context, string depsFile, string coreWorkerPath)
+        {
+            var error = string.Format(Resources.StaleWorkerBuild, depsFile);
+            if (!File.Exists(depsFile))
+            {
+                throw new InvalidOperationException(error);
+            }
+
+            JObject deps;
+            using (var stream = File.OpenText(depsFile))
+            using (var reader = new JsonTextReader(stream))
+            {
+                try
+                {
+                    deps = JObject.Load(reader);
+                }
+                catch (JsonReaderException ex)
+                {
+                    throw new InvalidOperationException(error, ex);
+                }
+            }
+
+            var runtimeTarget = (string)(deps["runtimeTarget"] as JObject)?["name"];
+            var libraries = runtimeTarget == null ? null : (deps["targets"] as JObject)?[runtimeTarget] as JObject;
+            var workerName = DESIGN_TOOL_NAME + ".dll";
+            var builtDesign = libraries?.Properties().FirstOrDefault(library =>
+                ((library.Value as JObject)?["runtime"] as JObject)?.Properties().Any(asset =>
+                    string.Equals(Path.GetFileName(asset.Name), workerName, StringComparison.OrdinalIgnoreCase)) == true);
+            var restoredDesign = context.PackageDependencies?.FirstOrDefault(dependency =>
+                dependency.Type == DependencyType.Package &&
+                string.Equals(dependency.Name, DESIGN_PACKAGE_NAME, StringComparison.OrdinalIgnoreCase));
+            var builtWorkerPath = Path.Combine(Path.GetDirectoryName(depsFile), workerName);
+            if (builtDesign == null ||
+                (restoredDesign != null && !string.Equals(builtDesign.Name, $"{DESIGN_PACKAGE_NAME}/{restoredDesign.Version}",
+                    StringComparison.OrdinalIgnoreCase)) ||
+                !File.Exists(builtWorkerPath) ||
+                !string.Equals(GetWorkerVersion(builtWorkerPath), GetWorkerVersion(coreWorkerPath), StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(error);
+            }
         }
 
         internal static string ResolveCoreWorker(IEnumerable<ResolvedReference> references, string tfmMoniker)

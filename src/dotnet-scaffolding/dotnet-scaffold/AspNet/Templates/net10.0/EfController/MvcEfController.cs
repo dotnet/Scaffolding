@@ -29,17 +29,19 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
     string modelName = Model.ModelInfo.ModelTypeName;
     string modelNameUpperVariant = Model.ModelInfo.ModelTypeNameCapitalized;
     string pluralModel = Model.ModelInfo.ModelTypePluralName.ToUpperInvariant();
-    string modelNameLowerInv = modelName.ToLowerInvariant();
+    string modelNameLowerInv = modelName.Equals("Id", System.StringComparison.OrdinalIgnoreCase) ? "entity" : modelName.ToLowerInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
     string dbContextName = Model.DbContextInfo.DbContextClassName;
     string entitySetName = string.IsNullOrWhiteSpace(Model.DbContextInfo.EntitySetVariableName) ? modelName : Model.DbContextInfo.EntitySetVariableName;
     string modelNamespace = Model.ModelInfo.ModelNamespace;
+    string modelTypeName = string.IsNullOrEmpty(modelNamespace) ? $"global::{modelName}" : $"global::{modelNamespace}.{modelName}";
+    string dbContextTypeName = string.IsNullOrEmpty(dbContextNamespace) ? $"global::{dbContextName}" : $"global::{dbContextNamespace}.{dbContextName}";
     string primaryKeyName = Model.ModelInfo.PrimaryKeyName;
-    string primaryKeyNameLowerInv = primaryKeyName.ToLowerInvariant();
+    string routeParameterName = "id";
     string primaryKeyTypeName = Model.ModelInfo.PrimaryKeyTypeName;
     string bindProperties = string.Join(",", Model.ModelInfo.ModelProperties?.Select(p => p.Name) ?? Enumerable.Empty<string>());
 
-            this.Write("\r\nusing Microsoft.AspNetCore.Mvc;\r\nusing Microsoft.EntityFrameworkCore;\r\n");
+            this.Write("\r\n\r\nusing global::Microsoft.EntityFrameworkCore;\r\n");
 
     if (!string.IsNullOrEmpty(modelNamespace))
     {
@@ -59,27 +61,33 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(";\r\n");
   }
 
-            this.Write("\r\npublic class ");
+            this.Write("\r\n");
+ if (!string.IsNullOrEmpty(Model.ControllerNamespace)) {
+            this.Write("namespace ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.ControllerNamespace));
+            this.Write(";\r\n\r\n");
+ }
+            this.Write("public class ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.ControllerName));
-            this.Write(" : Controller\r\n{\r\n    private readonly ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(dbContextName));
+            this.Write(" : global::Microsoft.AspNetCore.Mvc.Controller\r\n{\r\n    private readonly ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(dbContextTypeName));
             this.Write(" _context;\r\n\r\n    public ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.ControllerName));
             this.Write("(");
-            this.Write(this.ToStringHelper.ToStringWithCulture(dbContextName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(dbContextTypeName));
             this.Write(" context)\r\n    {\r\n        _context = context;\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("\r\n    public async Task<IActionResult> Index()    \r\n    {\r\n        return View(aw" +
+            this.Write("\r\n    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Index()\r\n    {\r\n        return View(aw" +
                     "ait _context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(entitySetName));
             this.Write(".ToListAsync());\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("/Details/5\r\n    public async Task<IActionResult> Details(");
+            this.Write("/Details/5\r\n    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Details(");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(")\r\n    {\r\n        if (");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n\r\n        var ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" = await _context.");
@@ -87,7 +95,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write("\r\n            .FirstOrDefaultAsync(m => m.");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyName));
             this.Write(" == ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(");\r\n        if (");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n\r\n        return" +
@@ -95,18 +103,18 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("/Create\r\n    public IActionResult Create()\r\n    {\r\n        return View();\r\n    }\r" +
+            this.Write("/Create\r\n    public global::Microsoft.AspNetCore.Mvc.IActionResult Create()\r\n    {\r\n        return View();\r\n    }\r" +
                     "\n\r\n    // POST: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
             this.Write(@"/Create
     // To protect from overposting attacks, enable the specific properties you want to bind to.
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Create([Bind(""");
+    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute]
+    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Create([global::Microsoft.AspNetCore.Mvc.BindAttribute(""");
             this.Write(this.ToStringHelper.ToStringWithCulture(bindProperties));
             this.Write(@""")] ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(")\r\n    {\r\n        if (ModelState.IsValid)\r\n        {\r\n            _context.Add(");
@@ -116,18 +124,18 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("/Edit/5\r\n    public async Task<IActionResult> Edit(");
+            this.Write("/Edit/5\r\n    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit(");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(")\r\n    {\r\n        if (");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n\r\n        var ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" = await _context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(entitySetName));
             this.Write(".FindAsync(");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(");\r\n        if (");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n        return V" +
@@ -138,20 +146,20 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(@"/Edit/5
     // To protect from overposting attacks, enable the specific properties you want to bind to.
     // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> Edit(");
+    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute]
+    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]
+    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Edit([FromRouteOrQueryAttribute] ");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
-            this.Write(", [Bind(\"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
+            this.Write(", [global::Microsoft.AspNetCore.Mvc.BindAttribute(\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(bindProperties));
             this.Write("\")] ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(")\r\n    {\r\n        if (");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(" != ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(".");
@@ -161,7 +169,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
                     "pdate(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n                await _context.SaveChangesAsync();\r\n            }\r\n          " +
-                    "  catch (DbUpdateConcurrencyException)\r\n            {\r\n                if (!");
+                    "  catch (global::Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)\r\n            {\r\n                if (!");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameUpperVariant));
             this.Write("Exists(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
@@ -182,12 +190,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("/Delete/5\r\n    public async Task<IActionResult> Delete(");
+            this.Write("/Delete/5\r\n    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> Delete(");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(")\r\n    {\r\n        if (");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n\r\n        var ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" = await _context.");
@@ -195,7 +203,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write("\r\n            .FirstOrDefaultAsync(m => m.");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyName));
             this.Write(" == ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(");\r\n        if (");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n\r\n        return" +
@@ -203,17 +211,17 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // POST: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("/Delete/5\r\n    [HttpPost, ActionName(\"Delete\")]\r\n    [ValidateAntiForgeryToken]\r\n" +
-                    "    public async Task<IActionResult> DeleteConfirmed(");
+            this.Write("/Delete/5\r\n    [global::Microsoft.AspNetCore.Mvc.HttpPostAttribute, global::Microsoft.AspNetCore.Mvc.ActionNameAttribute(\"Delete\")]\r\n    [global::Microsoft.AspNetCore.Mvc.ValidateAntiForgeryTokenAttribute]\r\n" +
+                    "    public async global::System.Threading.Tasks.Task<global::Microsoft.AspNetCore.Mvc.IActionResult> DeleteConfirmed([FromRouteOrQueryAttribute] ");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(")\r\n    {\r\n        var ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" = await _context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(entitySetName));
             this.Write(".FindAsync(");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(");\r\n        if (");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(" != null)\r\n        {\r\n            _context.");
@@ -221,18 +229,18 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(".Remove(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n        }\r\n\r\n        await _context.SaveChangesAsync();\r\n        return Redir" +
-                    "ectToAction(nameof(Index));\r\n    }\r\n\r\n    private bool ");
+                    "ectToAction(nameof(Index));\r\n    }\r\n\r\n    [global::System.AttributeUsageAttribute(global::System.AttributeTargets.Parameter)]\r\n    private sealed class FromRouteOrQueryAttribute : global::System.Attribute, global::Microsoft.AspNetCore.Mvc.ModelBinding.IBindingSourceMetadata\r\n    {\r\n        public global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource BindingSource { get; } =\r\n            global::Microsoft.AspNetCore.Mvc.ModelBinding.CompositeBindingSource.Create(\r\n                new[] { global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Path, global::Microsoft.AspNetCore.Mvc.ModelBinding.BindingSource.Query },\r\n                \"RouteOrQuery\");\r\n    }\r\n\r\n    private bool ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameUpperVariant));
             this.Write("Exists(");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyTypeName));
             this.Write("? ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(")\r\n    {\r\n        return _context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(entitySetName));
             this.Write(".Any(e => e.");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyName));
             this.Write(" == ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
+            this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(");\r\n    }\r\n}\r\n");
             return this.GenerationEnvironment.ToString();
         }

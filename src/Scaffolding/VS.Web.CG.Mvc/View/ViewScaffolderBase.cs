@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
 
@@ -15,6 +16,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
 {
     public abstract class ViewScaffolderBase : CommonGeneratorBase
     {
+        private protected const string FormFieldsTemplate = "_FormFields.cshtml";
+        private const string FormFieldsOptIn = "@* SharedFormFields *@";
+
         protected readonly IProjectContext _projectContext;
         protected readonly ICodeGeneratorActionsService _codeGeneratorActionsService;
         protected readonly IServiceProvider _serviceProvider;
@@ -149,11 +153,45 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             }
 
             var templateModel = GetViewGeneratorTemplateModel(viewGeneratorModel, modelTypeAndContextModel);
-            var templateName = viewGeneratorModel.TemplateName + Constants.RazorTemplateExtension;
-            await _codeGeneratorActionsService.AddFileFromTemplateAsync(outputPath, templateName, templateFolders, templateModel);
+            await AddViewFromTemplate(outputPath, viewGeneratorModel.TemplateName, templateFolders, templateModel);
             _logger.LogMessage("Added View : " + outputPath.Substring(ApplicationInfo.ApplicationBasePath.Length));
 
             await AddRequiredFiles(viewGeneratorModel);
+        }
+
+        private protected static bool IsFormTemplate(string templateName) =>
+            string.Equals(templateName, ViewTemplate.CreateViewTemplate.Name, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(templateName, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase);
+
+        private protected bool SupportsFormFields(string templateName, IEnumerable<string> templateFolders)
+        {
+            if (!IsFormTemplate(templateName))
+            {
+                return false;
+            }
+
+            var path = ResolveViewTemplate(templateName + Constants.RazorTemplateExtension, templateFolders);
+            var fileSystem = _serviceProvider.GetService<IFileSystem>();
+            var content = fileSystem != null ? fileSystem.ReadAllText(path) : File.ReadAllText(path);
+            return content.StartsWith(FormFieldsOptIn, StringComparison.Ordinal);
+        }
+
+        private protected string ResolveViewTemplate(string templateFileName, IEnumerable<string> templateFolders)
+        {
+            var locator = _serviceProvider.GetService<IFilesLocator>() ?? new FilesLocator();
+            return locator.GetFilePath(templateFileName, templateFolders);
+        }
+
+        private protected async Task AddViewFromTemplate(string outputPath, string templateName, IEnumerable<string> templateFolders, ViewGeneratorTemplateModel templateModel)
+        {
+            if (!templateModel.UseSharedFormFields && SupportsFormFields(templateName, templateFolders))
+            {
+                templateModel.IsEditForm = string.Equals(templateName, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase);
+                templateModel.FormFields = await _codeGeneratorActionsService.ExecuteTemplate(FormFieldsTemplate, templateFolders, templateModel);
+            }
+
+            await _codeGeneratorActionsService.AddFileFromTemplateAsync(
+                outputPath, templateName + Constants.RazorTemplateExtension, templateFolders, templateModel);
         }
 
         protected abstract IEnumerable<RequiredFileEntity> GetRequiredFiles(ViewGeneratorModel viewGeneratorModel);

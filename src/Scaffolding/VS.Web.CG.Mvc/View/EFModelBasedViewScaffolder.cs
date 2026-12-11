@@ -3,7 +3,9 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
@@ -89,6 +91,43 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             return requiredFiles;
         }
 
+        internal void PreflightFormFields(IEnumerable<string> templateNames, ViewGeneratorModel viewGeneratorModel, string outputDirectory)
+        {
+            var templateFolders = GetTemplateFoldersForContentVersion(viewGeneratorModel);
+            var sharedOutputPath = GetSharedFormFieldsOutputPath(templateNames, templateFolders, outputDirectory, viewGeneratorModel.Force);
+            if (sharedOutputPath == null && !templateNames.Any(name => SupportsFormFields(name, templateFolders)))
+            {
+                return;
+            }
+
+            if (_codeGeneratorActionsService is CodeGeneratorActionsService actions)
+            {
+                actions.ValidateTemplate(FormFieldsTemplate, templateFolders);
+            }
+            else
+            {
+                ResolveViewTemplate(FormFieldsTemplate, templateFolders);
+            }
+        }
+
+        private string GetSharedFormFieldsOutputPath(IEnumerable<string> templateNames, IEnumerable<string> templateFolders, string outputDirectory, bool force)
+        {
+            var create = templateNames.FirstOrDefault(name => string.Equals(name, ViewTemplate.CreateViewTemplate.Name, StringComparison.OrdinalIgnoreCase));
+            var edit = templateNames.FirstOrDefault(name => string.Equals(name, ViewTemplate.EditViewTemplate.Name, StringComparison.OrdinalIgnoreCase));
+            if (create == null || edit == null || !SupportsFormFields(create, templateFolders) || !SupportsFormFields(edit, templateFolders))
+            {
+                return null;
+            }
+
+            var path = Path.Combine(outputDirectory, FormFieldsTemplate);
+            if (!force && _fileSystem.FileExists(path))
+            {
+                throw new InvalidOperationException(string.Format(CultureInfo.CurrentCulture, MessageStrings.FileExists_useforce, path));
+            }
+
+            return path;
+        }
+
         /// <summary>
         /// Method exposed for adding multiple views in one operation.
         /// Utilised by the ControllerWithContextGenerator which generates 5 views for a MVC controller with context.
@@ -120,6 +159,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
             }
 
             IEnumerable<string> templateFolders = GetTemplateFoldersForContentVersion(viewGeneratorModel);
+            var formFieldsPath = GetSharedFormFieldsOutputPath(viewsAndTemplates.Values, templateFolders, baseOutputPath, viewGeneratorModel.Force);
+            if (formFieldsPath != null)
+            {
+                var templateModel = GetViewGeneratorTemplateModel(viewGeneratorModel, modelTypeAndContextModel);
+                await _codeGeneratorActionsService.AddFileFromTemplateAsync(formFieldsPath, FormFieldsTemplate, templateFolders, templateModel);
+                _logger.LogMessage($"Added View : {formFieldsPath.Substring(ApplicationInfo.ApplicationBasePath.Length)}");
+            }
 
             foreach (var entry in viewsAndTemplates)
             {
@@ -132,14 +178,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
                 }
 
                 var outputPath = Path.Combine(baseOutputPath, viewName + Constants.ViewExtension);
-                bool isLayoutSelected = !viewGeneratorModel.PartialView &&
-                    (viewGeneratorModel.UseDefaultLayout || !String.IsNullOrEmpty(viewGeneratorModel.LayoutPage));
 
                 var templateModel = GetViewGeneratorTemplateModel(viewGeneratorModel, modelTypeAndContextModel);
                 templateModel.ViewName = viewName;
+                templateModel.UseSharedFormFields = formFieldsPath != null && IsFormTemplate(templateName);
 
-                templateName = templateName + Constants.RazorTemplateExtension;
-                await _codeGeneratorActionsService.AddFileFromTemplateAsync(outputPath, templateName, templateFolders, templateModel);
+                await AddViewFromTemplate(outputPath, templateName, templateFolders, templateModel);
                 _logger.LogMessage($"Added View : {outputPath.Substring(ApplicationInfo.ApplicationBasePath.Length)}");
             }
 

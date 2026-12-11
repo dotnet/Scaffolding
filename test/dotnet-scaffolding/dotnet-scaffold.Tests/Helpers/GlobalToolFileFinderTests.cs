@@ -104,7 +104,7 @@ public class GlobalToolFileFinderTests : IDisposable
         var subfolder = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "subfolder");
         Directory.CreateDirectory(subfolder);
         _createdDirectories.Add(subfolder);
-        
+
         var configFile = Path.Combine(subfolder, "nested.json");
         File.WriteAllText(configFile, "{}");
         _createdFiles.Add(configFile);
@@ -163,7 +163,7 @@ public class GlobalToolFileFinderTests : IDisposable
         var assemblyDir = Path.Combine(_testRootDirectory, "notools");
         Directory.CreateDirectory(assemblyDir);
         _createdDirectories.Add(assemblyDir);
-        
+
         var assembly = CreateMockAssembly(assemblyDir);
 
         // Act
@@ -180,11 +180,11 @@ public class GlobalToolFileFinderTests : IDisposable
         var toolsDir = Path.Combine(_testRootDirectory, "tools");
         Directory.CreateDirectory(toolsDir);
         _createdDirectories.Add(toolsDir);
-        
+
         var assemblyDir = Path.Combine(_testRootDirectory, "assembly");
         Directory.CreateDirectory(assemblyDir);
         _createdDirectories.Add(assemblyDir);
-        
+
         var assembly = CreateMockAssembly(assemblyDir);
 
         // Act
@@ -227,19 +227,19 @@ public class GlobalToolFileFinderTests : IDisposable
     {
         // Arrange
         var (assembly, _) = SetupTestEnvironment("net11.0", null);
-        
+
         var subfolder1 = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "folder1");
         Directory.CreateDirectory(subfolder1);
         _createdDirectories.Add(subfolder1);
-        
+
         var configFile1 = Path.Combine(subfolder1, "config.json");
         File.WriteAllText(configFile1, "{}");
         _createdFiles.Add(configFile1);
-        
+
         var subfolder2 = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "folder2");
         Directory.CreateDirectory(subfolder2);
         _createdDirectories.Add(subfolder2);
-        
+
         var configFile2 = Path.Combine(subfolder2, "config.json");
         File.WriteAllText(configFile2, "{}");
         _createdFiles.Add(configFile2);
@@ -257,11 +257,11 @@ public class GlobalToolFileFinderTests : IDisposable
     {
         // Arrange
         var (assembly, directFile) = SetupTestEnvironment("net11.0", "config.json");
-        
+
         var subfolder = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0", "subfolder");
         Directory.CreateDirectory(subfolder);
         _createdDirectories.Add(subfolder);
-        
+
         var nestedFile = Path.Combine(subfolder, "config.json");
         File.WriteAllText(nestedFile, "{}");
         _createdFiles.Add(nestedFile);
@@ -283,7 +283,7 @@ public class GlobalToolFileFinderTests : IDisposable
         var tfmDir = Path.Combine(aspireDir, "net11.0");
         var configDir = Path.Combine(tfmDir, "CodeModificationConfigs");
         var subfolderDir = Path.Combine(configDir, "Database");
-        
+
         Directory.CreateDirectory(toolsDir);
         Directory.CreateDirectory(subfolderDir);
         _createdDirectories.Add(toolsDir);
@@ -317,7 +317,7 @@ public class GlobalToolFileFinderTests : IDisposable
     {
         // Arrange
         var (assembly, _) = SetupTestEnvironment("net11.0", null);
-        
+
         // Create Aspnet config file
         var aspnetConfigDir = Path.Combine(_testRootDirectory, "Aspnet", "CodeModificationConfigs", "net11.0");
         Directory.CreateDirectory(aspnetConfigDir);
@@ -354,7 +354,7 @@ public class GlobalToolFileFinderTests : IDisposable
         var templatesDir = Path.Combine(_testRootDirectory, "Templates");
         var tfmDir = Path.Combine(templatesDir, "net11.0");
         var configDir = Path.Combine(tfmDir, "CodeModificationConfigs");
-        
+
         Directory.CreateDirectory(toolsDir);
         Directory.CreateDirectory(configDir);
         _createdDirectories.Add(toolsDir);
@@ -390,7 +390,7 @@ public class GlobalToolFileFinderTests : IDisposable
         var aspnetDir = Path.Combine(_testRootDirectory, "Aspnet");
         var aspnetConfigDir = Path.Combine(aspnetDir, "CodeModificationConfigs");
         var configDir = Path.Combine(aspnetConfigDir, targetFramework);
-        
+
         Directory.CreateDirectory(toolsDir);
         Directory.CreateDirectory(configDir);
         _createdDirectories.Add(toolsDir);

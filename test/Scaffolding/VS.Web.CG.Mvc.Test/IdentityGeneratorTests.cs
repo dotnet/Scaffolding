@@ -1,7 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
 using Xunit;
 
@@ -78,5 +81,34 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             "",
                 ""
         };
+
+        [Fact]
+        public void IdentityMinimalHostingChanges_ContainsRazorPagesRegistrationAndMapping()
+        {
+            var assembly = typeof(IdentityGenerator).Assembly;
+            var resourceName = assembly.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith("identityMinimalHostingChanges.json", StringComparison.OrdinalIgnoreCase));
+            Assert.False(string.IsNullOrEmpty(resourceName), "Embedded resource 'identityMinimalHostingChanges.json' not found.");
+
+            using var stream = assembly.GetManifestResourceStream(resourceName);
+            Assert.NotNull(stream);
+
+            using var doc = JsonDocument.Parse(stream);
+            var codeChanges = doc.RootElement
+                .GetProperty("Files")[0]
+                .GetProperty("Methods")
+                .GetProperty("Global")
+                .GetProperty("CodeChanges")
+                .EnumerateArray()
+                .ToList();
+
+            Assert.Contains(codeChanges, c =>
+                c.GetProperty("InsertAfter").GetString() == "builder.Services.AddControllersWithViews" &&
+                c.GetProperty("Block").GetString() == "builder.Services.AddRazorPages()");
+
+            Assert.Contains(codeChanges, c =>
+                c.GetProperty("InsertAfter").GetString() == "app.MapControllerRoute" &&
+                c.GetProperty("Block").GetString() == "app.MapRazorPages()");
+        }
     }
 }

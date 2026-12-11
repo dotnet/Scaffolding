@@ -24,6 +24,99 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 public class ParameterDiscoveryTests
 {
     [Theory]
+    [InlineData(unchecked((int)0x80070020), true)]
+    [InlineData(unchecked((int)0x8007001E), false)]
+    public void ProjectPicker_OnlySkipsSharingViolationsWhenOpeningSolutionProjects(int hresult, bool skipsProject)
+    {
+        var workspace = Path.GetFullPath("workspace");
+        var solution = Path.Combine(workspace, "App.sln");
+        var readableProject = Path.Combine(workspace, "App.csproj");
+        var externalProject = Path.GetFullPath("../External.csproj", workspace);
+        var error = new IOException("Opening the external project failed.", hresult);
+        var fileSystem = new Mock<IFileSystem>();
+        fileSystem.Setup(files => files.DirectoryExists(workspace)).Returns(true);
+        fileSystem.Setup(files => files.EnumerateFiles(workspace, "*.csproj", It.IsAny<EnumerationOptions>()))
+            .Returns([readableProject]);
+        fileSystem.Setup(files => files.EnumerateFiles(workspace, "*.sln", SearchOption.TopDirectoryOnly))
+            .Returns([solution]);
+        fileSystem.Setup(files => files.ReadAllText(solution)).Returns("""
+            Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "External", "../External.csproj", "{11111111-1111-1111-1111-111111111111}"
+            EndProject
+            """);
+        fileSystem.Setup(files => files.OpenFileStream(externalProject, FileMode.Open, FileAccess.Read, It.IsAny<FileShare>()))
+            .Throws(error);
+        var environment = new Mock<IEnvironmentService>();
+        environment.SetupGet(service => service.CurrentDirectory).Returns(workspace);
+        var discovery = new ParameterDiscovery(
+            new Parameter { Name = "project", DisplayName = "Project", Required = true, Type = CliTypes.String },
+            fileSystem.Object,
+            environment.Object);
+
+        if (skipsProject)
+        {
+            Assert.Equal(readableProject, Assert.Single(discovery.GetProjectFiles()).Value);
+        }
+        else
+        {
+            Assert.Same(error, Assert.Throws<IOException>(() => discovery.GetProjectFiles()));
+        }
+    }
+
+    [SkippableTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProjectPicker_FindsReadableProjectsWhenASubdirectoryIsInaccessible(bool includeSolution)
+    {
+        if (!OperatingSystem.IsMacOS() && !OperatingSystem.IsLinux())
+        {
+            Skip.If(true, "This test uses Unix directory permissions.");
+            return;
+        }
+
+        var root = Directory.CreateTempSubdirectory();
+        var workingDirectory = root.CreateSubdirectory("workspace");
+        var blocked = workingDirectory.CreateSubdirectory("blocked");
+        var project = Path.Combine(workingDirectory.CreateSubdirectory(".projects").FullName, "App.csproj");
+        var externalProject = Path.Combine(root.FullName, "External.csproj");
+        File.WriteAllText(project, "<Project />");
+        File.WriteAllText(Path.Combine(blocked.FullName, "Blocked.csproj"), "<Project />");
+        if (includeSolution)
+        {
+            File.WriteAllText(externalProject, "<Project />");
+            File.WriteAllText(Path.Combine(workingDirectory.FullName, "App.sln"), """
+                Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Blocked", "blocked/Blocked.csproj", "{11111111-1111-1111-1111-111111111111}"
+                EndProject
+                Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "External", "../External.csproj", "{22222222-2222-2222-2222-222222222222}"
+                EndProject
+                """);
+        }
+
+        var mode = File.GetUnixFileMode(blocked.FullName);
+        try
+        {
+            File.SetUnixFileMode(blocked.FullName, UnixFileMode.None);
+            var accessError = Record.Exception(() => Directory.GetFileSystemEntries(blocked.FullName));
+            Skip.If(accessError is null, "The test process can read the restricted directory.");
+            Assert.IsType<UnauthorizedAccessException>(accessError);
+
+            var environment = new Mock<IEnvironmentService>();
+            environment.SetupGet(service => service.CurrentDirectory).Returns(workingDirectory.FullName);
+            var discovery = new ParameterDiscovery(
+                new Parameter { Name = "project", DisplayName = "Project", Required = true, Type = CliTypes.String },
+                new FileSystem(),
+                environment.Object);
+
+            string[] expectedProjects = includeSolution ? [project, externalProject] : [project];
+            Assert.Equal(expectedProjects, discovery.GetProjectFiles().Select(option => option.Value));
+        }
+        finally
+        {
+            File.SetUnixFileMode(blocked.FullName, mode);
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData(80, 25, 0)]
     [InlineData(80, 25, 60)]
     [InlineData(80, 25, 220)]

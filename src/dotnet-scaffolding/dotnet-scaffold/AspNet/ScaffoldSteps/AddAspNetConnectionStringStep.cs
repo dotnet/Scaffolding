@@ -2,6 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
@@ -28,6 +31,10 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
     /// Gets or sets the connection string value.
     /// </summary>
     public required string ConnectionString { get; set; }
+    /// <summary>
+    /// Gets or sets the name of the DbContext class associated with the connection string.
+    /// </summary>
+    public string? DbContextName { get; set; }
     private readonly ILogger _logger;
     private readonly IFileSystem _fileSystem;
     private readonly ITelemetryService _telemetryService;
@@ -78,6 +85,14 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             return Task.FromResult(false);
         }
 
+        string dbContextName = string.IsNullOrEmpty(DbContextName) ? ConnectionStringName : DbContextName;
+        if (HasExistingDbContextConnectionStringInStartup(dbContextName))
+        {
+            _logger.LogInformation($"Skipping adding connection string '{ConnectionStringName}' because project startup already configures '{dbContextName}' with a connection string.");
+            _telemetryService.TrackEvent(new AddAspNetConnectionStringTelemetryEvent(context.Scaffolder.Name, TelemetryConstants.NoChange));
+            return Task.FromResult(true);
+        }
+
         string connectionStringNodeName = "ConnectionStrings";
 
         //find the "ConnectionStrings" node.
@@ -110,5 +125,150 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         }
 
         return Task.FromResult(true);
+    }
+
+    private bool HasExistingDbContextConnectionStringInStartup(string dbContextName)
+    {
+        if (string.IsNullOrEmpty(BaseProjectPath) || string.IsNullOrEmpty(dbContextName))
+        {
+            return false;
+        }
+
+        string[] startupFiles =
+        [
+            Path.Combine(BaseProjectPath, "Program.cs"),
+            Path.Combine(BaseProjectPath, "Startup.cs")
+        ];
+
+        foreach (string startupFile in startupFiles)
+        {
+            if (!_fileSystem.FileExists(startupFile))
+            {
+                continue;
+            }
+
+            string content = _fileSystem.ReadAllText(startupFile);
+            SyntaxTree syntaxTree = CSharpSyntaxTree.ParseText(content);
+            SyntaxNode root = syntaxTree.GetRoot();
+
+            var invocations = root.DescendantNodes().OfType<InvocationExpressionSyntax>().ToList();
+            var dbContextInvocations = invocations.Where(inv => IsAddDbContextInvocation(inv, dbContextName)).ToList();
+            if (dbContextInvocations.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var dbContextInvocation in dbContextInvocations)
+            {
+                if (HasDifferentConnectionStringForDbContext(dbContextInvocation, root, ConnectionStringName))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsAddDbContextInvocation(InvocationExpressionSyntax invocation, string dbContextName)
+    {
+        SimpleNameSyntax? invokedName = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            SimpleNameSyntax simpleName => simpleName,
+            _ => null
+        };
+
+        if (invokedName is not GenericNameSyntax genericName)
+        {
+            return false;
+        }
+
+        string methodName = genericName.Identifier.ValueText;
+        if (methodName is not ("AddDbContext" or "AddDbContextFactory" or "AddDbContextPool"))
+        {
+            return false;
+        }
+
+        return genericName.TypeArgumentList.Arguments.Any(arg =>
+            string.Equals(GetTypeArgumentSimpleName(arg), dbContextName, StringComparison.Ordinal));
+    }
+    private static bool HasDifferentConnectionStringForDbContext(
+            InvocationExpressionSyntax dbContextInvocation,
+            SyntaxNode root,
+            string connectionStringName)
+    {
+        var innerInvocations = dbContextInvocation.ArgumentList.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .ToList();
+
+        if (innerInvocations.Any(inv => IsDifferentGetConnectionStringInvocation(inv, connectionStringName)))
+        {
+            return true;
+        }
+        // Check if any identifier passed to an invocation inside AddDbContext (e.g. options.UseSqlServer(connectionString))
+        // is a local variable initialized via GetConnectionString("<otherKey>")
+        var referencedIdentifiers = dbContextInvocation.ArgumentList.DescendantNodes()
+            .OfType<IdentifierNameSyntax>()
+            .Select(id => id.Identifier.ValueText)
+            .ToHashSet(StringComparer.Ordinal);
+
+        if (referencedIdentifiers.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var declarator in root.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+        {
+            if (!referencedIdentifiers.Contains(declarator.Identifier.ValueText) || declarator.Initializer is null)
+            {
+                continue;
+            }
+
+            if (declarator.Initializer.Value.DescendantNodesAndSelf()
+                .OfType<InvocationExpressionSyntax>()
+                .Any(inv => IsDifferentGetConnectionStringInvocation(inv, connectionStringName)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+    private static string? GetTypeArgumentSimpleName(TypeSyntax typeSyntax) => typeSyntax switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax aliasQualified => aliasQualified.Name.Identifier.ValueText,
+        _ => null
+    };
+
+    private static bool IsDifferentGetConnectionStringInvocation(InvocationExpressionSyntax invocation, string connectionStringName)
+    {
+        SimpleNameSyntax? invokedName = invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            SimpleNameSyntax simpleName => simpleName,
+            _ => null
+        };
+
+        if (invokedName is null || !string.Equals(invokedName.Identifier.ValueText, "GetConnectionString", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (invocation.ArgumentList.Arguments.Count == 0)
+        {
+            return false;
+        }
+
+        if (invocation.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal &&
+            literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            string key = literal.Token.ValueText;
+            return !string.IsNullOrEmpty(key) && !string.Equals(key, connectionStringName, StringComparison.Ordinal);
+        }
+
+        return false;
     }
 }

@@ -5,6 +5,7 @@
 <#@  import namespace="System.Linq" #>
 <#
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelTypeFullName ?? modelName;
     string modelNameCapitalized = Model.ModelInfo.ModelTypeNameCapitalized;
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
     string dbContextName = Model.DbContextInfo.DbContextClassName;
@@ -44,7 +45,7 @@ public class IndexModel : PageModel
         _context = context;
     }
 
-    public IList<<#= modelName #>> <#= modelNameCapitalized #> { get; set; } = default!;
+    public IList<<#= modelTypeName #>> <#= modelNameCapitalized #> { get; set; } = default!;
 
     public async Task OnGetAsync()
     {

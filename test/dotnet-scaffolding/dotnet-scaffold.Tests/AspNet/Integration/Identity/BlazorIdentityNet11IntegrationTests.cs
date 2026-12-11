@@ -175,6 +175,9 @@ public class BlazorIdentityNet11IntegrationTests : BlazorIdentityIntegrationTest
         Assert.True(postExitCode == 0,
             $"Project should build after scaffolding with no errors (warnings are OK since net11.0 is in preview).\n" +
             $"Exit code: {postExitCode}\nOutput: {postOutput}\nError: {postError}");
+        // The SQL Server packages must resolve within each other's dependency constraints.
+        Assert.False(postOutput.Contains("NU1608"),
+            $"Scaffolded packages should not violate dependency constraints.\nOutput: {postOutput}");
     }
 
     private static int CountOccurrences(string value, string substring)

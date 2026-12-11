@@ -14,7 +14,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Logging;
+<# if (Model.ImportUserClassNamespace) { #>
 using <#= Model.UserClassNamespace #>;
+<# } #>
 
 namespace <#= Model.IdentityNamespace #>.Pages.Account;
 

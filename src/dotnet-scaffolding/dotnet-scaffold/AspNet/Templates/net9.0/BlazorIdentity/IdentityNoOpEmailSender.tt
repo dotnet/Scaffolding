@@ -10,7 +10,9 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
 <#} #>
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
+<# if (Model.ImportUserClassNamespace) { #>
 using <#= Model.UserClassNamespace #>;
+<# } #>
 namespace <#= Model.BlazorIdentityNamespace #>
 {
     // Remove the "else if (EmailSender is IdentityNoOpEmailSender)" block from RegisterConfirmation.razor after updating with a real implementation.

@@ -36,9 +36,13 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using ");
+");
+ if (Model.ImportUserClassNamespace) { 
+            this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\n\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("\r\nnamespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(".Pages.Account.Manage;\r\n\r\npublic class ExternalLoginsModel : PageModel\r\n{\r\n    pr" +
                     "ivate readonly UserManager<");

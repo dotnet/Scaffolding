@@ -25,10 +25,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.BlazorIdentity.
         /// </summary>
         public virtual string TransformText()
         {
-            this.Write("@using Microsoft.AspNetCore.Authentication\r\n@using Microsoft.AspNetCore.Identity\r" +
-                    "\n@using ");
+            this.Write("@using Microsoft.AspNetCore.Authentication\r\n@using Microsoft.AspNetCore.Identity\r\n");
+ if (Model.ImportUserClassNamespace) { 
+            this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
             this.Write("\r\n");
+ } 
 
 if (!string.IsNullOrEmpty(Model.DbContextNamespace))
 {

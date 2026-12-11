@@ -123,6 +123,21 @@ public class IdentityHelperTests
     }
 
     [Fact]
+    public void GetApplicationUserTextTemplatingProperty_WhenUserClassShouldNotBeGenerated_ReturnsNull()
+    {
+        // Arrange: e.g. the project already defines ApplicationUser, or registers IdentityUser.
+        string templatePath = Path.Combine("templates", "ApplicationUser.tt");
+        IdentityModel identityModel = CreateTestIdentityModel();
+        identityModel.GenerateUserClass = false;
+
+        // Act
+        TextTemplatingProperty? result = IdentityHelper.GetApplicationUserTextTemplatingProperty(templatePath, identityModel);
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
     public void GetApplicationUserTextTemplatingProperty_WithValidUserClassName_IncludesUserClassNameInOutputPath()
     {
         // Arrange
@@ -147,6 +162,7 @@ public class IdentityHelperTests
             BaseOutputPath = Path.Combine("Areas", "Identity"),
             UserClassName = "ApplicationUser",
             UserClassNamespace = "TestNamespace.Data",
+            GenerateUserClass = true,
             DbContextInfo = new DbContextInfo()
         };
     }

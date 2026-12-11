@@ -3,7 +3,9 @@
 <#@  import namespace="System.Collections.Generic" #>
 <#@  import namespace="System.Text" #>
 <#@  import namespace="System.Linq" #>
+<# if (Model.ImportUserClassNamespace) { #>
 @using <#= Model.UserClassNamespace #>
+<# } #>
 @using Microsoft.AspNetCore.Identity
 <#
 if (!string.IsNullOrEmpty(Model.DbContextNamespace))

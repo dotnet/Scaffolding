@@ -8,7 +8,9 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
 {
 #>using <#= Model.DbContextNamespace #>;
 <#} #>
+<# if (Model.ImportUserClassNamespace) { #>
 using <#= Model.UserClassNamespace #>;
+<# } #>
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 

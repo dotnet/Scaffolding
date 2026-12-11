@@ -36,9 +36,13 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
-using ");
+");
+ if (Model.ImportUserClassNamespace) { 
+            this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("namespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(".Pages.Account;\r\n\r\npublic class ConfirmEmailChangeModel : PageModel\r\n{\r\n    priva" +
                     "te readonly UserManager<");

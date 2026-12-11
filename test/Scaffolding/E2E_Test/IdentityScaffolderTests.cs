@@ -160,6 +160,33 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
         }
 
         [SkippableFact]
+        public void TestIdentityGenerator_WithContextInReferencedProject()
+        {
+            Skip.If(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests")));
+
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                new MsBuildProjectSetupHelper().SetupProjectsForIdentityScaffolder(fileProvider, Output, contextInReferencedProject: true);
+                TestProjectPath = Path.Combine(fileProvider.Root, "Root");
+                var args = new[]
+                {
+                    "-p", Path.Combine(TestProjectPath, "Test.csproj"),
+                    "-c", Configuration,
+                    "identity",
+                    "--dbContext", "Test.Data.MyApplicationDbContext",
+                    "--files", "Account.Login"
+                };
+
+                Scaffold(args, TestProjectPath);
+
+                var identityPath = Path.Combine(TestProjectPath, "Areas", "Identity");
+                Assert.True(File.Exists(Path.Combine(identityPath, "Pages", "Account", "Login.cshtml.cs")));
+                Assert.Empty(Directory.GetFiles(TestProjectPath, "MyApplicationDbContext.cs", SearchOption.AllDirectories));
+                Assert.DoesNotContain("AddDbContext", File.ReadAllText(Path.Combine(identityPath, "IdentityHostingStartup.cs")));
+            }
+        }
+
+        [SkippableFact]
         public void TestIdentityGenerator_IndividualFiles()
         {
             string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");

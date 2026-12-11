@@ -171,7 +171,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             RestoreAndBuild(Path.Combine(fileProvider.Root, "Root"), output);
         }
 
-        internal void SetupProjectsForIdentityScaffolder(TemporaryFileProvider fileProvider, ITestOutputHelper output)
+        internal void SetupProjectsForIdentityScaffolder(TemporaryFileProvider fileProvider, ITestOutputHelper output, bool contextInReferencedProject = false)
         {
             Directory.CreateDirectory(Path.Combine(fileProvider.Root, "Root"));
             Directory.CreateDirectory(Path.Combine(fileProvider.Root, "Library1"));
@@ -186,9 +186,22 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             fileProvider.Copy(msbuildTaskDllPath, "toolAssets/netstandard2.0/Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll");
             fileProvider.Add($"Root/Startup.cs", MsBuildProjectStrings.StartupForIdentityTxt);
             fileProvider.Add($"Root/{MsBuildProjectStrings.ProgramFileName}", MsBuildProjectStrings.ProgramFileText);
-            fileProvider.Add($"Root/{MsBuildProjectStrings.IdentityContextName}", MsBuildProjectStrings.IdentityContextText);
+            var contextDirectory = contextInReferencedProject ? "Library1" : "Root";
+            fileProvider.Add($"{contextDirectory}/{MsBuildProjectStrings.IdentityContextName}", MsBuildProjectStrings.IdentityContextText);
             fileProvider.Add($"Root/{MsBuildProjectStrings.IdentityUserName}", MsBuildProjectStrings.IdentityUserText);
-            fileProvider.Add($"Library1/{MsBuildProjectStrings.LibraryProjectName}", MsBuildProjectStrings.LibraryProjectTxt);
+            var libraryProject = MsBuildProjectStrings.LibraryProjectTxt;
+            if (contextInReferencedProject)
+            {
+                libraryProject = libraryProject
+                    .Replace("<TargetFramework>netstandard2.0</TargetFramework>", "<TargetFramework>netcoreapp3.0</TargetFramework>")
+                    .Replace("</Project>", """
+                  <ItemGroup>
+                    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="3.0.0-preview5-19227-01" />
+                  </ItemGroup>
+                </Project>
+                """);
+            }
+            fileProvider.Add($"Library1/{MsBuildProjectStrings.LibraryProjectName}", libraryProject);
             RestoreAndBuild(Path.Combine(fileProvider.Root, "Root"), output);
         }
 

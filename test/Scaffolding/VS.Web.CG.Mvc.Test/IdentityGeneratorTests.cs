@@ -2,6 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
+using System.IO;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
+using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.DotNet.Scaffolding.Shared.Project;
+using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
 using Xunit;
 
@@ -9,6 +16,50 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
     public class IdentityGeneratorTests
     {
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task EditProgramCsRegistersDatabaseOnlyForNewContext(bool existingContext)
+        {
+            using var files = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var path = Path.Combine(files.Root, "Program.cs");
+            var persistence = existingContext ? "host.Services.AddPersistence();" : "";
+            var document = workspace.AddProject("App", LanguageNames.CSharp).AddDocument("Program.cs",
+                SourceText.From($"""
+                    var host = WebApplication.CreateBuilder(args);
+                    {persistence}
+                    var app = host.Build();
+                    """), filePath: path);
+            Assert.True(workspace.TryApplyChanges(document.Project.Solution));
+
+            await IdentityGenerator.EditProgramCsForIdentity(new ModelTypesLocator(workspace),
+                "AppContext", existingContext ? "ApplicationUser" : "IdentityUser",
+                existingContext ? "Domain.Users" : null, "App.Data", DbProvider.SqlServer, existingContext);
+
+            var result = File.ReadAllText(path);
+            Assert.Contains(existingContext
+                ? "host.Services.AddDefaultIdentity<global::Domain.Users.ApplicationUser>"
+                : "host.Services.AddDefaultIdentity<IdentityUser>", result);
+            Assert.Contains("AddEntityFrameworkStores<global::App.Data.AppContext>", result);
+            Assert.True(result.IndexOf("AddDefaultIdentity", System.StringComparison.Ordinal) <
+                result.IndexOf("host.Build()", System.StringComparison.Ordinal));
+            if (existingContext)
+            {
+                Assert.Contains(persistence, result);
+                Assert.DoesNotContain("AddDbContext", result);
+                Assert.DoesNotContain("GetConnectionString", result);
+                Assert.DoesNotContain("UseSqlServer", result);
+            }
+            else
+            {
+                Assert.Contains("AddDbContext<global::App.Data.AppContext>", result);
+                Assert.Contains("UseSqlServer", result);
+                Assert.Contains("GetConnectionString", result);
+                Assert.Contains("GetConnectionString(\"AppContextConnection\")", result);
+            }
+        }
+
         public static IEnumerable<object[]> TestData
         {
             get
@@ -34,7 +85,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 {
                     for (int i = 0; i < unModifiedStrings.Count; i++)
                     {
-                        string editResult = IdentityGenerator.EditIdentityStrings(unModifiedStrings[i], dbContext, identityUser, DotNet.Scaffolding.Shared.DbProvider.SqlServer, 0);
+                        string editResult = IdentityGenerator.EditIdentityStrings(unModifiedStrings[i], dbContext, dbContext, identityUser, DbProvider.SqlServer);
                         Assert.Contains(editResult, modifiedStrings);
                     }
                 }

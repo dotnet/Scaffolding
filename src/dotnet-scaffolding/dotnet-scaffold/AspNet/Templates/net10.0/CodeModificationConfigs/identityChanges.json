@@ -52,9 +52,17 @@
             },
             {
               "InsertAfter": "app.MapControllerRoute",
+              "CheckBlock": "app.MapRazorPages",
               "Block": "app.MapRazorPages()"
             },
             {
+              "InsertAfter": "app.MapDefaultControllerRoute",
+              "CheckBlock": "app.MapRazorPages",
+              "Block": "app.MapRazorPages()",
+            },
+            {
+              "InsertBefore": "app.Run",
+              "CheckBlock": "app.MapRazorPages",
               "InsertAfter": "app.MapDefaultControllerRoute",
               "Block": "app.MapRazorPages()"
             }

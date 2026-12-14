@@ -41,9 +41,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             var designProject = Path.Combine(repoRoot, "src", "Scaffolding", "VS.Web.CG.Design", "VS.Web.CG.Design.csproj");
 
             var feed = Path.Combine(directory, "feed");
+            var artifacts = $"-p:ArtifactsDir={Path.Combine(directory, "artifacts")}";
 
             await RunDotNetAsync(repoRoot, "pack", designProject, "-c", "Release", "--output", feed,
-                $"-p:PackageVersion={packageVersion}");
+                $"-p:PackageVersion={packageVersion}", artifacts);
             using (var package = ZipFile.OpenRead(Path.Combine(feed, $"{packageId}.{packageVersion}.nupkg")))
             {
                 Assert.NotNull(package.GetEntry($"build/{packageId}.targets"));
@@ -51,11 +52,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             foreach (var project in new[] { "VS.Web.CG.Mvc", "VS.Web.CG", "VS.Web.CG.EFCore", "VS.Web.CG.Core", "VS.Web.CG.Templating", "VS.Web.CG.Utils" })
             {
                 await RunDotNetAsync(repoRoot, "pack", Path.Combine("src", "Scaffolding", project, project + ".csproj"),
-                    "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}");
+                    "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}", artifacts);
             }
             await RunDotNetAsync(repoRoot, "pack",
                 Path.Combine("src", "Shared", "Microsoft.DotNet.Scaffolding.Shared", "Microsoft.DotNet.Scaffolding.Shared.csproj"),
-                "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}");
+                "--no-build", "-c", "Release", "--output", feed, $"-p:PackageVersion={packageVersion}", artifacts);
 
             var targetFramework = $"net{Environment.Version.Major}.0";
             // The legacy tool's MSBuild target loads its task from toolassets/net9.0.
@@ -63,10 +64,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             var toolOutput = Path.Combine(directory, "tool");
             await RunDotNetAsync(repoRoot, "build",
                 Path.Combine("src", "Scaffolding", "VS.Web.CG.Msbuild", "VS.Web.CG.Msbuild.csproj"),
-                "-c", "Release", "-f", toolFramework);
+                "-c", "Release", "-f", toolFramework, artifacts);
             await RunDotNetAsync(repoRoot, "publish",
                 Path.Combine("src", "Scaffolding", "dotnet-aspnet-codegenerator", "dotnet-aspnet-codegenerator.csproj"),
-                "-c", "Release", "-f", toolFramework, "--output", toolOutput);
+                "-c", "Release", "-f", toolFramework, "--output", toolOutput, artifacts);
 
             var packages = Path.Combine(directory, "packages");
             directory = Directory.CreateDirectory(Path.Combine(directory, "consumer")).FullName;

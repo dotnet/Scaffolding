@@ -145,6 +145,46 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
 
         }
 
+        [Fact]
+        public void Nullable_Enum_Property_Metadata_Is_Correct()
+        {
+            var productEntity = TestModel.CategoryProductModel.FindEntityType(typeof(Product));
+            var modelMetadata = new ModelMetadata(productEntity, typeof(TestDbContext));
+
+            var propertyMetadata = modelMetadata.Properties.First(p => p.PropertyName == nameof(Product.NullableEnumProperty));
+
+            Assert.Equal(typeof(EnumType?).FullName, propertyMetadata.TypeName);
+            Assert.True(propertyMetadata.IsEnum);
+            Assert.False(propertyMetadata.IsEnumFlags);
+        }
+
+        [Fact]
+        public void Nullable_Enum_Flags_Property_Metadata_Is_Correct()
+        {
+            var productEntity = TestModel.CategoryProductModel.FindEntityType(typeof(Product));
+            var modelMetadata = new ModelMetadata(productEntity, typeof(TestDbContext));
+
+            var propertyMetadata = modelMetadata.Properties.First(p => p.PropertyName == nameof(Product.NullableEnumFlagsProperty));
+
+            Assert.Equal(typeof(EnumFlagsType?).FullName, propertyMetadata.TypeName);
+            Assert.True(propertyMetadata.IsEnum);
+            Assert.True(propertyMetadata.IsEnumFlags);
+        }
+
+        [Fact]
+        public void Nullable_Enum_Code_Model_Metadata_Is_Correct()
+        {
+            var modelMetadata = new CodeModelMetadata(typeof(Product));
+
+            var enumMetadata = modelMetadata.Properties.First(p => p.PropertyName == nameof(Product.NullableEnumProperty));
+            var flagsMetadata = modelMetadata.Properties.First(p => p.PropertyName == nameof(Product.NullableEnumFlagsProperty));
+
+            Assert.True(enumMetadata.IsEnum);
+            Assert.False(enumMetadata.IsEnumFlags);
+            Assert.True(flagsMetadata.IsEnum);
+            Assert.True(flagsMetadata.IsEnumFlags);
+        }
+
         [SkippableFact]
         public void Scaffold_Attribute_Is_Reflected_In_Metadata()
         {

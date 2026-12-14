@@ -38,6 +38,19 @@ internal class AspNetOptions
     private ScaffolderOption<string>? _tenantId = null;
     private ScaffolderOption<string>? _applicationId = null;
 
+    private static ScaffolderOption<string> CreateDatabaseProviderOption(string[] providers, bool required)
+    {
+        return new ScaffolderOption<string>
+        {
+            DisplayName = AspnetStrings.Options.DatabaseProvider.DisplayName,
+            CliOption = Constants.CliOptions.DbProviderOption,
+            Description = $"{AspnetStrings.Options.DatabaseProvider.Description} Accepted values: {string.Join(", ", providers)}.",
+            Required = required,
+            PickerType = InteractivePickerType.CustomPicker,
+            CustomPickerValues = providers
+        };
+    }
+
     public AspNetOptions()
     {
         Project = new ScaffolderOption<string>
@@ -106,35 +119,9 @@ internal class AspNetOptions
             Description = AspnetStrings.Options.EndpointsClass.Description,
             Required = true
         };
-        DatabaseProvider = new ScaffolderOption<string>
-        {
-            DisplayName = AspnetStrings.Options.DatabaseProvider.DisplayName,
-            CliOption = Constants.CliOptions.DbProviderOption,
-            Description = AspnetStrings.Options.DatabaseProvider.Description,
-            Required = false,
-            PickerType = InteractivePickerType.CustomPicker,
-            CustomPickerValues = [.. AspNetDbContextHelper.DbContextTypeDefaults.Keys]
-        };
-
-        DatabaseProviderRequired = new ScaffolderOption<string>
-        {
-            DisplayName = AspnetStrings.Options.DatabaseProvider.DisplayName,
-            CliOption = Constants.CliOptions.DbProviderOption,
-            Description = AspnetStrings.Options.DatabaseProvider.Description,
-            Required = true,
-            PickerType = InteractivePickerType.CustomPicker,
-            CustomPickerValues = [.. AspNetDbContextHelper.DbContextTypeDefaults.Keys]
-        };
-
-        IdentityDbProviderRequired = new ScaffolderOption<string>
-        {
-            DisplayName = AspnetStrings.Options.DatabaseProvider.DisplayName,
-            CliOption = Constants.CliOptions.DbProviderOption,
-            Description = AspnetStrings.Options.DatabaseProvider.Description,
-            Required = true,
-            PickerType = InteractivePickerType.CustomPicker,
-            CustomPickerValues = [.. AspNetDbContextHelper.IdentityDbContextTypeDefaults.Keys]
-        };
+        DatabaseProvider = CreateDatabaseProviderOption([.. AspNetDbContextHelper.DbContextTypeDefaults.Keys], required: false);
+        DatabaseProviderRequired = CreateDatabaseProviderOption([.. AspNetDbContextHelper.DbContextTypeDefaults.Keys], required: true);
+        IdentityDbProviderRequired = CreateDatabaseProviderOption([.. AspNetDbContextHelper.IdentityDbContextTypeDefaults.Keys], required: true);
 
         DataContextClass = new ScaffolderOption<string>
         {

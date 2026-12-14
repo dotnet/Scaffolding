@@ -228,7 +228,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     templateModel.IsUsingExistingDbContext);
             }
             else if (templateModel.IsUsingExistingDbContext &&
-                !await EnsureStartupIdentityAsync(_workspace.CurrentSolution, startupType, templateModel))
+                !await EnsureStartupIdentityAsync(_workspace.CurrentSolution, startupType, templateModel, _fileSystem))
             {
                 _logger.LogMessage("Startup.ConfigureServices was not modified. Verify that the application registers Identity, its cookie schemes, and its stores for the existing DbContext.", LogMessageLevel.Warning);
             }
@@ -237,7 +237,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             await AddStaticFiles(templateModel);
         }
 
-        internal static async Task<bool> EnsureStartupIdentityAsync(Solution solution, ModelType startupType, IdentityGeneratorTemplateModel templateModel)
+        internal static async Task<bool> EnsureStartupIdentityAsync(Solution solution, ModelType startupType, IdentityGeneratorTemplateModel templateModel, IFileSystem fileSystem)
         {
             var method = startupType.TypeSymbol.GetMembers("ConfigureServices").OfType<IMethodSymbol>()
                 .SingleOrDefault(method => method.DeclaredAccessibility == Accessibility.Public && method.ReturnsVoid &&
@@ -275,7 +275,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
 
             var formatted = await Formatter.FormatAsync(document.WithSyntaxRoot(root), Formatter.Annotation);
-            File.WriteAllText(document.FilePath, (await formatted.GetTextAsync()).ToString());
+            fileSystem.WriteAllText(document.FilePath, (await formatted.GetTextAsync()).ToString());
             return true;
         }
 

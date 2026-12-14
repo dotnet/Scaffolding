@@ -17,6 +17,7 @@ using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.Web.CodeGeneration;
+using Microsoft.VisualStudio.Web.CodeGeneration.Test.Sources;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
 using Xunit;
 
@@ -57,6 +58,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 """), filePath: path);
             Assert.True(workspace.TryApplyChanges(document.Project.Solution));
             var locator = new ModelTypesLocator(workspace);
+            var source = (await document.GetTextAsync()).ToString();
+            File.WriteAllText(path, source);
+            var fileSystem = new MockFileSystem();
 
             Assert.True(await IdentityGenerator.EnsureStartupIdentityAsync(workspace.CurrentSolution, await ProjectModifierHelper.FindStartupType(locator),
                 new IdentityGeneratorTemplateModel
@@ -64,10 +68,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                     UserClass = nameof(IdentityUser),
                     UserClassNamespace = typeof(IdentityUser).Namespace,
                     DbContextClass = "AppContext"
-                }));
+                }, fileSystem));
 
+            Assert.Equal(source, File.ReadAllText(path));
             var compilation = CSharpCompilation.Create(Path.GetRandomFileName(),
-                new[] { CSharpSyntaxTree.ParseText(File.ReadAllText(path)) }, references,
+                new[] { CSharpSyntaxTree.ParseText(fileSystem.ReadAllText(path)) }, references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
             using var stream = new MemoryStream();
             var emitted = compilation.Emit(stream);
@@ -101,7 +106,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var startupType = await ProjectModifierHelper.FindStartupType(new ModelTypesLocator(workspace));
 
             Assert.False(await IdentityGenerator.EnsureStartupIdentityAsync(workspace.CurrentSolution, startupType,
-                new IdentityGeneratorTemplateModel()));
+                new IdentityGeneratorTemplateModel(), DefaultFileSystem.Instance));
             Assert.Equal(source, File.ReadAllText(path));
         }
 

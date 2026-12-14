@@ -3,6 +3,7 @@
 
 using System.IO;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
+using Microsoft.Extensions.ProjectModel;
 using Newtonsoft.Json;
 using Xunit;
 
@@ -88,6 +89,30 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
 
             Assert.Equal(Path.Combine(directory, "obj"), paths.ExtensionsPath);
             Assert.Equal(Path.Combine(directory, "obj", "project.assets.json"), paths.AssetsFile);
+        }
+
+        [Theory]
+        [InlineData("""{"Properties":{"MSBuildProjectExtensionsPath":"custom intermediate","ProjectAssetsFile":""}}""")]
+        [InlineData("""{"Properties":{"MSBuildProjectExtensionsPath":"custom intermediate"}}""")]
+        public void ResolveProjectPathsUsesCustomExtensionsPathForMissingAssetsFile(string output)
+        {
+            var directory = Path.GetTempPath();
+            var project = Path.Combine(directory, "Test.csproj");
+
+            var paths = ProjectModelHelper.ResolveProjectPaths(project, output, new ConsoleLogger());
+
+            Assert.Equal(Path.Combine(directory, "custom intermediate"), paths.ExtensionsPath);
+            Assert.Equal(Path.Combine(directory, "custom intermediate", "project.assets.json"), paths.AssetsFile);
+        }
+
+        [Theory]
+        [InlineData("net11.0", true)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        [InlineData(".NETCoreApp,Version=v11.0", false)]
+        public void IsShortTargetFrameworkOnlyAcceptsShortTfms(string targetFramework, bool expected)
+        {
+            Assert.Equal(expected, MsBuildProjectContextBuilder.IsShortTargetFramework(targetFramework));
         }
 
         [Theory]

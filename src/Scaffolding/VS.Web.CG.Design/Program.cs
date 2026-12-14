@@ -74,7 +74,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
                         var messageOrchestrator = new MessageOrchestrator(client, logger);
                         var projectInformation = messageOrchestrator.GetProjectInformation();
                         var (_, projectAssetsFile) = MsBuildProjectContextBuilder.EvaluateProjectPaths(
-                            projectInformation.ProjectFullPath, configuration ?? projectInformation.Configuration, logger);
+                            projectInformation.ProjectFullPath, configuration ?? projectInformation.Configuration, logger, projectInformation.TargetFramework);
                         //fix package dependencies sent from VS
                         projectInformation = projectInformation.AddPackageDependencies(projectAssetsFile);
                         projectInformation = projectInformation.CheckNullableVariable();

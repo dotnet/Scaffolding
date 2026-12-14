@@ -54,8 +54,10 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
                 }
             }
 
-            return (ResolveProperty("MSBuildProjectExtensionsPath", defaultExtensionsPath),
-                    ResolveProperty("ProjectAssetsFile", Path.Combine(defaultExtensionsPath, "project.assets.json")));
+            // Outer builds of multi-targeted projects leave ProjectAssetsFile empty; keep it next to the resolved extensions path.
+            string extensionsPath = ResolveProperty("MSBuildProjectExtensionsPath", defaultExtensionsPath);
+            string assetsFile = ResolveProperty("ProjectAssetsFile", Path.Combine(extensionsPath, "project.assets.json"));
+            return (extensionsPath, assetsFile);
 
             string ResolveProperty(string name, string fallback)
             {

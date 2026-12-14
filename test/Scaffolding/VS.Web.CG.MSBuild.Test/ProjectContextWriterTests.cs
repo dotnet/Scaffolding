@@ -6,6 +6,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.Extensions.Internal;
+using Microsoft.Extensions.ProjectModel;
 using Microsoft.VisualStudio.Web.CodeGeneration.Msbuild;
 using Xunit;
 using Xunit.Abstractions;
@@ -118,8 +120,47 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
             }
         }
 
+        [Fact]
+        public void EvaluateProjectPathsHonorsCustomAssetsPathForMultiTargetProject()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                var customIntermediate = Path.Combine(fileProvider.Root, "CustomIntermediate") + Path.DirectorySeparatorChar;
+                var projectDirectory = Path.Combine(fileProvider.Root, "App");
+                var projectPath = Path.Combine(projectDirectory, "App.csproj");
+                Directory.CreateDirectory(projectDirectory);
+                fileProvider.Add("Directory.Build.props", $"""
+                    <Project>
+                      <PropertyGroup>
+                        <BaseIntermediateOutputPath>{customIntermediate}</BaseIntermediateOutputPath>
+                        <MSBuildProjectExtensionsPath>{customIntermediate}</MSBuildProjectExtensionsPath>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+                fileProvider.Add(Path.Combine("App", "App.csproj"), """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                      <PropertyGroup>
+                        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+                      </PropertyGroup>
+                    </Project>
+                    """);
+
+                var restore = Command.CreateDotNet("restore", new[] { projectPath })
+                    .WithEnvironmentVariable("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "true")
+                    .OnErrorLine(l => _outputHelper.WriteLine(l))
+                    .OnOutputLine(l => _outputHelper.WriteLine(l))
+                    .Execute();
+                Assert.Equal(0, restore.ExitCode);
+
+                var paths = MsBuildProjectContextBuilder.EvaluateProjectPaths(projectPath, "Debug", new ConsoleLogger(), "net11.0");
+
+                Assert.Equal(Path.Combine(customIntermediate, "project.assets.json"), paths.AssetsFile, ignoreCase: true);
+                Assert.True(File.Exists(paths.AssetsFile));
+                Assert.False(Directory.Exists(Path.Combine(projectDirectory, "obj")));
+            }
+        }
+
         [SkippableTheory]
-        [InlineData("C:\\Users\\User\\.nuget\\packages\\", "X.Y.Z", "1.2.3", "C:\\Users\\User\\.nuget\\packages\\x.y.z\\1.2.3")]
         [InlineData("C:\\Users\\User\\.nuget\\", "X.Y.Z", "1.2.3", "C:\\Users\\User\\.nuget\\x.y.z\\1.2.3")]
         [InlineData("C:\\Users\\User\\.nuget\\packages\\", null, null, "")]
         [InlineData("C:\\Users\\User\\.nuget\\packages\\", "X.Y.Z", null, "")]

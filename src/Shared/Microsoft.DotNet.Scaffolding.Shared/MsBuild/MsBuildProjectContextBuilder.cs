@@ -36,7 +36,10 @@ namespace Microsoft.Extensions.ProjectModel
             _targetLocation = targetsLocation;
         }
 
-        internal static (string ExtensionsPath, string AssetsFile) EvaluateProjectPaths(string projectPath, string configuration, ILogger logger)
+        internal static bool IsShortTargetFramework(string targetFramework)
+            => !string.IsNullOrWhiteSpace(targetFramework) && targetFramework.IndexOfAny(new[] { ',', '=' }) < 0;
+
+        internal static (string ExtensionsPath, string AssetsFile) EvaluateProjectPaths(string projectPath, string configuration, ILogger logger, string targetFramework = null)
         {
             if (string.IsNullOrEmpty(Path.GetDirectoryName(projectPath)))
             {
@@ -48,6 +51,15 @@ namespace Microsoft.Extensions.ProjectModel
             if (!string.IsNullOrEmpty(configuration))
             {
                 args.Add($"-p:Configuration={configuration}");
+            }
+
+            if (IsShortTargetFramework(targetFramework))
+            {
+                args.Add($"-p:TargetFramework={targetFramework}");
+            }
+            else if (!string.IsNullOrEmpty(targetFramework))
+            {
+                logger.LogMessage($"Not passing target framework '{targetFramework}' to MSBuild because it is not a short TFM.", LogMessageLevel.Trace);
             }
 
             var output = new StringBuilder();

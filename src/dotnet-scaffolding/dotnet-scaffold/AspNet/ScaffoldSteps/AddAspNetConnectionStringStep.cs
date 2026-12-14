@@ -160,7 +160,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
 
             foreach (var dbContextInvocation in dbContextInvocations)
             {
-                if (HasDifferentConnectionStringForDbContext(dbContextInvocation, root, ConnectionStringName))
+                if (HasDifferentConnectionStringForDbContext(dbContextInvocation, ConnectionStringName))
                 {
                     return true;
                 }
@@ -195,45 +195,76 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
     }
     private static bool HasDifferentConnectionStringForDbContext(
             InvocationExpressionSyntax dbContextInvocation,
-            SyntaxNode root,
             string connectionStringName)
     {
-        var innerInvocations = dbContextInvocation.ArgumentList.DescendantNodes()
-            .OfType<InvocationExpressionSyntax>()
-            .ToList();
+        var invocationsToInspect = new List<InvocationExpressionSyntax>();
+        invocationsToInspect.AddRange(
+            dbContextInvocation.ArgumentList.DescendantNodes().OfType<InvocationExpressionSyntax>());
 
-        if (innerInvocations.Any(inv => IsDifferentGetConnectionStringInvocation(inv, connectionStringName)))
+        foreach (var identifier in dbContextInvocation.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>())
         {
-            return true;
-        }
-        // Check if any identifier passed to an invocation inside AddDbContext (e.g. options.UseSqlServer(connectionString))
-        // is a local variable initialized via GetConnectionString("<otherKey>")
-        var referencedIdentifiers = dbContextInvocation.ArgumentList.DescendantNodes()
-            .OfType<IdentifierNameSyntax>()
-            .Select(id => id.Identifier.ValueText)
-            .ToHashSet(StringComparer.Ordinal);
-
-        if (referencedIdentifiers.Count == 0)
-        {
-            return false;
-        }
-
-        foreach (var declarator in root.DescendantNodes().OfType<VariableDeclaratorSyntax>())
-        {
-            if (!referencedIdentifiers.Contains(declarator.Identifier.ValueText) || declarator.Initializer is null)
+            var declarator = FindLocalVariableDeclarator(identifier);
+            if (declarator?.Initializer is not null)
             {
-                continue;
+                invocationsToInspect.AddRange(
+                    declarator.Initializer.Value.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>());
             }
+        }
+        bool hasDifferentKey = false;
+        foreach (var invocation in invocationsToInspect)
+        {
 
-            if (declarator.Initializer.Value.DescendantNodesAndSelf()
-                .OfType<InvocationExpressionSyntax>()
-                .Any(inv => IsDifferentGetConnectionStringInvocation(inv, connectionStringName)))
+            if (TryGetConnectionStringKey(invocation, out string? key))
             {
-                return true;
+                if (string.Equals(key, connectionStringName, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                hasDifferentKey = true;
             }
         }
 
-        return false;
+        return hasDifferentKey;
+    }
+    private static VariableDeclaratorSyntax? FindLocalVariableDeclarator(IdentifierNameSyntax identifier)
+    {
+        string name = identifier.Identifier.ValueText;
+        SyntaxNode? current = identifier.Parent;
+
+        while (current is not null)
+        {
+            IEnumerable<VariableDeclaratorSyntax> declarators = current switch
+            {
+                BlockSyntax block => block.Statements
+                                  .OfType<LocalDeclarationStatementSyntax>()
+                                  .SelectMany(s => s.Declaration.Variables),
+                CompilationUnitSyntax compilationUnit => compilationUnit.Members
+                    .OfType<GlobalStatementSyntax>()
+                    .Select(g => g.Statement)
+                    .OfType<LocalDeclarationStatementSyntax>()
+                    .SelectMany(s => s.Declaration.Variables),
+                SwitchSectionSyntax switchSection => switchSection.Statements
+                    .OfType<LocalDeclarationStatementSyntax>()
+                    .SelectMany(s => s.Declaration.Variables),
+                _ => []
+            };
+
+            var match = declarators.FirstOrDefault(d =>
+                d.SpanStart < identifier.SpanStart &&
+                string.Equals(d.Identifier.ValueText, name, StringComparison.Ordinal));
+
+            if (match is not null)
+            {
+                return match;
+            }
+            if (current is BaseMethodDeclarationSyntax or LocalFunctionStatementSyntax or TypeDeclarationSyntax)
+            {
+                break;
+            }
+            current = current.Parent;
+        }
+        return null;
     }
     private static string? GetTypeArgumentSimpleName(TypeSyntax typeSyntax) => typeSyntax switch
     {
@@ -243,8 +274,9 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         _ => null
     };
 
-    private static bool IsDifferentGetConnectionStringInvocation(InvocationExpressionSyntax invocation, string connectionStringName)
+    private static bool TryGetConnectionStringKey(InvocationExpressionSyntax invocation, out string? key)
     {
+        key = null;
         SimpleNameSyntax? invokedName = invocation.Expression switch
         {
             MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
@@ -265,8 +297,8 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         if (invocation.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal &&
             literal.IsKind(SyntaxKind.StringLiteralExpression))
         {
-            string key = literal.Token.ValueText;
-            return !string.IsNullOrEmpty(key) && !string.Equals(key, connectionStringName, StringComparison.Ordinal);
+            key = literal.Token.ValueText;
+            return true;
         }
 
         return false;

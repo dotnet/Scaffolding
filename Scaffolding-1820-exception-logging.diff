@@ -1,0 +1,114 @@
+diff --git a/src/Scaffolding/README.md b/src/Scaffolding/README.md
+index 863d6cc913c658d73ef5caedad008a9c041529fc..14b9c8f1e48233ed951f747645c1d55bcb136b89 100644
+--- a/src/Scaffolding/README.md
++++ b/src/Scaffolding/README.md
+@@ -10,3 +10,5 @@ For more information on ASP.NET scaffolding, see the following tutorials:
+ * [Scaffold Identity](https://docs.microsoft.com/aspnet/core/security/authentication/scaffold-identity)
+ 
+ This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
++
++If a code generator fails to start, check the scaffolding command output in addition to the error summary. The detailed output includes inner exception messages and their stack traces, which can help identify the underlying cause.
+diff --git a/src/Scaffolding/VS.Web.CG.Core/CodeGeneratorDescriptor.cs b/src/Scaffolding/VS.Web.CG.Core/CodeGeneratorDescriptor.cs
+index 82d50bee3c35e52828cab38aa4048cb16bcd1a88..65c362a90a44ca3c554d03971ea25ca200e1adf5 100644
+--- a/src/Scaffolding/VS.Web.CG.Core/CodeGeneratorDescriptor.cs
++++ b/src/Scaffolding/VS.Web.CG.Core/CodeGeneratorDescriptor.cs
+@@ -79,7 +79,7 @@ public virtual object CodeGeneratorInstance
+                 }
+                 catch (Exception ex)
+                 {
+-                    throw new InvalidOperationException(string.Format(MessageStrings.CodeGeneratorInstanceCreationError, _codeGeneratorType.FullName, ex.Message));
++                    throw new InvalidOperationException(string.Format(MessageStrings.CodeGeneratorInstanceCreationError, _codeGeneratorType.FullName, ex.Message), ex);
+                 }
+ 
+                 return instance;
+diff --git a/src/Scaffolding/VS.Web.CG/CodeGenCommand.cs b/src/Scaffolding/VS.Web.CG/CodeGenCommand.cs
+index 159889acc822e7d81e284a42f47814f7a34e723a..b8e8637741116750eb65287945e929d290c476cb 100644
+--- a/src/Scaffolding/VS.Web.CG/CodeGenCommand.cs
++++ b/src/Scaffolding/VS.Web.CG/CodeGenCommand.cs
+@@ -50,12 +50,13 @@ public int Execute(string[] args)
+             }
+             catch (Exception ex)
+             {
+-                while (ex is TargetInvocationException)
++                var summaryException = ex;
++                while (summaryException is TargetInvocationException && summaryException.InnerException != null)
+                 {
+-                    ex = ex.InnerException;
++                    summaryException = summaryException.InnerException;
+                 }
+-                _logger.LogMessage(ex.Message, LogMessageLevel.Error);
+-                _logger.LogMessage(ex.StackTrace);
++                _logger.LogMessage(summaryException.Message, LogMessageLevel.Error);
++                _logger.LogMessage(ex.ToString());
+             }
+             return 0;
+         }
+diff --git a/test/Scaffolding/VS.Web.CG.Mvc.Test/CodeGenCommandTests.cs b/test/Scaffolding/VS.Web.CG.Mvc.Test/CodeGenCommandTests.cs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f27b31a82d1f8cd608b4cc817d9e9abda2791a00
+--- /dev/null
++++ b/test/Scaffolding/VS.Web.CG.Mvc.Test/CodeGenCommandTests.cs
+@@ -0,0 +1,63 @@
++// Licensed to the .NET Foundation under one or more agreements.
++// The .NET Foundation licenses this file to you under the MIT license.
++
++using System;
++using System.Reflection;
++using Microsoft.DotNet.Scaffolding.Shared;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.VisualStudio.Web.CodeGeneration;
++using Moq;
++using Xunit;
++
++namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
++{
++    public class CodeGenCommandTests
++    {
++        private const string ConstructorMessage = "The generator constructor failed.";
++        private const string RootCauseMessage = "The generator configuration is invalid.";
++
++        [Fact]
++        public void Execute_LogsFullExceptionChainWhenGeneratorCreationFails()
++        {
++            using var services = new ServiceCollection().BuildServiceProvider();
++            var descriptor = new CodeGeneratorDescriptor(typeof(ThrowingGenerator).GetTypeInfo(), services);
++            var locator = new Mock<ICodeGeneratorLocator>();
++            locator.Setup(x => x.GetCodeGenerator(descriptor.Name)).Returns(descriptor);
++            var logger = new Mock<ILogger>();
++
++            var command = new CodeGenCommand(logger.Object, locator.Object);
++            command.Execute(new[] { descriptor.Name });
++
++            logger.Verify(x => x.LogMessage(
++                It.Is<string>(message => message.Contains(descriptor.Name) && message.Contains(ConstructorMessage)),
++                LogMessageLevel.Error), Times.Once);
++            logger.Verify(x => x.LogMessage(It.Is<string>(message =>
++                message.Contains(ConstructorMessage) &&
++                message.Contains(RootCauseMessage) &&
++                message.Contains(nameof(ThrowingGenerator) + "..ctor"))), Times.Once);
++        }
++
++        private class ThrowingGenerator
++        {
++            public ThrowingGenerator()
++            {
++                try
++                {
++                    throw new FormatException(RootCauseMessage);
++                }
++                catch (FormatException ex)
++                {
++                    throw new InvalidOperationException(ConstructorMessage, ex);
++                }
++            }
++
++            public void GenerateCode(GeneratorModel model)
++            {
++            }
++        }
++
++        private class GeneratorModel
++        {
++        }
++    }
++}

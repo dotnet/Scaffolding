@@ -10,3 +10,5 @@ For more information on ASP.NET scaffolding, see the following tutorials:
 * [Scaffold Identity](https://docs.microsoft.com/aspnet/core/security/authentication/scaffold-identity)
 
 This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
+
+If a code generator fails to start, check the scaffolding command output in addition to the error summary. The detailed output includes inner exception messages and their stack traces, which can help identify the underlying cause.

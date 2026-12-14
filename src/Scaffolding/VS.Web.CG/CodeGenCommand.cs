@@ -50,12 +50,13 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             }
             catch (Exception ex)
             {
-                while (ex is TargetInvocationException)
+                var summaryException = ex;
+                while (summaryException is TargetInvocationException && summaryException.InnerException != null)
                 {
-                    ex = ex.InnerException;
+                    summaryException = summaryException.InnerException;
                 }
-                _logger.LogMessage(ex.Message, LogMessageLevel.Error);
-                _logger.LogMessage(ex.StackTrace);
+                _logger.LogMessage(summaryException.Message, LogMessageLevel.Error);
+                _logger.LogMessage(ex.ToString());
             }
             return 0;
         }

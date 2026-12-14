@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.MSBuild;
 using Microsoft.DotNet.Scaffolding.CodeModification.Helpers;
 using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Microsoft.DotNet.Scaffolding.Roslyn.Extensions;
@@ -50,6 +52,34 @@ internal static class ClassAnalyzers
     {
         var project = (await projectInfo.CodeService!.GetWorkspaceAsync())?.CurrentSolution.GetProject(projectInfo.ProjectPath);
         return project is null ? null : await project.GetCompilationAsync();
+    }
+
+    internal static async Task<bool> CanCreateDbContextAsync(
+        CodeService codeService, string projectPath, string contextName, ILogger logger)
+    {
+        if (await codeService.GetWorkspaceAsync() is MSBuildWorkspace)
+        {
+            return true;
+        }
+
+        var projectService = new MSBuildProjectService(projectPath);
+        if (!projectService.TryGetProjectReferences(out var references, out var error) ||
+            !projectService.TryGetEvaluatedProperties(["TargetFramework", "TargetFrameworks"], out var properties, out error))
+        {
+            logger.LogError($"Cannot create DbContext '{contextName}': project references could not be evaluated. " +
+                $"Fix project loading and retry scaffolding. {error}");
+            return false;
+        }
+        // An outer multi-target evaluation can omit references conditioned on TargetFramework.
+        if (references.Count > 0 ||
+            (string.IsNullOrEmpty(properties["TargetFramework"]) && !string.IsNullOrEmpty(properties["TargetFrameworks"])))
+        {
+            logger.LogError($"Cannot create DbContext '{contextName}': fallback discovery cannot search referenced projects. " +
+                "Fix MSBuild workspace loading and retry scaffolding to reuse an existing context.");
+            return false;
+        }
+
+        return true;
     }
 
     internal static bool TryResolveClass(
@@ -144,7 +174,7 @@ internal static class ClassAnalyzers
                     logger.LogError($"DbSet '{property.Name}' on '{context.ToDisplayString()}' must be readable from the target project.");
                     return false;
                 }
-                contextInfo.EntitySetVariableName = property.Name;
+                contextInfo.EntitySetVariableName = ToMemberAccessName(property.Name);
                 contextInfo.NewDbSetStatement = null;
                 return true;
             }
@@ -160,6 +190,9 @@ internal static class ClassAnalyzers
         contextInfo.NewDbSetStatement = $"public DbSet<{model.ToDisplayString()}> {model.Name} {{ get; set; }} = default!;";
         return true;
     }
+
+    private static string ToMemberAccessName(string name) =>
+        SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 
     /// <summary>
     /// Gets information about a DbContext, either existing or to be created, including its name, path, namespace, and entity set variable.
@@ -198,7 +231,7 @@ internal static class ClassAnalyzers
             }
             else
             {
-                dbContextInfo.EntitySetVariableName = discoveredEntitySetName;
+                dbContextInfo.EntitySetVariableName = ToMemberAccessName(discoveredEntitySetName);
             }
         }
         //properties for creating a new DbContext

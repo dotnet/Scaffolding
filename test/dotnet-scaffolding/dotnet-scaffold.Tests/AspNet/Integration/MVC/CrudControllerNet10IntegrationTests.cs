@@ -15,9 +15,10 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
     protected override string TestClassName => nameof(CrudControllerNet10IntegrationTests);
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Scaffold_ReferencedContextWithoutDbSet_UpdatesOnlyLibraryAndBuilds(bool qualifiedNames)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(false, "@event")]
+    public async Task Scaffold_ReferencedContext_ReusesOrAddsDbSetAndBuilds(bool qualifiedNames, string? entitySetName)
     {
         var libraryDirectory = Path.Combine(_testDirectory, "Library");
         Directory.CreateDirectory(libraryDirectory);
@@ -29,14 +30,16 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
             </Project>
             """);
         var libraryContextPath = Path.Combine(libraryDirectory, "ContextSource.cs");
-        File.WriteAllText(libraryContextPath, """
+        string contextSource = $$"""
             namespace Library;
             public class Product { public int Id { get; set; } public string Name { get; set; } = ""; }
             public class Context : Microsoft.EntityFrameworkCore.DbContext
             {
                 public Context(Microsoft.EntityFrameworkCore.DbContextOptions<Context> options) : base(options) { }
+                {{(entitySetName is null ? "" : $"public Microsoft.EntityFrameworkCore.DbSet<Product> {entitySetName} {{ get; set; }} = default!;")}}
             }
-            """);
+            """;
+        File.WriteAllText(libraryContextPath, contextSource);
         File.WriteAllText(_testProjectPath, ProjectContent.Replace("</Project>", """
             <ItemGroup><ProjectReference Include="..\Library\Library.csproj" /></ItemGroup>
             </Project>
@@ -74,11 +77,19 @@ public class CrudControllerNet10IntegrationTests : CrudControllerIntegrationTest
             "--dbProvider", "sqlite-efcore", "--views");
 
         Assert.True(exitCode == 0, $"{output}\n{error}");
-        Assert.Contains("DbSet<global::Library.Product>", File.ReadAllText(libraryContextPath));
+        if (entitySetName is null)
+        {
+            Assert.Contains("DbSet<global::Library.Product>", File.ReadAllText(libraryContextPath));
+        }
+        else
+        {
+            Assert.Equal(contextSource, File.ReadAllText(libraryContextPath));
+        }
         Assert.Equal(decoy, File.ReadAllText(decoyPath));
         Assert.False(File.Exists(Path.Combine(_testProjectDir, "Data", "Context.cs")));
         Assert.True(File.Exists(Path.Combine(_testProjectDir, "Controllers", "ProductsController.cs")));
         var controller = File.ReadAllText(Path.Combine(_testProjectDir, "Controllers", "ProductsController.cs"));
+        Assert.Contains($"_context.{entitySetName ?? "Product"}.", controller);
         Assert.Contains("global::Library.Context _context", controller);
         Assert.Contains("] global::Library.Product product)", controller);
         var viewsDirectory = Path.Combine(_testProjectDir, "Views", "Products");

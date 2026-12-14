@@ -287,6 +287,11 @@ internal class ValidateEfControllerStep : ScaffoldStep
                 _logger.LogError($"Invalid {AspNetConstants.CliOptions.DataContextOption} '{dbContextClassName}'");
                 return null;
             }
+            if (dbContextClassSymbol is null &&
+                !await ClassAnalyzers.CanCreateDbContextAsync(projectInfo.CodeService, settings.Project, dbContextClassName, _logger))
+            {
+                return null;
+            }
             dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider, modelInfo);
             if (dbContextClassSymbol is not null)
             {

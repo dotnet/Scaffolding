@@ -4,8 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -20,6 +22,59 @@ public class ClassAnalyzersTests
     public ClassAnalyzersTests()
     {
         _mockLogger = new Mock<ILogger>();
+    }
+
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public async Task CanCreateDbContextAsync_Fallback_RequiresVerifiedAbsenceOfProjectReferences(
+        bool hasReference, bool invalidImport, bool multiTarget, bool expected)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), nameof(ClassAnalyzersTests), Guid.NewGuid().ToString());
+        string appDirectory = Path.Combine(directory, "App");
+        Directory.CreateDirectory(appDirectory);
+        try
+        {
+            string projectPath = Path.Combine(appDirectory, "App.csproj");
+            File.WriteAllText(Path.Combine(appDirectory, "Product.cs"),
+                "public class Product { public int Id { get; set; } }");
+            using var service = new CodeService(_mockLogger.Object, projectPath);
+            // A missing project forces fallback discovery, which remains cached during evaluation below.
+            var classes = await service.GetAllClassSymbolsAsync(includeReferencedProjects: true);
+            Assert.IsType<AdhocWorkspace>(await service.GetWorkspaceAsync());
+            Assert.Equal("Product", Assert.Single(classes).Name);
+
+            File.WriteAllText(Path.Combine(appDirectory, "References.props"), hasReference
+                ? $"""
+                    <Project><ItemGroup><ProjectReference Include="..\Library\Library.csproj"
+                      Condition="{(multiTarget ? "'$(TargetFramework)' == 'net10.0'" : "true")}" /></ItemGroup></Project>
+                    """
+                : "<Project />");
+            File.WriteAllText(projectPath, invalidImport
+                ? """<Project><Import Project="Missing.props" /></Project>"""
+                : $"""
+                    <Project>
+                      {(multiTarget ? "<PropertyGroup><TargetFrameworks>net9.0;net10.0</TargetFrameworks></PropertyGroup>" : "")}
+                      <Import Project="References.props" />
+                    </Project>
+                    """);
+
+            Assert.Equal(expected, await ClassAnalyzers.CanCreateDbContextAsync(
+                service, projectPath, "StoreContext", _mockLogger.Object));
+            if (!expected)
+            {
+                Assert.Contains(_mockLogger.Invocations, invocation =>
+                    invocation.Method.Name == nameof(ILogger.Log) &&
+                    Equals(invocation.Arguments[0], LogLevel.Error) &&
+                    invocation.Arguments[2].ToString()!.Contains("Cannot create DbContext 'StoreContext'", StringComparison.Ordinal));
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Theory]

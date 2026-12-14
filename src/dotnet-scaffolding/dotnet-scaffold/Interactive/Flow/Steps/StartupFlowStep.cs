@@ -62,12 +62,12 @@ internal class StartupFlowStep : IFlowStep
     /// <inheritdoc/>
     public ValueTask<FlowStepResult> ValidateUserInputAsync(IFlowContext context, CancellationToken cancellationToken)
     {
+        var envVars = InitializeFirstTimeTelemetry();
         AnsiConsole.Status()
             .WithSpinner()
             .Start("Initializing dotnet-scaffold", statusContext =>
             {
                 statusContext.Refresh();
-                var envVars = InitializeFirstTimeTelemetry();
                 SelectTelemetryEnvironmentVariables(context, envVars);
                 // Parse args passed
                 statusContext.Status = "Parsing args.";

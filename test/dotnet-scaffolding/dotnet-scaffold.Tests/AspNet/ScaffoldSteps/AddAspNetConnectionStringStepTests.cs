@@ -681,6 +681,61 @@ public class AddAspNetConnectionStringStepTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_AddsConnectionString_WhenFallbackUsesConfigurationKeyAccess()
+    {
+        // Arrange
+        string expectedConnectionStringName = "ApplicationDbContext";
+        string expectedConnectionString = "Server=(localdb)\\mssqllocaldb;Database=ApplicationDbContext;Trusted_Connection=True;";
+        string programCsPath = Path.Combine(_testProjectPath, "Program.cs");
+        string appSettingsPath = Path.Combine(_testProjectPath, "appsettings.json");
+
+        _mockFileSystem.Setup(fs => fs.FileExists(programCsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(programCsPath))
+            .Returns("""
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddDbContext<ApplicationDbContext>(options =>
+                    options.UseSqlServer(
+                        builder.Configuration.GetConnectionString("Preferred") ??
+                        builder.Configuration["ConnectionStrings:ApplicationDbContext"]));
+                """);
+
+        _mockFileSystem.Setup(fs => fs.EnumerateFiles(
+            It.IsAny<string>(),
+            "appsettings.json",
+            SearchOption.AllDirectories))
+            .Returns(new[] { appSettingsPath });
+
+        _mockFileSystem.Setup(fs => fs.FileExists(appSettingsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(appSettingsPath)).Returns("{}");
+
+        string? capturedContent = null;
+        _mockFileSystem.Setup(fs => fs.WriteAllText(It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<string, string>((path, content) => capturedContent = content);
+
+        Mock<ITelemetryService> mockTelemetryService = new Mock<ITelemetryService>();
+        AddAspNetConnectionStringStep step = new AddAspNetConnectionStringStep(
+            NullLogger<AddAspNetConnectionStringStep>.Instance,
+            _mockFileSystem.Object,
+            mockTelemetryService.Object)
+        {
+            BaseProjectPath = _testProjectPath,
+            ConnectionStringName = expectedConnectionStringName,
+            ConnectionString = expectedConnectionString,
+            DbContextName = expectedConnectionStringName
+        };
+
+        // Act
+        bool result = await step.ExecuteAsync(_context, CancellationToken.None);
+
+        // Assert
+        Assert.True(result);
+        Assert.NotNull(capturedContent);
+        JsonNode? jsonContent = JsonNode.Parse(capturedContent);
+        Assert.Equal(expectedConnectionString, jsonContent?["ConnectionStrings"]?[expectedConnectionStringName]?.ToString());
+        _mockFileSystem.Verify(fs => fs.WriteAllText(appSettingsPath, It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_AddsConnectionString_WhenAnyRegistrationReadsScaffoldedKey()
     {
         // Arrange

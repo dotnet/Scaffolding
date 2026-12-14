@@ -244,6 +244,18 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             }
         }
 
+        foreach (var elementAccess in dbContextInvocation.ArgumentList.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
+        {
+            if (TryGetConfigurationConnectionStringKey(elementAccess, out string? key))
+            {
+                recognizedKeys.Add(key!);
+                if (string.Equals(key, connectionStringName, StringComparison.Ordinal))
+                {
+                    hasScaffoldedKey = true;
+                }
+            }
+        }
+
         return (hasScaffoldedKey, hasUnrecognizedKey, recognizedKeys);
     }
 
@@ -350,10 +362,89 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             return false;
         }
 
-        if (invocation.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal &&
+        if (TryGetConnectionStringKeyFromExpression(invocation.ArgumentList.Arguments[0].Expression, out key))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool TryGetConnectionStringKeyFromExpression(ExpressionSyntax expression, out string? key)
+    {
+        key = null;
+
+        if (expression is LiteralExpressionSyntax literal &&
             literal.IsKind(SyntaxKind.StringLiteralExpression))
         {
             key = literal.Token.ValueText;
+            return true;
+        }
+
+        if (expression is InvocationExpressionSyntax nameofInvocation &&
+            IsNameofInvocation(nameofInvocation))
+        {
+            var argument = nameofInvocation.ArgumentList.Arguments.FirstOrDefault();
+            if (argument is not null && argument.Expression is IdentifierNameSyntax identifier)
+            {
+                key = identifier.Identifier.ValueText;
+                return true;
+            }
+        }
+
+        if (expression is ElementAccessExpressionSyntax elementAccess)
+        {
+            return TryGetConfigurationConnectionStringKey(elementAccess, out key);
+        }
+
+        return false;
+    }
+
+    private static bool IsNameofInvocation(InvocationExpressionSyntax invocation)
+    {
+        SimpleNameSyntax? invokedName = invocation.Expression switch
+        {
+            IdentifierNameSyntax identifierName => identifierName,
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
+            _ => null
+        };
+
+        return invokedName is not null &&
+               string.Equals(invokedName.Identifier.ValueText, "nameof", StringComparison.Ordinal);
+    }
+
+    private static bool TryGetConfigurationConnectionStringKey(ElementAccessExpressionSyntax elementAccess, out string? key)
+    {
+        key = null;
+
+        string? configurationExpressionText = elementAccess.Expression switch
+        {
+            IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+            MemberAccessExpressionSyntax memberAccess => memberAccess.ToString(),
+            _ => null
+        };
+
+        if (!string.Equals(configurationExpressionText, "Configuration", StringComparison.Ordinal) &&
+            !string.Equals(configurationExpressionText, "builder.Configuration", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (elementAccess.ArgumentList.Arguments.Count == 0)
+        {
+            return false;
+        }
+
+        if (elementAccess.ArgumentList.Arguments[0].Expression is not LiteralExpressionSyntax literal ||
+            !literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            return false;
+        }
+
+        var argumentText = literal.Token.ValueText;
+        if (argumentText.StartsWith("ConnectionStrings:", StringComparison.Ordinal))
+        {
+            key = argumentText["ConnectionStrings:".Length..];
             return true;
         }
 

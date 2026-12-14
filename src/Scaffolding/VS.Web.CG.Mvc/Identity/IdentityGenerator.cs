@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.DotNet.Scaffolding.Shared;
@@ -20,6 +21,7 @@ using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.CommandLine;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
 using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore;
+using Formatter = Microsoft.CodeAnalysis.Formatting.Formatter;
 
 namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 {
@@ -204,8 +206,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             var templateModel = await templateModelBuilder.ValidateAndBuild();
             EnsureFolderLayout(IdentityAreaName, templateModel);
             //Identity is not supported in minimal apps.
-            var minimalApp = await ProjectModifierHelper.IsMinimalApp(new ModelTypesLocator(_workspace));
-            if (minimalApp)
+            var modelTypesLocator = new ModelTypesLocator(_workspace);
+            var startupType = await ProjectModifierHelper.FindStartupType(modelTypesLocator);
+            if (startupType == null)
             {
                 //remove IdentityGeneratorFilesConfig.IdentityHostingStartup. This is not super performant but doesn't need to be.
                 int hostingStartupIndex = Array.IndexOf(templateModel.FilesToGenerate, IdentityGeneratorFilesConfig.IdentityHostingStartup);
@@ -216,7 +219,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 
                 //edit Program.cs in minimal hosting scenario
                 await EditProgramCsForIdentity(
-                    new ModelTypesLocator(_workspace),
+                    modelTypesLocator,
                     templateModel.DbContextClass,
                     templateModel.UserClass,
                     templateModel.UserClassNamespace,
@@ -224,9 +227,59 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     templateModel.DatabaseProvider,
                     templateModel.IsUsingExistingDbContext);
             }
+            else if (templateModel.IsUsingExistingDbContext)
+            {
+                await EnsureStartupIdentityAsync(_workspace.CurrentSolution, startupType, templateModel);
+            }
 
             await AddTemplateFiles(templateModel);
             await AddStaticFiles(templateModel);
+        }
+
+        internal static async Task EnsureStartupIdentityAsync(Solution solution, ModelType startupType, IdentityGeneratorTemplateModel templateModel)
+        {
+            var method = startupType.TypeSymbol.GetMembers("ConfigureServices").OfType<IMethodSymbol>()
+                .SingleOrDefault(method => method.DeclaredAccessibility == Accessibility.Public && method.ReturnsVoid &&
+                    method.Parameters.Length == 1 &&
+                    method.Parameters[0].Type.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.IServiceCollection");
+            var declaration = method?.DeclaringSyntaxReferences.SingleOrDefault()?.GetSyntax() as MethodDeclarationSyntax;
+            var document = declaration == null ? null : solution.GetDocument(declaration.SyntaxTree);
+            if (document?.FilePath == null || (declaration.Body == null && declaration.ExpressionBody == null))
+            {
+                throw new InvalidOperationException("Could not update Startup.ConfigureServices. Register Identity and its EF stores for the existing DbContext before scaffolding.");
+            }
+
+            var services = declaration.ParameterList.Parameters[0].Identifier.Text;
+            var user = QualifyType(templateModel.UserClassNamespace, templateModel.UserClass);
+            var context = QualifyType(templateModel.DbContextNamespace, templateModel.DbContextClass);
+            const string extensions = "global::Microsoft.Extensions.DependencyInjection";
+            var registration = SyntaxFactory.ParseStatement($$"""
+                if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof(global::Microsoft.AspNetCore.Identity.SignInManager<{{user}}>)))
+                {
+                    {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(
+                        {{extensions}}.IdentityServiceCollectionUIExtensions.AddDefaultIdentity<{{user}}>({{services}}, options => options.SignIn.RequireConfirmedAccount = true));
+                }
+                else if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof(global::Microsoft.AspNetCore.Identity.IUserStore<{{user}}>)))
+                {
+                    {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(
+                        {{extensions}}.IdentityServiceCollectionExtensions.AddIdentityCore<{{user}}>({{services}}));
+                }
+                """);
+
+            var body = declaration.Body ?? SyntaxFactory.Block(SyntaxFactory.ExpressionStatement(declaration.ExpressionBody.Expression));
+            if (body.Statements.Any(statement => statement.IsEquivalentTo(registration)))
+            {
+                return;
+            }
+
+            var updated = declaration.WithBody(body.AddStatements(registration.WithAdditionalAnnotations(Formatter.Annotation)))
+                .WithExpressionBody(null).WithSemicolonToken(default);
+            var root = await document.GetSyntaxRootAsync();
+            var formatted = await Formatter.FormatAsync(document.WithSyntaxRoot(root.ReplaceNode(declaration, updated)), Formatter.Annotation);
+            File.WriteAllText(document.FilePath, (await formatted.GetTextAsync()).ToString());
+
+            static string QualifyType(string ns, string name) =>
+                string.IsNullOrEmpty(ns) ? $"global::{name}" : $"global::{ns}.{name}";
         }
 
         /// <summary>

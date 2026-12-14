@@ -31,6 +31,9 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Project
         /// </summary>
         /// <returns>true if Startup.cs does not exist, false if it does exist.</returns>
         internal static async Task<bool> IsMinimalApp(IModelTypesLocator modelTypesLocator)
+            => await FindStartupType(modelTypesLocator) == null;
+
+        internal static async Task<ModelType> FindStartupType(IModelTypesLocator modelTypesLocator)
         {
             //find Startup if named Startup.
             var startupType = modelTypesLocator.GetType("Startup").FirstOrDefault();
@@ -41,7 +44,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Project
                 var startupClassName = await GetStartupClassName(programDocument);
                 startupType = modelTypesLocator.GetType(startupClassName).FirstOrDefault();
             }
-            return startupType == null;
+            return startupType;
         }
 
         internal static async Task<bool> IsUsingTopLevelStatements(List<Document> documents)

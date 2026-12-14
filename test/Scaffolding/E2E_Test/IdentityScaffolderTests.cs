@@ -115,6 +115,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                 Assert.True(File.Exists(Path.Combine(identityPath, "Pages", "Account", "Login.cshtml.cs")));
                 Assert.Empty(Directory.GetFiles(TestProjectPath, "MyApplicationDbContext.cs", SearchOption.AllDirectories));
                 Assert.DoesNotContain("AddDbContext", File.ReadAllText(Path.Combine(identityPath, "IdentityHostingStartup.cs")));
+                var startup = File.ReadAllText(Path.Combine(TestProjectPath, "Startup.cs"));
+                Assert.Contains("AddDefaultIdentity<", startup);
+                Assert.Contains("AddEntityFrameworkStores<global::Test.Data.MyApplicationDbContext>", startup);
             }
         }
 

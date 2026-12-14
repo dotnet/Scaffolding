@@ -16,6 +16,46 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
     public class IdentityGeneratorTests
     {
+        [Fact]
+        public async Task StartupIdentityFallbackRunsAfterApplicationRegistrations()
+        {
+            using var files = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var path = Path.Combine(files.Root, "Startup.cs");
+            var project = workspace.AddProject("App", LanguageNames.CSharp)
+                .AddMetadataReference(MetadataReference.CreateFromFile(typeof(object).Assembly.Location))
+                .AddMetadataReference(MetadataReference.CreateFromFile(typeof(Microsoft.Extensions.DependencyInjection.IServiceCollection).Assembly.Location));
+            var document = project.AddDocument("Startup.cs", SourceText.From("""
+                using Microsoft.Extensions.DependencyInjection;
+                public class Startup
+                {
+                    public void ConfigureServices(IServiceCollection services)
+                    {
+                        services.AddPersistence();
+                    }
+                }
+                """), filePath: path);
+            Assert.True(workspace.TryApplyChanges(document.Project.Solution));
+            var locator = new ModelTypesLocator(workspace);
+
+            await IdentityGenerator.EnsureStartupIdentityAsync(workspace.CurrentSolution, await ProjectModifierHelper.FindStartupType(locator),
+                new IdentityGeneratorTemplateModel
+                {
+                    UserClass = "ApplicationUser",
+                    UserClassNamespace = "Domain.Users",
+                    DbContextClass = "AppContext",
+                    DbContextNamespace = "App.Data"
+                });
+
+            var result = File.ReadAllText(path);
+            Assert.Contains("SignInManager<global::Domain.Users.ApplicationUser>", result);
+            Assert.Contains("IUserStore<global::Domain.Users.ApplicationUser>", result);
+            Assert.Contains("AddEntityFrameworkStores<global::App.Data.AppContext>", result);
+            Assert.DoesNotContain("AddDbContext", result);
+            Assert.True(result.IndexOf("AddPersistence()", System.StringComparison.Ordinal) <
+                result.IndexOf("AddDefaultIdentity<", System.StringComparison.Ordinal));
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

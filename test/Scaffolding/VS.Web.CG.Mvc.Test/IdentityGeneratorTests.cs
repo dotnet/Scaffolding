@@ -1,13 +1,21 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity;
 using Xunit;
@@ -16,44 +24,85 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
     public class IdentityGeneratorTests
     {
-        [Fact]
-        public async Task StartupIdentityFallbackRunsAfterApplicationRegistrations()
+        [Theory]
+        [InlineData("", "Identity.Application")]
+        [InlineData("services.AddAuthentication(\"Custom\").AddCookie(\"Custom\"); services.AddAuthentication().AddIdentityCookies(); services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppContext>();", "Custom")]
+        [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddEntityFrameworkStores<AppContext>();", null)]
+        public async Task StartupIdentityFallbackPreservesApplicationRegistrations(string registrations, string defaultScheme)
         {
             using var files = new TemporaryFileProvider();
             using var workspace = new AdhocWorkspace();
             var path = Path.Combine(files.Root, "Startup.cs");
-            var project = workspace.AddProject("App", LanguageNames.CSharp)
-                .AddMetadataReference(MetadataReference.CreateFromFile(typeof(object).Assembly.Location))
-                .AddMetadataReference(MetadataReference.CreateFromFile(typeof(Microsoft.Extensions.DependencyInjection.IServiceCollection).Assembly.Location));
-            var document = project.AddDocument("Startup.cs", SourceText.From("""
+            var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator)
+                .Select(path => MetadataReference.CreateFromFile(path)).ToArray();
+            var project = workspace.AddProject("App", LanguageNames.CSharp).AddMetadataReferences(references);
+            var document = project.AddDocument("Startup.cs", SourceText.From($$"""
+                using Microsoft.AspNetCore.Identity;
+                using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
                 using Microsoft.Extensions.DependencyInjection;
+                public class AppContext : IdentityDbContext { }
                 public class Startup
                 {
                     public void ConfigureServices(IServiceCollection services)
                     {
-                        services.AddPersistence();
+                        AddPersistence(services);
+                    }
+
+                    private static void AddPersistence(IServiceCollection services)
+                    {
+                        services.AddDbContext<AppContext>();
+                        {{registrations}}
                     }
                 }
                 """), filePath: path);
             Assert.True(workspace.TryApplyChanges(document.Project.Solution));
             var locator = new ModelTypesLocator(workspace);
 
-            await IdentityGenerator.EnsureStartupIdentityAsync(workspace.CurrentSolution, await ProjectModifierHelper.FindStartupType(locator),
+            Assert.True(await IdentityGenerator.EnsureStartupIdentityAsync(workspace.CurrentSolution, await ProjectModifierHelper.FindStartupType(locator),
                 new IdentityGeneratorTemplateModel
                 {
-                    UserClass = "ApplicationUser",
-                    UserClassNamespace = "Domain.Users",
-                    DbContextClass = "AppContext",
-                    DbContextNamespace = "App.Data"
-                });
+                    UserClass = nameof(IdentityUser),
+                    UserClassNamespace = typeof(IdentityUser).Namespace,
+                    DbContextClass = "AppContext"
+                }));
 
-            var result = File.ReadAllText(path);
-            Assert.Contains("SignInManager<global::Domain.Users.ApplicationUser>", result);
-            Assert.Contains("IUserStore<global::Domain.Users.ApplicationUser>", result);
-            Assert.Contains("AddEntityFrameworkStores<global::App.Data.AppContext>", result);
-            Assert.DoesNotContain("AddDbContext", result);
-            Assert.True(result.IndexOf("AddPersistence()", System.StringComparison.Ordinal) <
-                result.IndexOf("AddDefaultIdentity<", System.StringComparison.Ordinal));
+            var compilation = CSharpCompilation.Create(Path.GetRandomFileName(),
+                new[] { CSharpSyntaxTree.ParseText(File.ReadAllText(path)) }, references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            using var stream = new MemoryStream();
+            var emitted = compilation.Emit(stream);
+            Assert.True(emitted.Success, string.Join(Environment.NewLine, emitted.Diagnostics));
+            var startup = Assembly.Load(stream.ToArray()).GetType("Startup");
+            var services = new ServiceCollection();
+            startup.GetMethod("ConfigureServices").Invoke(Activator.CreateInstance(startup), new object[] { services });
+            using var provider = services.BuildServiceProvider();
+            var authentication = provider.GetRequiredService<IOptions<AuthenticationOptions>>().Value;
+            Assert.Equal(defaultScheme, authentication.DefaultScheme);
+            Assert.Single(authentication.Schemes, scheme => scheme.Name == IdentityConstants.ApplicationScheme);
+            Assert.Contains(services, service => service.ServiceType == typeof(SignInManager<IdentityUser>));
+            Assert.Single(services, service => service.ServiceType == typeof(IUserStore<IdentityUser>));
+        }
+
+        [Theory]
+        [InlineData("public class Startup { public System.IServiceProvider ConfigureServices(IServiceCollection services) => null; }")]
+        [InlineData("public class BaseStartup { public void ConfigureServices(IServiceCollection services) { } } public class Startup : BaseStartup { }")]
+        public async Task StartupIdentityLeavesCustomProviderAndInheritedConfigurationUntouched(string startup)
+        {
+            using var files = new TemporaryFileProvider();
+            using var workspace = new AdhocWorkspace();
+            var path = Path.Combine(files.Root, "Startup.cs");
+            var source = "using Microsoft.Extensions.DependencyInjection;\n" + startup;
+            File.WriteAllText(path, source);
+            var document = workspace.AddProject("App", LanguageNames.CSharp)
+                .AddMetadataReference(MetadataReference.CreateFromFile(typeof(object).Assembly.Location))
+                .AddMetadataReference(MetadataReference.CreateFromFile(typeof(Microsoft.Extensions.DependencyInjection.IServiceCollection).Assembly.Location))
+                .AddDocument("Startup.cs", SourceText.From(source), filePath: path);
+            Assert.True(workspace.TryApplyChanges(document.Project.Solution));
+            var startupType = await ProjectModifierHelper.FindStartupType(new ModelTypesLocator(workspace));
+
+            Assert.False(await IdentityGenerator.EnsureStartupIdentityAsync(workspace.CurrentSolution, startupType,
+                new IdentityGeneratorTemplateModel()));
+            Assert.Equal(source, File.ReadAllText(path));
         }
 
         [Theory]
@@ -79,7 +128,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
             var result = File.ReadAllText(path);
             Assert.Contains(existingContext
-                ? "host.Services.AddDefaultIdentity<global::Domain.Users.ApplicationUser>"
+                ? "AddDefaultIdentity<global::Domain.Users.ApplicationUser>(host.Services"
                 : "host.Services.AddDefaultIdentity<IdentityUser>", result);
             Assert.Contains("AddEntityFrameworkStores<global::App.Data.AppContext>", result);
             Assert.True(result.IndexOf("AddDefaultIdentity", System.StringComparison.Ordinal) <
@@ -87,6 +136,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             if (existingContext)
             {
                 Assert.Contains(persistence, result);
+                Assert.Contains("Enumerable.Any(host.Services", result);
+                Assert.Contains("host.Services.AddIdentityCore<global::Domain.Users.ApplicationUser>()", result);
+                Assert.True(result.IndexOf(persistence, System.StringComparison.Ordinal) <
+                    result.IndexOf("Enumerable.Any(host.Services", System.StringComparison.Ordinal));
                 Assert.DoesNotContain("AddDbContext", result);
                 Assert.DoesNotContain("GetConnectionString", result);
                 Assert.DoesNotContain("UseSqlServer", result);

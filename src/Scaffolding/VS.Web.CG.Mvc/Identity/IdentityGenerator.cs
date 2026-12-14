@@ -227,16 +227,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     templateModel.DatabaseProvider,
                     templateModel.IsUsingExistingDbContext);
             }
-            else if (templateModel.IsUsingExistingDbContext)
+            else if (templateModel.IsUsingExistingDbContext &&
+                !await EnsureStartupIdentityAsync(_workspace.CurrentSolution, startupType, templateModel))
             {
-                await EnsureStartupIdentityAsync(_workspace.CurrentSolution, startupType, templateModel);
+                _logger.LogMessage("Startup.ConfigureServices was not modified. Verify that the application registers Identity, its cookie schemes, and its stores for the existing DbContext.", LogMessageLevel.Warning);
             }
 
             await AddTemplateFiles(templateModel);
             await AddStaticFiles(templateModel);
         }
 
-        internal static async Task EnsureStartupIdentityAsync(Solution solution, ModelType startupType, IdentityGeneratorTemplateModel templateModel)
+        internal static async Task<bool> EnsureStartupIdentityAsync(Solution solution, ModelType startupType, IdentityGeneratorTemplateModel templateModel)
         {
             var method = startupType.TypeSymbol.GetMembers("ConfigureServices").OfType<IMethodSymbol>()
                 .SingleOrDefault(method => method.DeclaredAccessibility == Accessibility.Public && method.ReturnsVoid &&
@@ -246,40 +247,74 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             var document = declaration == null ? null : solution.GetDocument(declaration.SyntaxTree);
             if (document?.FilePath == null || (declaration.Body == null && declaration.ExpressionBody == null))
             {
-                throw new InvalidOperationException("Could not update Startup.ConfigureServices. Register Identity and its EF stores for the existing DbContext before scaffolding.");
+                // Do not edit an inherited method or try to locate where a custom provider is built.
+                return false;
             }
 
             var services = declaration.ParameterList.Parameters[0].Identifier.Text;
             var user = QualifyType(templateModel.UserClassNamespace, templateModel.UserClass);
             var context = QualifyType(templateModel.DbContextNamespace, templateModel.DbContextClass);
-            const string extensions = "global::Microsoft.Extensions.DependencyInjection";
-            var registration = SyntaxFactory.ParseStatement($$"""
-                if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof(global::Microsoft.AspNetCore.Identity.SignInManager<{{user}}>)))
-                {
-                    {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(
-                        {{extensions}}.IdentityServiceCollectionUIExtensions.AddDefaultIdentity<{{user}}>({{services}}, options => options.SignIn.RequireConfirmedAccount = true));
-                }
-                else if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof(global::Microsoft.AspNetCore.Identity.IUserStore<{{user}}>)))
-                {
-                    {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(
-                        {{extensions}}.IdentityServiceCollectionExtensions.AddIdentityCore<{{user}}>({{services}}));
-                }
-                """);
+            var registration = SyntaxFactory.ParseStatement(ExistingContextIdentityRegistration(services, user, context));
 
             var body = declaration.Body ?? SyntaxFactory.Block(SyntaxFactory.ExpressionStatement(declaration.ExpressionBody.Expression));
             if (body.Statements.Any(statement => statement.IsEquivalentTo(registration)))
             {
-                return;
+                return true;
             }
 
             var updated = declaration.WithBody(body.AddStatements(registration.WithAdditionalAnnotations(Formatter.Annotation)))
                 .WithExpressionBody(null).WithSemicolonToken(default);
-            var root = await document.GetSyntaxRootAsync();
-            var formatted = await Formatter.FormatAsync(document.WithSyntaxRoot(root.ReplaceNode(declaration, updated)), Formatter.Annotation);
-            File.WriteAllText(document.FilePath, (await formatted.GetTextAsync()).ToString());
+            var root = (CompilationUnitSyntax)await document.GetSyntaxRootAsync();
+            root = root.ReplaceNode(declaration, updated);
+            const string dependencyInjection = "Microsoft.Extensions.DependencyInjection";
+            if (!root.Usings.Any(usingDirective => usingDirective.Alias == null &&
+                usingDirective.StaticKeyword.IsKind(SyntaxKind.None) && usingDirective.Name.ToString() == dependencyInjection))
+            {
+                root = root.AddUsings(SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(dependencyInjection))
+                    .WithAdditionalAnnotations(Formatter.Annotation));
+            }
 
-            static string QualifyType(string ns, string name) =>
-                string.IsNullOrEmpty(ns) ? $"global::{name}" : $"global::{ns}.{name}";
+            var formatted = await Formatter.FormatAsync(document.WithSyntaxRoot(root), Formatter.Annotation);
+            File.WriteAllText(document.FilePath, (await formatted.GetTextAsync()).ToString());
+            return true;
+        }
+
+        private static string QualifyType(string ns, string name) =>
+            string.IsNullOrEmpty(ns) ? $"global::{name}" : $"global::{ns}.{name}";
+
+        private static string ExistingContextIdentityRegistration(string services, string user, string context)
+        {
+            const string extensions = "global::Microsoft.Extensions.DependencyInjection";
+            const string identity = "global::Microsoft.AspNetCore.Identity";
+            const string authenticationOptions = "global::Microsoft.AspNetCore.Authentication.AuthenticationOptions";
+            const string options = "global::Microsoft.Extensions.Options";
+
+            return $$"""
+                {
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.SignInManager<{{user}}>)))
+                    {
+                        // Preserve existing authentication configuration. The app owns the Identity cookie schemes in this case.
+                        if (global::System.Linq.Enumerable.Any({{services}}, service =>
+                            service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
+                            service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>)))
+                        {
+                            var scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
+                            {{identity}}.IdentityBuilderUIExtensions.AddDefaultUI(scaffoldedIdentity);
+                            {{identity}}.IdentityBuilderExtensions.AddDefaultTokenProviders(scaffoldedIdentity);
+                        }
+                        else
+                        {
+                            {{extensions}}.IdentityServiceCollectionUIExtensions.AddDefaultIdentity<{{user}}>({{services}}, options => options.SignIn.RequireConfirmedAccount = true);
+                        }
+                    }
+
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.IUserStore<{{user}}>)))
+                    {
+                        {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(
+                            new {{identity}}.IdentityBuilder(typeof({{user}}), {{services}}));
+                    }
+                }
+                """;
         }
 
         /// <summary>
@@ -311,6 +346,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 var programCsFile = identityProgramFileConfig.Files.FirstOrDefault();
                 //Add the newly generated DbContext's namespace.
                 programCsFile.Usings = programCsFile.Usings.Append(dbContextNamespace).ToArray();
+                if (isUsingExistingDbContext)
+                {
+                    programCsFile.Usings = programCsFile.Usings.Append("Microsoft.Extensions.DependencyInjection").ToArray();
+                }
                 var programType = modelTypesLocator.GetType("<Program>$").FirstOrDefault() ?? modelTypesLocator.GetType("Program").FirstOrDefault();
                 var programDocument = modelTypesLocator.GetAllDocuments().Where(d => d.Name.EndsWith(ProgramCsFileName)).FirstOrDefault();
                 var docEditor = await DocumentEditor.CreateAsync(programDocument);
@@ -328,13 +367,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     {
                         filteredChanges = filteredChanges.Where(change =>
                             !change.Block.Contains(AddDbContext) && !change.Block.Contains(GetConnectionString)).ToArray();
-
-                        // An existing context may be registered indirectly, so AddDbContext is not a reliable anchor.
-                        foreach (var change in filteredChanges.Where(change => change.Block.Contains(AddDefaultIdentity)))
-                        {
-                            change.InsertAfter = null;
-                            change.InsertBefore = new[] { "builder.Build(" };
-                        }
                     }
 
                     var updatedIdentifer = ProjectModifierHelper.GetBuilderVariableIdentifierTransformation(modifiedRoot.Members);
@@ -351,6 +383,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                         ? $"global::{dbContextClassName}"
                         : $"global::{dbContextNamespace}.{dbContextClassName}";
                     ApplyIdentityChanges(filteredChanges, dbContextClassName, dbContextTypeName, identityUserTypeName, databaseProvider);
+                    if (isUsingExistingDbContext)
+                    {
+                        var builderIdentifier = updatedIdentifer?.Item2 ?? "builder";
+                        foreach (var change in filteredChanges.Where(change => change.Block.Contains(AddDefaultIdentity)))
+                        {
+                            // An existing context may be registered indirectly, so AddDbContext is not a reliable anchor.
+                            change.InsertAfter = null;
+                            change.InsertBefore = new[] { $"{builderIdentifier}.Build(" };
+                            change.Block = ExistingContextIdentityRegistration($"{builderIdentifier}.Services",
+                                QualifyType(identityUserNamespace, identityUserClassName), dbContextTypeName);
+                            change.CheckBlock = null;
+                        }
+                    }
 
                     if (useTopLevelsStatements)
                     {

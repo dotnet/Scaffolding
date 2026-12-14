@@ -310,9 +310,19 @@ internal class DocumentBuilder
             return root;
         }
 
+        var statements = GetDescendantNodes(root);
+        var aspireRegistration = statements is null ? null : filteredChanges
+            .Select(change => FindAspireDbContextRegistration(statements, change.Block))
+            .FirstOrDefault(statement => statement is not null);
+
         foreach (var change in filteredChanges)
         {
-            var update = ModifyMethod(root, change, output);
+            if (aspireRegistration is not null && change.CheckBlock == "builder.Configuration.GetConnectionString")
+            {
+                continue;
+            }
+
+            var update = ModifyMethod(root, change, output, aspireRegistration);
             if (update != null)
             {
                 changesMade = true;
@@ -370,7 +380,7 @@ internal class DocumentBuilder
         return snippets;
     }
 
-    internal static SyntaxNode ModifyMethod(SyntaxNode originalMethod, CodeSnippet codeChange, StringBuilder? output = null)
+    internal static SyntaxNode ModifyMethod(SyntaxNode originalMethod, CodeSnippet codeChange, StringBuilder? output = null, SyntaxNode? aspireRegistration = null)
     {
         SyntaxNode? modifiedMethod = null;
         try
@@ -389,7 +399,7 @@ internal class DocumentBuilder
                     }
                 default:
                     {
-                        modifiedMethod = UpdateMethod(originalMethod, codeChange);
+                        modifiedMethod = UpdateMethod(originalMethod, codeChange, aspireRegistration);
                         break;
                     }
             }
@@ -404,7 +414,7 @@ internal class DocumentBuilder
             : null!;
     }
 
-    internal static SyntaxNode UpdateMethod(SyntaxNode originalMethod, CodeSnippet codeChange)
+    internal static SyntaxNode UpdateMethod(SyntaxNode originalMethod, CodeSnippet codeChange, SyntaxNode? aspireRegistration = null)
     {
         var children = GetDescendantNodes(originalMethod);
         if (children is null)
@@ -415,7 +425,7 @@ internal class DocumentBuilder
         //check for CodeChange.Block and CodeChange.CheckBlock for  block's are easy to check.
         if (ProjectModifierHelper.StatementExists(children, codeChange.Block) ||
             !string.IsNullOrEmpty(codeChange.CheckBlock) && ProjectModifierHelper.StatementExists(children, codeChange.CheckBlock) ||
-            HasAspireDbContextRegistration(children, codeChange.Block))
+            FindAspireDbContextRegistration(children, codeChange.Block) is not null)
         {
             return originalMethod;
         }
@@ -427,7 +437,7 @@ internal class DocumentBuilder
         }
         else if (!string.IsNullOrEmpty(codeChange.InsertAfter))
         {
-            updatedMethod = InsertAfter(codeChange, children, originalMethod);
+            updatedMethod = InsertAfter(codeChange, children, originalMethod, aspireRegistration);
         }
         else
         {
@@ -437,7 +447,7 @@ internal class DocumentBuilder
         return updatedMethod ?? originalMethod;
     }
 
-    private static bool HasAspireDbContextRegistration(IEnumerable<SyntaxNode> statements, string block)
+    private static SyntaxNode? FindAspireDbContextRegistration(IEnumerable<SyntaxNode> statements, string block)
     {
         if (SyntaxFactory.ParseExpression(block) is not InvocationExpressionSyntax
             {
@@ -448,10 +458,10 @@ internal class DocumentBuilder
                 }
             } || registration.TypeArgumentList.Arguments.Count != 1)
         {
-            return false;
+            return null;
         }
 
-        return statements.Any(node =>
+        return statements.FirstOrDefault(node =>
             (node is GlobalStatementSyntax global ? global.Statement : node) is ExpressionStatementSyntax
             {
                 Expression: InvocationExpressionSyntax
@@ -490,9 +500,14 @@ internal class DocumentBuilder
     }
 
 
-    private static SyntaxNode InsertAfter(CodeSnippet codeChange, IEnumerable<SyntaxNode> children, SyntaxNode originalMethod)
+    private static SyntaxNode InsertAfter(CodeSnippet codeChange, IEnumerable<SyntaxNode> children, SyntaxNode originalMethod, SyntaxNode? aspireRegistration)
     {
         var precedingNode = GetSpecifiedNode(codeChange.InsertAfter, children);
+        if (precedingNode is null && aspireRegistration is not null &&
+            codeChange.InsertAfter is "builder.Services.AddDbContext" or "WebApplication.CreateBuilder.Services.AddDbContext")
+        {
+            precedingNode = children.FirstOrDefault(node => node.IsEquivalentTo(aspireRegistration));
+        }
         if (precedingNode is null)
         {
             return originalMethod;

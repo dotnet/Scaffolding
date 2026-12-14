@@ -17,6 +17,38 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.CodeModification;
 public class ProjectModifierHelperTests
 {
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void IdentityRecipe_PreservesIdentityAndOnlyAddsConnectionLookupWhenNeeded(bool useAspire)
+    {
+        var existing = useAspire ? "builder.AddNpgsqlDbContext<AppDbContext>(\"db\");" : "";
+        var root = SyntaxFactory.ParseCompilationUnit($"var builder = WebApplication.CreateBuilder(args);\n{existing}\nvar app = builder.Build();");
+        var updated = DocumentBuilder.ApplyChangesToMethod(root,
+        [
+            new CodeSnippet
+            {
+                InsertAfter = "WebApplication.CreateBuilder",
+                CheckBlock = "builder.Configuration.GetConnectionString",
+                Block = "var connectionString = builder.Configuration.GetConnectionString(\"AppDbContext\") ?? throw new InvalidOperationException()"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "builder.Configuration.GetConnectionString",
+                Block = "builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString))"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "builder.Services.AddDbContext",
+                Block = "builder.Services.AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()"
+            }
+        ])!.ToFullString();
+
+        Assert.Contains("AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()", updated);
+        Assert.Equal(!useAspire, updated.Contains("GetConnectionString("));
+        Assert.Equal(!useAspire, updated.Contains(".AddDbContext<"));
+    }
+
+    [Theory]
     [InlineData("builder.AddSqlServerDbContext<AppDbContext>(\"db\");", true)]
     [InlineData("builder.AddNpgsqlDbContext<AppDbContext>(\"db\");", true)]
     [InlineData("builder.AddNpgsqlDbContext<OtherDbContext>(\"db\");", false)]

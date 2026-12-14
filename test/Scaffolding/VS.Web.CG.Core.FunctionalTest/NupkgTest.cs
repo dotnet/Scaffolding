@@ -101,7 +101,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             using (var assets = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "obj", "project.assets.json"))))
             {
                 var restoredPackagesPath = assets.RootElement.GetProperty("project").GetProperty("restore").GetProperty("packagesPath").GetString();
-                Assert.Equal(packages, Path.TrimEndingDirectorySeparator(Path.GetFullPath(restoredPackagesPath)));
+                Assert.Equal(ResolveDirectoryPath(packages), ResolveDirectoryPath(restoredPackagesPath));
             }
             await RunDotNetAsync(directory, "publish", "--no-restore", "--output", publishOutput);
 
@@ -112,6 +112,28 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             Assert.False(File.Exists(Path.Combine(publishOutput, mvcAssemblyName)));
             Assert.True(File.Exists(Path.Combine(publishOutput, "Newtonsoft.Json.dll")));
             Assert.DoesNotContain(assemblyName, File.ReadAllText(Path.Combine(publishOutput, "Consumer.deps.json")));
+        }
+
+        private static string ResolveDirectoryPath(string path)
+        {
+            // The link can be an ancestor of the package directory (for example, /var on macOS).
+            var directory = new DirectoryInfo(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)));
+            return ResolveDirectoryPath(directory);
+        }
+
+        private static string ResolveDirectoryPath(DirectoryInfo directory)
+        {
+            if (directory.Parent is not DirectoryInfo parent)
+            {
+                return directory.FullName;
+            }
+
+            if (directory.ResolveLinkTarget(returnFinalTarget: true) is DirectoryInfo target)
+            {
+                return ResolveDirectoryPath(target);
+            }
+
+            return Path.Combine(ResolveDirectoryPath(parent), directory.Name);
         }
 
         private static async Task RunDotNetAsync(string workingDirectory, params string[] args)

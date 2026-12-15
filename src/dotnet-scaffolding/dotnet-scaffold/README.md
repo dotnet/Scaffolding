@@ -1,6 +1,20 @@
 New and improved scaffolding experience. 
 More details coming soon!
 
+### Blazor Identity hosting
+
+Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server
+apps using `AddServerSideBlazor` or `MapBlazorHub` are rejected before dependency
+restore, package installation, or source changes. Targeting .NET 8 or later
+alone does not change the hosting model.
+[Migrate to a Blazor Web App](https://learn.microsoft.com/aspnet/core/migration/70-80#blazor)
+using `AddRazorComponents` and `MapRazorComponents` before retrying.
+
+The command reports a failure if the packaged templates needed for the login
+UI or `ApplicationUser` are unavailable; it does not silently skip those files.
+Reinstall the tool from a complete package before retrying, and review any
+changes made by earlier steps as described below.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

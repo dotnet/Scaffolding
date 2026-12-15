@@ -15,6 +15,35 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Helpers;
 
 public class BlazorIdentityHelperTests
 {
+    [Theory]
+    [InlineData(false, true, "Login.tt")]
+    [InlineData(true, false, "ApplicationUser.tt")]
+    public void GetRequiredTextTemplatingProperties_MissingRequiredTemplateFails(
+        bool hasLogin, bool hasApplicationUser, string missingTemplate)
+    {
+        string[] templates = hasLogin ? [Path.Combine("BlazorIdentity", "Pages", "Login.tt")] : [];
+
+        var error = Assert.Throws<InvalidOperationException>(() => BlazorIdentityHelper.GetRequiredTextTemplatingProperties(
+            templates, hasApplicationUser ? "ApplicationUser.tt" : null, CreateTestIdentityModel()));
+
+        Assert.Contains(missingTemplate, error.Message);
+        Assert.Contains("Reinstall dotnet scaffold", error.Message);
+    }
+
+    [Fact]
+    public void GetRequiredTextTemplatingProperties_IncludesUiAndApplicationUser()
+    {
+        var model = CreateTestIdentityModel();
+        var properties = BlazorIdentityHelper.GetRequiredTextTemplatingProperties(
+            [Path.Combine("BlazorIdentity", "Pages", "Login.tt")], "ApplicationUser.tt", model).ToList();
+
+        Assert.Equal(2, properties.Count);
+        Assert.Contains(properties, property => property.OutputPath == Path.Combine(
+            model.BaseOutputPath, "Components", "Account", "Pages", "Login.razor"));
+        Assert.Contains(properties, property => property.OutputPath == Path.Combine(
+            "test", "project", "Data", "ApplicationUser.cs"));
+    }
+
     [Fact]
     public void GetTextTemplatingProperties_WithEmptyTemplatePaths_ReturnsEmpty()
     {

@@ -24,6 +24,9 @@ public class BlazorIdentityInteractivityIntegrationTests
         var renderMode = usesInteractiveServer ? "InteractiveAuto" : "InteractiveWebAssembly";
         var componentsDir = Path.Combine(project.ProjectDirectory, "Components");
         Directory.Move(Path.Combine(componentsDir, "Layout"), Path.Combine(project.ClientDirectory, "Layout"));
+        var sharedDirectory = Directory.CreateDirectory(Path.Combine(project.ProjectDirectory, "Shared"));
+        File.WriteAllText(Path.Combine(sharedDirectory.FullName, "MainLayout.razor"),
+            "@namespace Custom.Server.Layouts\n" + ScaffoldCliHelper.GetMainLayoutRazor());
         File.Delete(Path.Combine(componentsDir, "Routes.razor"));
         File.AppendAllText(Path.Combine(componentsDir, "_Imports.razor"), $"@using {clientNamespace}.Layout\n");
         File.AppendAllText(Path.Combine(project.ClientDirectory, "_Imports.razor"), $"@using {clientNamespace}.Layout\n");

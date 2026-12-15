@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.DotNet.Scaffolding.Shared;
@@ -162,6 +163,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         internal async Task<BlazorIdentityModel> ValidateAndBuild(BlazorIdentityCommandLineModel commandlineModel)
         {
+            foreach (var fileName in new[] { "Program.cs", "Startup.cs" })
+            {
+                var hostingFile = Path.Combine(AppInfo.ApplicationBasePath, fileName);
+                if (FileSystem.FileExists(hostingFile) &&
+                    BlazorIdentityHelper.IsClassicBlazorServer(CSharpSyntaxTree.ParseText(FileSystem.ReadAllText(hostingFile)).GetRoot()))
+                {
+                    throw new InvalidOperationException(
+                        "Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server hosting (AddServerSideBlazor/MapBlazorHub) is not supported. " +
+                        "Migrate to the Blazor Web App hosting model with AddRazorComponents and MapRazorComponents before scaffolding Identity: " +
+                        "https://learn.microsoft.com/aspnet/core/migration/70-80#blazor");
+                }
+            }
+
             commandlineModel.DatabaseProvider = ModelMetadataUtilities.ValidateDatabaseProvider(commandlineModel.DatabaseProviderString, Logger, isIdentity: true);
             ValidateRequiredDependencies(commandlineModel.DatabaseProvider);
             if (string.IsNullOrEmpty(commandlineModel.RootNamespace) || RoslynUtilities.IsValidNamespace(commandlineModel.RootNamespace))
@@ -172,13 +186,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
             var rootIdentityNamespace = $"{commandlineModel.RootNamespace}.Components.Account";
             // For WASM/Auto Global Blazor projects, MainLayout lives in the client project (e.g. BlazorApp1.Client).
-            // Server layouts live under Components/Layout/ in modern projects or Shared/ in older Blazor Server projects.
             var mainLayoutInServerProject = Path.Combine(AppInfo.ApplicationBasePath, "Components", "Layout", "MainLayout.razor");
             var layoutNamespace = FileSystem.FileExists(mainLayoutInServerProject)
                 ? $"{commandlineModel.RootNamespace}.Components.Layout.MainLayout"
-                : FileSystem.FileExists(Path.Combine(AppInfo.ApplicationBasePath, "Shared", "MainLayout.razor"))
-                    ? $"{commandlineModel.RootNamespace}.Shared.MainLayout"
-                    : $"{commandlineModel.RootNamespace}.Client.Layout.MainLayout";
+                : $"{commandlineModel.RootNamespace}.Client.Layout.MainLayout";
             var defaultDbContextNamespace = $"{commandlineModel.RootNamespace}.Data";
             var defaultUserNamespace = $"{commandlineModel.RootNamespace}.Data";
             var blazorIdentityModel = new BlazorIdentityModel
@@ -484,7 +495,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     // Files in Pages and Shared folders are Razor components, others are C# files
                     string extension = templateName.StartsWith("Pages", StringComparison.OrdinalIgnoreCase) ||
                                        templateName.StartsWith("Shared", StringComparison.OrdinalIgnoreCase) ? ".razor" : ".cs";
-                    string templatePath = Path.Combine(templateModel.BaseOutputPath, "Components", "Account",
+                    string templatePath = Path.Combine(BlazorIdentityHelper.GetIdentityComponentsPath(templateModel.BaseOutputPath),
                         templateName.Replace('.', Path.DirectorySeparatorChar));
                     string templatedFilePath = $"{templatePath}{extension}";
                     var folderName = Path.GetDirectoryName(templatedFilePath);
@@ -567,7 +578,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         private void AddStaticFiles(BlazorIdentityModel templateModel)
         {
-            var identityComponentsAccountPath = Path.Combine(templateModel.BaseOutputPath, "Components", "Account");
+            var identityComponentsAccountPath = BlazorIdentityHelper.GetIdentityComponentsPath(templateModel.BaseOutputPath);
             if (!FileSystem.DirectoryExists(identityComponentsAccountPath))
             {
                 FileSystem.CreateDirectory(identityComponentsAccountPath);

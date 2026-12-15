@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Collections.Generic;
 using Microsoft.DotNet.Scaffolding.Shared;
 using System.Linq;
@@ -21,6 +22,20 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.BlazorIdentity
         internal const string UseSqlServer = nameof(UseSqlServer);
 
         private static readonly HashSet<string> _staticFileExtensions = [".js"];
+
+        internal static string GetIdentityComponentsPath(string outputDirectory)
+            => Path.Combine(outputDirectory, "Components", "Account");
+
+        internal static bool IsClassicBlazorServer(SyntaxNode root)
+        {
+            bool IsInvoked(string methodName) => root.DescendantNodes().OfType<SimpleNameSyntax>()
+                .Any(name => name.Identifier.ValueText == methodName &&
+                    (name.Parent is InvocationExpressionSyntax ||
+                     name.Parent is MemberAccessExpressionSyntax { Parent: InvocationExpressionSyntax } ||
+                     name.Parent is MemberBindingExpressionSyntax { Parent: InvocationExpressionSyntax }));
+
+            return (IsInvoked("AddServerSideBlazor") || IsInvoked("MapBlazorHub")) && !IsInvoked("MapRazorComponents");
+        }
 
         internal static string GetFormattedRelativeIdentityFile(string fullFileName)
         {

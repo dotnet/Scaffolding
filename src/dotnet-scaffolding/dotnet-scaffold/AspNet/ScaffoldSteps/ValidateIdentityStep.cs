@@ -165,6 +165,31 @@ internal class ValidateIdentityStep : ScaffoldStep
             return null;
         }
 
+        if (BlazorScenario)
+        {
+            var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(Project))!;
+            foreach (var fileName in new[] { "Program.cs", "Startup.cs" })
+            {
+                var hostingFile = Path.Combine(projectDirectory, fileName);
+                if (!_fileSystem.FileExists(hostingFile))
+                {
+                    continue;
+                }
+
+                var root = CSharpSyntaxTree.ParseText(_fileSystem.ReadAllText(hostingFile)).GetRoot();
+                if ((BlazorInteractivityAnalyzer.IsInvoked(root, "AddServerSideBlazor") ||
+                     BlazorInteractivityAnalyzer.IsInvoked(root, "MapBlazorHub")) &&
+                    !BlazorInteractivityAnalyzer.IsInvoked(root, "MapRazorComponents"))
+                {
+                    _logger.LogError(
+                        "Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server hosting (AddServerSideBlazor/MapBlazorHub) is not supported. " +
+                        "Migrate to the Blazor Web App hosting model with AddRazorComponents and MapRazorComponents before scaffolding Identity: " +
+                        "https://learn.microsoft.com/aspnet/core/migration/70-80#blazor");
+                    return null;
+                }
+            }
+        }
+
         if (string.IsNullOrEmpty(DataContext))
         {
             _logger.LogError($"Missing/Invalid {AspNetConstants.CliOptions.DataContextOption} option.");
@@ -259,11 +284,6 @@ internal class ValidateIdentityStep : ScaffoldStep
             if (settings.BlazorScenario)
             {
                 identityLayoutNamespace = $"{projectName}.Components.Layout.MainLayout";
-                if (!_fileSystem.FileExists(Path.Combine(projectDirectory, "Components", "Layout", "MainLayout.razor")) &&
-                    _fileSystem.FileExists(Path.Combine(projectDirectory, "Shared", "MainLayout.razor")))
-                {
-                    identityLayoutNamespace = $"{projectName}.Shared.MainLayout";
-                }
             }
 
             userClassNamespace = $"{projectName}.Data";
@@ -292,8 +312,7 @@ internal class ValidateIdentityStep : ScaffoldStep
                 }
 
                 webAssemblyClientProjectPath = clientProject.Value.ProjectPath;
-                if (!_fileSystem.FileExists(Path.Combine(projectDirectory, "Components", "Layout", "MainLayout.razor")) &&
-                    !_fileSystem.FileExists(Path.Combine(projectDirectory, "Shared", "MainLayout.razor")))
+                if (!_fileSystem.FileExists(Path.Combine(projectDirectory, "Components", "Layout", "MainLayout.razor")))
                 {
                     identityLayoutNamespace = $"{clientProject.Value.RootNamespace}.Layout.MainLayout";
                 }

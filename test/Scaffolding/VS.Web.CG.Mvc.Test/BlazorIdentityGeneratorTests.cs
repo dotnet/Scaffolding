@@ -49,17 +49,23 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         [Theory]
         [InlineData("Components/Layout", "Blazor.Identity.Components.Layout.MainLayout")]
-        [InlineData("Shared", "Blazor.Identity.Shared.MainLayout")]
+        [InlineData("Shared", "Blazor.Identity.Client.Layout.MainLayout")]
         [InlineData(null, "Blazor.Identity.Client.Layout.MainLayout")]
-        public async Task ValidateAndBuild_UsesExistingLayout(string layoutFolder, string expectedLayout)
+        public async Task ValidateAndBuild_PreservesLayoutSelection(string layoutFolder, string expectedLayout)
         {
             var generator = CreateGenerator();
             if (layoutFolder != null)
             {
                 var directory = Path.Combine(_projectDirectory, layoutFolder.Replace('/', Path.DirectorySeparatorChar));
                 Directory.CreateDirectory(directory);
-                File.WriteAllText(Path.Combine(directory, "MainLayout.razor"), "@inherits LayoutComponentBase\n@Body");
+                File.WriteAllText(Path.Combine(directory, "MainLayout.razor"),
+                    (layoutFolder == "Shared" ? "@namespace Custom.Layouts\n" : string.Empty) +
+                    "@inherits LayoutComponentBase\n@Body");
             }
+
+            var clientLayout = Path.Combine(_projectDirectory, "..", "Blazor.Identity.Client", "Layout");
+            Directory.CreateDirectory(clientLayout);
+            File.WriteAllText(Path.Combine(clientLayout, "MainLayout.razor"), "@inherits LayoutComponentBase\n@Body");
 
             var model = await generator.ValidateAndBuild(new BlazorIdentityCommandLineModel
             {
@@ -71,6 +77,47 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var output = new TemplateInvoker().InvokeTemplate(new Templates.BlazorIdentity.Shared.ManageLayout { Session = new Dictionary<string, object>() },
                 new Dictionary<string, object> { { "Model", model } });
             Assert.Contains($"@layout {expectedLayout}", output);
+        }
+
+        [Theory]
+        [InlineData("Program.cs", "builder.Services.AddServerSideBlazor();")]
+        [InlineData("Startup.cs", "class Startup { void Configure(dynamic app) { app.MapBlazorHub(); } }")]
+        public async Task GenerateCode_RejectsClassicHostingBeforeWritingFiles(string fileName, string source)
+        {
+            var generator = CreateGenerator();
+            File.WriteAllText(Path.Combine(_projectDirectory, fileName), source);
+            File.WriteAllText(Path.Combine(_projectDirectory, "App.razor"), "<Router />");
+            var originalFiles = Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories)
+                .ToDictionary(path => path, File.ReadAllText);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => generator.GenerateCode(new BlazorIdentityCommandLineModel
+            {
+                DatabaseProviderString = "sqlite"
+            }));
+
+            Assert.Contains("Classic Blazor Server", error.Message);
+            Assert.Contains("AddRazorComponents and MapRazorComponents", error.Message);
+            Assert.Equal(originalFiles.Keys.OrderBy(path => path),
+                Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories).OrderBy(path => path));
+            foreach (var file in originalFiles)
+            {
+                Assert.Equal(file.Value, File.ReadAllText(file.Key));
+            }
+        }
+
+        [Fact]
+        public void CodeGenCommand_ReportsFailureWhenGeneratorCannotRun()
+        {
+            var locator = new Mock<ICodeGeneratorLocator>();
+            locator.Setup(value => value.GetCodeGenerator("blazor-identity"))
+                .Throws(new InvalidOperationException("Blazor Identity scaffolding requires a Blazor Web App."));
+            var logger = new Mock<ILogger>();
+
+            var exitCode = new CodeGenCommand(logger.Object, locator.Object).Execute(new[] { "blazor-identity" });
+
+            Assert.NotEqual(0, exitCode);
+            logger.Verify(value => value.LogMessage(
+                "Blazor Identity scaffolding requires a Blazor Web App.", LogMessageLevel.Error), Times.Once);
         }
 
         [Fact]

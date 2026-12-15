@@ -90,8 +90,7 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
         }
 
         //initialize MinimalApiModel
-        _logger.LogInformation("Initializing scaffolding model...");
-        var blazorCrudModel = await GetBlazorCrudModelAsync(context, blazorCrudSettings);
+        var blazorCrudModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetBlazorCrudModelAsync(context, blazorCrudSettings));
         if (blazorCrudModel is null)
         {
             _logger.LogError("An error occurred.");

@@ -92,8 +92,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
 
         //initialize CrudControllerModel
-        _logger.LogInformation("Initializing scaffolding model...");
-        var efControllerModel = await GetEfControllerModelAsync(context, efControllerSettings);
+        var efControllerModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetEfControllerModelAsync(context, efControllerSettings));
         if (efControllerModel is null)
         {
             _logger.LogError("An error occurred.");

@@ -88,8 +88,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         }
 
         //initialize RazorPageModel
-        _logger.LogInformation("Initializing scaffolding model...");
-        var razorPageModel = await GetRazorPageModelAsync(context, razorPagesSettings);
+        var razorPageModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetRazorPageModelAsync(context, razorPagesSettings));
         if (razorPageModel is null)
         {
             _logger.LogError("An error occurred.");

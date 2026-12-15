@@ -97,8 +97,7 @@ internal class ValidateMinimalApiStep : ScaffoldStep
         }
 
         //initialize MinimalApiModel
-        _logger.LogInformation("Initializing scaffolding model...");
-        var minimalApiModel = await GetMinimalApiModelAsync(context, minimalApiSettings);
+        var minimalApiModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetMinimalApiModelAsync(context, minimalApiSettings));
         if (minimalApiModel is null)
         {
             _logger.LogError("An error occurred.");

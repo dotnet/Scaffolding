@@ -105,8 +105,7 @@ internal class ValidateIdentityStep : ScaffoldStep
         }
 
         //initialize IdentityModel
-        _logger.LogInformation("Initializing scaffolding model...");
-        var identityModel = await GetIdentityModelAsync(context, identitySettings);
+        var identityModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetIdentityModelAsync(context, identitySettings));
         if (identityModel is null)
         {
             _telemetryService.TrackEvent(new ValidateScaffolderTelemetryEvent(nameof(ValidateIdentityStep), context.Scaffolder.DisplayName, false));

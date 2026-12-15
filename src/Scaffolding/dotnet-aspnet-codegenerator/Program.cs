@@ -275,7 +275,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             {
                 if (!SkipImportTarget)
                 {
-                    var (extensionsPath, _) = MsBuildProjectContextBuilder.EvaluateProjectPaths(projectFileFinder.ProjectFilePath, configuration, Logger);
+                    var extensionsPath = GetTargetInstallDirectory(projectFileFinder.ProjectFilePath, configuration, Logger);
                     new TargetInstaller(_logger)
                         .EnsureTargetImported(
                             Path.GetFileName(projectFileFinder.ProjectFilePath),
@@ -288,6 +288,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
             throw new InvalidOperationException(string.Format(Resources.InvalidMsBuildProjectFile, projectFileFinder.ProjectFilePath));
         }
+
+        internal static string GetTargetInstallDirectory(string projectPath, string configuration, ILogger logger)
+            => MsBuildProjectContextBuilder.EvaluateProjectPaths(projectPath, configuration, logger).ExtensionsPath;
 
         private string GetTargetsLocation()
         {

@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
+using System.Collections.Generic;
 using System.IO;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.Extensions.ProjectModel;
@@ -41,17 +43,19 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
             Assert.Equal(Path.Combine(directory, "custom assets", "project.assets.json"), paths.AssetsFile);
         }
 
-        [Fact]
-        public void ResolveProjectPathsIgnoresTextAroundProperties()
+        [Theory]
+        [InlineData("MSBuild evaluation warning", "MSBuild evaluation finished")]
+        [InlineData("Warning {not JSON} {}", "Finished {diagnostic}")]
+        public void ResolveProjectPathsIgnoresTextAroundProperties(string before, string after)
         {
             var directory = Path.GetTempPath();
             var project = Path.Combine(directory, "Test.csproj");
 
             var paths = ProjectModelHelper.ResolveProjectPaths(project,
-                """
-                MSBuild evaluation warning
+                $$$"""
+                {{{before}}}
                 {"Properties":{"MSBuildProjectExtensionsPath":"custom intermediate","ProjectAssetsFile":"custom assets/project.assets.json"}}
-                MSBuild evaluation finished
+                {{{after}}}
                 """, new ConsoleLogger());
 
             Assert.Equal(Path.Combine(directory, "custom intermediate"), paths.ExtensionsPath);
@@ -103,6 +107,117 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
 
             Assert.Equal(Path.Combine(directory, "custom intermediate"), paths.ExtensionsPath);
             Assert.Equal(Path.Combine(directory, "custom intermediate", "project.assets.json"), paths.AssetsFile);
+        }
+
+        [Theory]
+        [InlineData(true, true, true, "evaluated.json")]
+        [InlineData(false, true, true, "custom/project.assets.json")]
+        [InlineData(false, false, true, "obj/project.assets.json")]
+        [InlineData(false, false, false, "evaluated.json")]
+        public void SelectProjectAssetsFileUsesFirstExistingPath(
+            bool evaluatedExists, bool extensionsAssetsExist, bool defaultAssetsExist, string expected)
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var project = new CommonProjectContext { ProjectFullPath = Path.Combine(directory.FullName, "Test.csproj") };
+                var evaluatedAssetsFile = Path.Combine(directory.FullName, "evaluated.json");
+                var extensionsPath = Path.Combine(directory.FullName, "custom");
+                if (evaluatedExists)
+                {
+                    File.WriteAllText(evaluatedAssetsFile, "{}");
+                }
+
+                if (extensionsAssetsExist)
+                {
+                    Directory.CreateDirectory(extensionsPath);
+                    File.WriteAllText(Path.Combine(extensionsPath, "project.assets.json"), "{}");
+                }
+
+                if (defaultAssetsExist)
+                {
+                    Directory.CreateDirectory(Path.Combine(directory.FullName, "obj"));
+                    File.WriteAllText(Path.Combine(directory.FullName, "obj", "project.assets.json"), "{}");
+                }
+
+                var selected = ProjectModelHelper.SelectProjectAssetsFile(project, extensionsPath, evaluatedAssetsFile, new ConsoleLogger());
+
+                Assert.Equal(Path.GetFullPath(expected, directory.FullName), selected);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [Theory]
+        [InlineData("Microsoft.EntityFrameworkCore")]
+        [InlineData("Microsoft.AspNetCore.Identity.EntityFrameworkCore")]
+        public void PreparePackageDependenciesKeepsIncomingPackagesAndAddsCompilationReference(string packageName)
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var assemblyPath = Path.Combine(directory.FullName, $"{packageName}.dll");
+                File.WriteAllText(assemblyPath, "");
+                var package = new DependencyDescription(packageName, "1.0.0", directory.FullName, ".NETCoreApp,Version=v11.0", DependencyType.Package, true);
+                var originalReference = new ResolvedReference("Existing.dll", Path.Combine(directory.FullName, "Existing.dll"));
+                var project = new CommonProjectContext
+                {
+                    PackageDependencies = new[] { package },
+                    CompilationAssemblies = new[] { originalReference }
+                };
+
+                var result = project.PreparePackageDependencies(() => throw new InvalidOperationException("Assets lookup should not run."));
+
+                Assert.Same(package, Assert.Single(result.PackageDependencies));
+                Assert.Contains(originalReference, result.CompilationAssemblies);
+                Assert.Contains(result.CompilationAssemblies, reference => reference.ResolvedPath == assemblyPath);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void PreparePackageDependenciesReadsFallbackAssetsWhenIncomingPackagesAreMissing(bool useNull)
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var project = new CommonProjectContext
+                {
+                    ProjectFullPath = Path.Combine(directory.FullName, "Test.csproj"),
+                    TargetFramework = "net11.0",
+                    TargetFrameworkMoniker = ".NETCoreApp,Version=v11.0",
+                    CompilationAssemblies = Array.Empty<ResolvedReference>(),
+                    PackageDependencies = useNull ? null : Array.Empty<DependencyDescription>()
+                };
+                var assetsFile = ProjectModelHelper.GetProjectAssetsFile(project);
+                Directory.CreateDirectory(Path.GetDirectoryName(assetsFile));
+                var packageFolders = JsonConvert.SerializeObject(new Dictionary<string, object>
+                {
+                    [directory.FullName] = new { }
+                });
+                File.WriteAllText(assetsFile, $$"""
+                    {
+                      "targets": { "net11.0": { "Fallback.Package/1.0.0": { "type": "package" } } },
+                      "packageFolders": {{packageFolders}}
+                    }
+                    """);
+
+                var result = project.PreparePackageDependencies(() => ProjectModelHelper.SelectProjectAssetsFile(
+                    project, Path.Combine(directory.FullName, "custom"), Path.Combine(directory.FullName, "missing.json"), new ConsoleLogger()));
+
+                Assert.Equal("Fallback.Package", Assert.Single(result.PackageDependencies).Name);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
         }
 
         [Theory]

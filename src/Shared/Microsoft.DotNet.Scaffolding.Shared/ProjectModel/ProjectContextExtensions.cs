@@ -33,8 +33,21 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
 
         public static IProjectContext AddPackageDependencies(this IProjectContext projectInformation, string projectAssetsFile)
         {
-            //get project assets file
             var packageDependencies = ProjectContextHelper.GetPackageDependencies(projectAssetsFile, projectInformation.TargetFramework, projectInformation.TargetFrameworkMoniker);
+            return WithPackageDependencies(projectInformation, packageDependencies);
+        }
+
+        internal static IProjectContext PreparePackageDependencies(this IProjectContext projectInformation, Func<string> resolveAssetsFile)
+        {
+            // The context's dependencies come from the original MSBuild invocation, which can resolve a different assets path than Design.
+            var packageDependencies = projectInformation.PackageDependencies;
+            return packageDependencies?.Any() == true
+                ? WithPackageDependencies(projectInformation, packageDependencies)
+                : projectInformation.AddPackageDependencies(resolveAssetsFile());
+        }
+
+        private static IProjectContext WithPackageDependencies(IProjectContext projectInformation, IEnumerable<DependencyDescription> packageDependencies)
+        {
             var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies).ToList();
             var compilationList = projectInformation.CompilationAssemblies.ToList();
             compilationList.AddRange(additionalCompilation);

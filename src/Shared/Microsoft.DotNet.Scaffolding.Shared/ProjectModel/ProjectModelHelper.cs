@@ -35,23 +35,59 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
             return string.Empty;
         }
 
+        internal static string SelectProjectAssetsFile(IProjectContext projectInformation, string extensionsPath, string assetsFile, ILogger logger)
+        {
+            string selectedPath = assetsFile;
+            if (!File.Exists(selectedPath))
+            {
+                string extensionsAssetsFile = string.IsNullOrEmpty(extensionsPath)
+                    ? null
+                    : Path.Combine(extensionsPath, "project.assets.json");
+                string defaultAssetsFile = GetProjectAssetsFile(projectInformation);
+                if (File.Exists(extensionsAssetsFile))
+                {
+                    selectedPath = extensionsAssetsFile;
+                }
+                else if (File.Exists(defaultAssetsFile))
+                {
+                    selectedPath = defaultAssetsFile;
+                }
+                else
+                {
+                    logger.LogMessage($"No assets file found for '{projectInformation.ProjectFullPath}'. Keeping '{assetsFile}'.", LogMessageLevel.Trace);
+                    return assetsFile;
+                }
+            }
+
+            logger.LogMessage($"Using assets file '{selectedPath}' for '{projectInformation.ProjectFullPath}'.", LogMessageLevel.Trace);
+            return selectedPath;
+        }
+
         internal static (string ExtensionsPath, string AssetsFile) ResolveProjectPaths(string projectPath, string msbuildOutput, ILogger logger)
         {
             string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
             string defaultExtensionsPath = Path.Combine(projectDirectory, "obj");
             JObject properties = null;
-            int jsonStart = msbuildOutput?.IndexOf('{') ?? -1;
-            int jsonEnd = msbuildOutput?.LastIndexOf('}') ?? -1;
-            if (jsonStart >= 0 && jsonEnd > jsonStart)
+            for (int start = msbuildOutput?.IndexOf('{') ?? -1; start >= 0; start = msbuildOutput.IndexOf('{', start + 1))
             {
                 try
                 {
-                    properties = JObject.Parse(msbuildOutput[jsonStart..(jsonEnd + 1)])["Properties"] as JObject;
+                    using var reader = new JsonTextReader(new StringReader(msbuildOutput[start..]));
+                    if (JObject.Load(reader)["Properties"] is JObject candidate)
+                    {
+                        properties = candidate;
+                        break;
+                    }
                 }
-                catch (JsonException ex)
+                catch (JsonException)
                 {
-                    logger.LogMessage($"Could not read MSBuild properties for '{projectPath}': {ex.Message}", LogMessageLevel.Trace);
+                    // This brace may be part of a diagnostic; look for the next candidate.
                 }
+            }
+
+            if (properties is null && !string.IsNullOrWhiteSpace(msbuildOutput))
+            {
+                logger.LogMessage($"Could not read MSBuild properties for '{projectPath}'.", LogMessageLevel.Trace);
             }
 
             // Outer builds of multi-targeted projects leave ProjectAssetsFile empty; keep it next to the resolved extensions path.

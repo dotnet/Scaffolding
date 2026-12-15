@@ -11,4 +11,4 @@ For more information on ASP.NET scaffolding, see the following tutorials:
 
 This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
 
-If a code generator fails to start, check the scaffolding command output in addition to the error summary. The detailed output includes inner exception messages and their stack traces, which can help identify the underlying cause.
+If scaffolding reports an error while creating a code generator or its command model, set the `codegen_trace` environment variable to `1` before running scaffolding. When using Visual Studio, set it before starting Visual Studio so the scaffolding process inherits it. Trace output includes inner exception messages and their stack traces; the default error output shows the summary.

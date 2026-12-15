@@ -56,7 +56,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                     summaryException = summaryException.InnerException;
                 }
                 _logger.LogMessage(summaryException.Message, LogMessageLevel.Error);
-                _logger.LogMessage(ex.ToString());
+                _logger.LogMessage(ex.ToString(), LogMessageLevel.Trace);
             }
             return 0;
         }

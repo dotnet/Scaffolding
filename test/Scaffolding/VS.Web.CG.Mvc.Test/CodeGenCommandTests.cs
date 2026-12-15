@@ -16,11 +16,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         private const string ConstructorMessage = "The generator constructor failed.";
         private const string RootCauseMessage = "The generator configuration is invalid.";
 
-        [Fact]
-        public void Execute_LogsFullExceptionChainWhenGeneratorCreationFails()
+        [Theory]
+        [InlineData(typeof(ThrowingGenerator), typeof(ThrowingGenerator))]
+        [InlineData(typeof(GeneratorWithThrowingModel), typeof(ThrowingModel))]
+        public void Execute_LogsConciseErrorAndTracesFullExceptionChain(Type generator, Type failingType)
         {
             using var services = new ServiceCollection().BuildServiceProvider();
-            var descriptor = new CodeGeneratorDescriptor(typeof(ThrowingGenerator).GetTypeInfo(), services);
+            var descriptor = new CodeGeneratorDescriptor(generator.GetTypeInfo(), services);
             var locator = new Mock<ICodeGeneratorLocator>();
             locator.Setup(x => x.GetCodeGenerator(descriptor.Name)).Returns(descriptor);
             var logger = new Mock<ILogger>();
@@ -28,13 +30,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var command = new CodeGenCommand(logger.Object, locator.Object);
             command.Execute(new[] { descriptor.Name });
 
-            logger.Verify(x => x.LogMessage(
-                It.Is<string>(message => message.Contains(descriptor.Name) && message.Contains(ConstructorMessage)),
-                LogMessageLevel.Error), Times.Once);
+            Assert.Single(logger.Invocations, call =>
+                call.Arguments.Count == 2 && Equals(call.Arguments[1], LogMessageLevel.Error));
+            var constructorFrame = failingType.Name + "..ctor";
+            Assert.DoesNotContain(logger.Invocations, call =>
+                (call.Arguments.Count == 1 || !Equals(call.Arguments[1], LogMessageLevel.Trace)) &&
+                (((string)call.Arguments[0]).Contains(RootCauseMessage) ||
+                 ((string)call.Arguments[0]).Contains(constructorFrame)));
             logger.Verify(x => x.LogMessage(It.Is<string>(message =>
                 message.Contains(ConstructorMessage) &&
                 message.Contains(RootCauseMessage) &&
-                message.Contains(nameof(ThrowingGenerator) + "..ctor"))), Times.Once);
+                message.Contains(constructorFrame)), LogMessageLevel.Trace), Times.Once);
         }
 
         private class ThrowingGenerator
@@ -58,6 +64,28 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         private class GeneratorModel
         {
+        }
+
+        private class GeneratorWithThrowingModel
+        {
+            public void GenerateCode(ThrowingModel model)
+            {
+            }
+        }
+
+        private class ThrowingModel
+        {
+            public ThrowingModel()
+            {
+                try
+                {
+                    throw new FormatException(RootCauseMessage);
+                }
+                catch (FormatException ex)
+                {
+                    throw new InvalidOperationException(ConstructorMessage, ex);
+                }
+            }
         }
     }
 }

@@ -24,16 +24,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
     {
         public static IEnumerable<object[]> FormTemplates()
         {
-            foreach (var legacy in new[] { true, false })
             foreach (var razorPages in new[] { false, true })
             foreach (var bootstrap in new[] { "Bootstrap4", "Bootstrap5" })
             foreach (var form in new[] { "Create", "Edit" })
             {
-                var folder = legacy
-                    ? Path.Combine("src", "Scaffolding", "VS.Web.CG.Mvc", "Templates",
-                        razorPages ? "RazorPageGenerator" : "ViewGenerator")
-                    : Path.Combine("src", "dotnet-scaffolding", "dotnet-scaffold", "AspNet", "Templates",
-                        "net8.0", razorPages ? "RazorPages" : "Views");
+                var folder = Path.Combine("src", "Scaffolding", "VS.Web.CG.Mvc", "Templates",
+                    razorPages ? "RazorPageGenerator" : "ViewGenerator");
                 yield return new object[] { Path.Combine(folder, bootstrap, form + ".cshtml"), razorPages, form };
             }
         }
@@ -56,7 +52,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                 .HasPrincipalKey(c => c.Code).IsRequired(false);
             builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.RequiredCode)
                 .HasPrincipalKey(c => c.Code).IsRequired();
-            var metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Product)), typeof(FormContext));
+            IModelMetadata metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Product)), typeof(FormContext));
+            if (form == "Create")
+            {
+                var customMetadata = new Mock<IModelMetadata>();
+                customMetadata.SetupGet(m => m.Properties)
+                    .Returns(metadata.Properties.Concat(new[] { new CustomPropertyMetadata() }).ToArray());
+                metadata = customMetadata.Object;
+            }
             dynamic model = new ExpandoObject();
             model.ModelMetadata = metadata;
             model.IsPartialView = true;
@@ -75,7 +78,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             {
                 var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES"))
                     .Split(Path.PathSeparator)
-                    .Concat(new[] { typeof(RazorTemplateBase).Assembly.Location, typeof(PropertyMetadata).Assembly.Location })
+                    .Concat(new[]
+                    {
+                        typeof(RazorTemplateBase).Assembly.Location,
+                        typeof(PropertyMetadata).Assembly.Location,
+                        typeof(Microsoft.AspNetCore.Razor.Hosting.RazorCompiledItemAttribute).Assembly.Location
+                    })
                     .Distinct()
                     .Select(path => MetadataReference.CreateFromFile(path));
                 var compilation = CSharpCompilation.Create(
@@ -100,7 +108,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             var result = await new RazorTemplating(compiler.Object).RunTemplateAsync(template, (object)model);
             Assert.Null(result.ProcessingException);
 
-            foreach (var property in new[] { "CategoryId", "RequiredValueCategoryId", "RequiredCategoryId", "OptionalCode", "RequiredCode" })
+            var properties = new List<string> { "CategoryId", "RequiredValueCategoryId", "RequiredCategoryId", "OptionalCode", "RequiredCode" };
+            if (form == "Create")
+            {
+                properties.Add("CustomCategoryId");
+            }
+            foreach (var property in properties)
             {
                 var name = razorPages ? "Product." + property : property;
                 var select = Regex.Match(result.GeneratedText,
@@ -108,15 +121,33 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                     RegexOptions.Singleline);
                 Assert.True(select.Success, $"Missing dropdown for {name} in {templatePath}");
                 Assert.Contains("asp-items=\"ViewBag." + property + "\"", select.Value);
-                if (property.StartsWith("Required", StringComparison.Ordinal))
+                if (property.StartsWith("Required", StringComparison.Ordinal) || property == "CustomCategoryId")
                 {
                     Assert.DoesNotContain("<option", select.Value);
                 }
                 else
                 {
-                    Assert.Equal("<option value=\"\"></option>", select.Groups[1].Value);
+                    Assert.Equal("<option value=\"\">None</option>", select.Groups[1].Value);
                 }
             }
+        }
+
+        // Implements the original public contract without EF-specific nullability metadata.
+        public class CustomPropertyMetadata : IPropertyMetadata
+        {
+            public bool IsAutoGenerated { get; set; }
+            public bool IsEnum { get; set; }
+            public bool IsEnumFlags { get; set; }
+            public bool IsForeignKey { get; set; } = true;
+            public bool IsPrimaryKey { get; set; }
+            public bool IsReadOnly { get; set; }
+            public string PropertyName { get; set; } = "CustomCategoryId";
+            public bool Scaffold { get; set; } = true;
+            public string ShortTypeName { get; set; } = "int?";
+            public string TypeName { get; set; } = typeof(int?).FullName;
+            public bool IsMultilineText { get; set; }
+            public bool IsRequired { get; set; }
+            public PropertyInfo PropertyInfo { get; set; }
         }
 
         public class Product

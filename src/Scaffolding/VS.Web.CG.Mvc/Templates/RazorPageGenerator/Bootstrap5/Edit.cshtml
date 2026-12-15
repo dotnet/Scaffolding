@@ -64,7 +64,7 @@
 
                 if (property.IsForeignKey)
                 {
-                    var emptyOption = property.IsNullable ? "<option value=\"\"></option>" : string.Empty;
+                    var emptyOption = property.IsNullable ? "<option value=\"\">None</option>" : string.Empty;
             @:<div class="form-group">@propertyRequiredText
                 @:<label asp-for="@(Model.ModelTypeName).@property.PropertyName" class="control-label"></label>
                 @:<select asp-for="@(Model.ModelTypeName).@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName" @ariaRequiredAttributeHtml>@emptyOption</select>

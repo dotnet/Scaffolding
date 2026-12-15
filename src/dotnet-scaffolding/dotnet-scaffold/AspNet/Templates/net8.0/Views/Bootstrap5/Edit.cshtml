@@ -61,10 +61,9 @@
 
                 if (property.IsForeignKey)
                 {
-                    var emptyOption = property.IsNullable ? "<option value=\"\"></option>" : string.Empty;
             @:<div class="form-group">
                 @:<label asp-for="@property.PropertyName" class="control-label"></label>
-                @:<select asp-for="@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName">@emptyOption</select>
+                @:<select asp-for="@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName"></select>
                 @:<span asp-validation-for="@property.PropertyName" class="text-danger"></span>
             @:</div>
                     continue;

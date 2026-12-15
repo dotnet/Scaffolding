@@ -58,6 +58,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
 
         public bool IsForeignKey { get; set; }
 
+        /// <summary>
+        /// Gets or sets whether the property is nullable in the Entity Framework model.
+        /// </summary>
         public bool IsNullable { get; set; }
 
         public bool IsPrimaryKey { get; set; }

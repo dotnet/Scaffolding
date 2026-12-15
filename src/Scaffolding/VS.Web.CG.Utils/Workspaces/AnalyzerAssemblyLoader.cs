@@ -103,14 +103,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
             }
 
             var analyzerDirectory = Path.GetDirectoryName(analyzerPath);
+            var localCandidate = Path.Combine(analyzerDirectory, dependencyName + ".dll");
             var candidatePaths = new HashSet<string>(FilePathComparer);
-            if (!string.IsNullOrEmpty(analyzerDirectory))
+            if (File.Exists(localCandidate))
             {
-                var localCandidate = Path.Combine(analyzerDirectory, dependencyName + ".dll");
-                if (File.Exists(localCandidate))
-                {
-                    candidatePaths.Add(localCandidate);
-                }
+                candidatePaths.Add(localCandidate);
             }
 
             if (_dependencyLocations.TryGetValue(dependencyName, out var registeredLocations))
@@ -126,7 +123,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
 
             string bestPath = null;
             AssemblyName bestName = null;
-            foreach (var candidatePath in candidatePaths.OrderBy(path => path, FilePathComparer))
+            // Version matching can replace the local candidate, but an identity tie cannot.
+            foreach (var candidatePath in candidatePaths
+                .OrderByDescending(path => FilePathComparer.Equals(path, localCandidate))
+                .ThenBy(path => path, FilePathComparer))
             {
                 AssemblyName candidateName;
                 try

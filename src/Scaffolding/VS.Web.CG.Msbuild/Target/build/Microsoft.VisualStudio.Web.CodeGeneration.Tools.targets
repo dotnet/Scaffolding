@@ -18,20 +18,11 @@ Outputs the Project Information needed for CodeGeneration to a file.
       $(EvaluateProjectInfoForCodeGenerationDependsOn);
       ResolveReferences;
       ResolveProjectReferences;
-      _SkipCompilerExecutionForCodeGeneration;
-      Compile;
+      BeforeCompile;
+      _GetCoreCompileInputsTargetsForCodeGeneration;
+      _CollectCoreCompileInputsForCodeGeneration;
     </EvaluateProjectInfoForCodeGenerationDependsOn>
   </PropertyGroup>
-
-  <!--
-    Run Compile like a Visual Studio design-time build: targets hooked before BeforeCompile/CoreCompile
-    contribute their compiler inputs and options, but the compiler itself does not run.
-  -->
-  <Target Name="_SkipCompilerExecutionForCodeGeneration">
-    <PropertyGroup>
-      <SkipCompilerExecution>true</SkipCompilerExecution>
-    </PropertyGroup>
-  </Target>
 
   <PropertyGroup>
     <EvaluateProjectInfoForCodeGenerationAssemblyPath>$(MSBuildThisFileDirectory)..\toolassets\net9.0\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll</EvaluateProjectInfoForCodeGenerationAssemblyPath>
@@ -39,6 +30,18 @@ Outputs the Project Information needed for CodeGeneration to a file.
 
   <UsingTask TaskName="ProjectContextWriter"
              AssemblyFile="$(EvaluateProjectInfoForCodeGenerationAssemblyPath)" />
+
+  <UsingTask TaskName="GetCoreCompileInputsTargets"
+             AssemblyFile="$(EvaluateProjectInfoForCodeGenerationAssemblyPath)" />
+
+  <Target Name="_GetCoreCompileInputsTargetsForCodeGeneration">
+    <GetCoreCompileInputsTargets ProjectPath="$(MSBuildProjectFullPath)">
+      <Output TaskParameter="Targets" ItemName="_CoreCompileInputsTargetsForCodeGeneration" />
+    </GetCoreCompileInputsTargets>
+  </Target>
+
+  <Target Name="_CollectCoreCompileInputsForCodeGeneration"
+          DependsOnTargets="@(_CoreCompileInputsTargetsForCodeGeneration)" />
 
   <Target Name="EvaluateProjectInfoForCodeGeneration" DependsOnTargets="$(EvaluateProjectInfoForCodeGenerationDependsOn)">
 

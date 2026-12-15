@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -215,6 +216,24 @@ public class SequencedGenerator : ISourceGenerator
             var compilation = await CreateCompilationAsync("FromDependency.GroupId", new[] { generatorPath, dependencyPath }, logger: logger);
 
             Assert.NotNull(compilation.GetTypeByMetadataName("FromDependency.GroupId"));
+            AssertNoErrors(compilation);
+            Assert.Empty(logger.Messages);
+        }
+
+        [Fact]
+        public async Task GeneratorPrefersColocatedDependencyWithSameIdentity()
+        {
+            var registeredPath = EmitAssembly("GeneratorDependency",
+                DependencySource.Replace("FromDependency", "FromAnotherPackage"), "a-other-package");
+            var localPath = EmitAssembly("GeneratorDependency", DependencySource, "z-generator");
+            Assert.Equal(AssemblyName.GetAssemblyName(localPath).FullName, AssemblyName.GetAssemblyName(registeredPath).FullName);
+            var generatorPath = EmitAssembly("DependentGenerator", DependentGeneratorSource, "z-generator", localPath);
+            var logger = new RecordingLogger();
+
+            var compilation = await CreateCompilationAsync("FromDependency.GroupId", new[] { registeredPath, generatorPath }, logger: logger);
+
+            Assert.NotNull(compilation.GetTypeByMetadataName("FromDependency.GroupId"));
+            Assert.Null(compilation.GetTypeByMetadataName("FromAnotherPackage.GroupId"));
             AssertNoErrors(compilation);
             Assert.Empty(logger.Messages);
         }

@@ -128,7 +128,20 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             {
                 try
                 {
-                    var rawMessage = _reader.ReadString();
+                    string rawMessage;
+                    try
+                    {
+                        rawMessage = _reader.ReadString();
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
+                    {
+                        if (!TerminateSessionRequested)
+                        {
+                            _logger.LogMessage(ex.Message, LogMessageLevel.Warning);
+                        }
+                        break;
+                    }
+
                     var message = JsonConvert.DeserializeObject<Message>(rawMessage);
                     if (ShouldStopListening(message))
                     {

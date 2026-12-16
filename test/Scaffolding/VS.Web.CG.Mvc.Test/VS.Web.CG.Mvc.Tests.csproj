@@ -25,4 +25,12 @@
     <ProjectReference Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Msbuild\VS.Web.CG.Msbuild.csproj" ReferenceOutputAssembly="false" CopyToOutputDirectory="Always" OutputItemType="Content" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\RazorPageGenerator\Bootstrap4\*.cshtml" Link="EnumSelectTemplates\RazorPageGenerator\Bootstrap4\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\RazorPageGenerator\Bootstrap5\*.cshtml" Link="EnumSelectTemplates\RazorPageGenerator\Bootstrap5\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\ViewGenerator\Bootstrap4\*.cshtml" Link="EnumSelectTemplates\ViewGenerator\Bootstrap4\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\ViewGenerator\Bootstrap5\*.cshtml" Link="EnumSelectTemplates\ViewGenerator\Bootstrap5\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\ViewGenerator\Shared\_FormFields.cshtml" Link="EnumSelectTemplates\ViewGenerator\Shared\_FormFields.cshtml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

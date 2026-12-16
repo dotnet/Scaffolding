@@ -160,7 +160,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var dotNetPath = GetDotNetPath();
             var startInfo = new ProcessStartInfo(dotNetPath)
             {
-                WorkingDirectory = GetRepoRoot(),
+                WorkingDirectory = files.Root,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false
@@ -229,28 +229,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             };
         }
 
-        private static string GetRepoRoot()
-        {
-            var repo = new DirectoryInfo(AppContext.BaseDirectory);
-            while (!File.Exists(Path.Combine(repo.FullName, "All.sln")))
-            {
-                repo = repo.Parent ?? throw new DirectoryNotFoundException("Could not locate All.sln.");
-            }
-
-            return repo.FullName;
-        }
-
         private static string GetTemplateRoot() =>
-            Path.Combine(GetRepoRoot(), "src", "Scaffolding", "VS.Web.CG.Mvc", "Templates");
+            Path.Combine(AppContext.BaseDirectory, "EnumSelectTemplates");
 
         private static string GetDotNetPath()
         {
-            var repoRoot = GetRepoRoot();
             var runtimeRoot = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
             foreach (var directory in new[]
             {
                 Environment.GetEnvironmentVariable("DOTNET_INSTALL_DIR"),
-                Path.Combine(repoRoot, ".dotnet"),
                 Environment.GetEnvironmentVariable("DOTNET_ROOT"),
                 runtimeRoot
             })

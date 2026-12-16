@@ -291,6 +291,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 
             return $$"""
                 {
+                    var scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), {{services}});
                     if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.SignInManager<{{user}}>)))
                     {
                         // Preserve existing authentication configuration. The app owns the Identity cookie schemes in this case.
@@ -298,9 +299,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                             service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
                             service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>)))
                         {
-                            var scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
-                            {{identity}}.IdentityBuilderUIExtensions.AddDefaultUI(scaffoldedIdentity);
-                            {{identity}}.IdentityBuilderExtensions.AddDefaultTokenProviders(scaffoldedIdentity);
+                            scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
+                            {{identity}}.IdentityBuilderExtensions.AddSignInManager(scaffoldedIdentity);
                         }
                         else
                         {
@@ -308,10 +308,43 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                         }
                     }
 
-                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.IUserStore<{{user}}>)))
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.UI.Services.IEmailSender)))
                     {
-                        {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(
-                            new {{identity}}.IdentityBuilder(typeof({{user}}), {{services}}));
+                        {{identity}}.IdentityBuilderUIExtensions.AddDefaultUI(scaffoldedIdentity);
+                    }
+
+                    {{services}}.AddDataProtection();
+                    void AddMissingTokenProvider<TProvider>(string name) where TProvider : class, {{identity}}.IUserTwoFactorTokenProvider<{{user}}>
+                    {
+                        {{extensions}}.Extensions.ServiceCollectionDescriptorExtensions.TryAddTransient<TProvider>({{services}});
+                        {{services}}.Configure<{{identity}}.IdentityOptions>(options =>
+                        {
+                            if (!options.Tokens.ProviderMap.ContainsKey(name))
+                            {
+                                options.Tokens.ProviderMap.Add(name, new {{identity}}.TokenProviderDescriptor(typeof(TProvider)));
+                            }
+                        });
+                    }
+
+                    AddMissingTokenProvider<{{identity}}.DataProtectorTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultProvider);
+                    AddMissingTokenProvider<{{identity}}.EmailTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultEmailProvider);
+                    AddMissingTokenProvider<{{identity}}.PhoneNumberTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultPhoneProvider);
+                    AddMissingTokenProvider<{{identity}}.AuthenticatorTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultAuthenticatorProvider);
+
+                    // The role-aware claims factory associates the role with this user, not another Identity registration.
+                    var claimsFactory = global::System.Linq.Enumerable.LastOrDefault({{services}}, service =>
+                        !service.IsKeyedService && service.ServiceType == typeof({{identity}}.IUserClaimsPrincipalFactory<{{user}}>))?.ImplementationType;
+                    if (claimsFactory != null && claimsFactory.IsGenericType &&
+                        claimsFactory.GetGenericTypeDefinition() == typeof({{identity}}.UserClaimsPrincipalFactory<,>))
+                    {
+                        scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), claimsFactory.GenericTypeArguments[1], {{services}});
+                    }
+
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.IUserStore<{{user}}>)) ||
+                        (scaffoldedIdentity.RoleType != null && !global::System.Linq.Enumerable.Any({{services}}, service =>
+                            service.ServiceType == typeof({{identity}}.IRoleStore<>).MakeGenericType(scaffoldedIdentity.RoleType))))
+                    {
+                        {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(scaffoldedIdentity);
                     }
                 }
                 """;

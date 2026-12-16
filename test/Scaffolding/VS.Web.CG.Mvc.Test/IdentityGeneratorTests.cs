@@ -29,6 +29,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [InlineData("", "Identity.Application")]
         [InlineData("services.AddAuthentication(\"Custom\").AddCookie(\"Custom\"); services.AddAuthentication().AddIdentityCookies(); services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppContext>();", "Custom")]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddEntityFrameworkStores<AppContext>();", null)]
+        [InlineData("services.AddIdentity<IdentityUser, IdentityRole>();", null)]
+        [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddTokenProvider<EmailTokenProvider<IdentityUser>>(TokenOptions.DefaultProvider); services.AddSingleton<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, CustomEmailSender>();", null)]
         public async Task StartupIdentityFallbackPreservesApplicationRegistrations(string registrations, string defaultScheme)
         {
             using var files = new TemporaryFileProvider();
@@ -42,6 +44,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
                 using Microsoft.Extensions.DependencyInjection;
                 public class AppContext : IdentityDbContext { }
+                public class CustomEmailSender : Microsoft.AspNetCore.Identity.UI.Services.IEmailSender
+                {
+                    public System.Threading.Tasks.Task SendEmailAsync(string email, string subject, string htmlMessage) =>
+                        System.Threading.Tasks.Task.CompletedTask;
+                }
                 public class Startup
                 {
                     public void ConfigureServices(IServiceCollection services)
@@ -86,6 +93,18 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.Single(authentication.Schemes, scheme => scheme.Name == IdentityConstants.ApplicationScheme);
             Assert.Contains(services, service => service.ServiceType == typeof(SignInManager<IdentityUser>));
             Assert.Single(services, service => service.ServiceType == typeof(IUserStore<IdentityUser>));
+            using var scope = provider.CreateScope();
+            var emailSender = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender>();
+            var tokens = provider.GetRequiredService<IOptions<IdentityOptions>>().Value.Tokens;
+            var hasCustomServices = registrations.Contains("CustomEmailSender");
+            Assert.Equal(hasCustomServices ? "CustomEmailSender" : "NoOpEmailSender", emailSender.GetType().Name);
+            Assert.Equal(hasCustomServices ? typeof(EmailTokenProvider<IdentityUser>) : typeof(DataProtectorTokenProvider<IdentityUser>),
+                tokens.ProviderMap[TokenOptions.DefaultProvider].ProviderType);
+            Assert.Equal(typeof(EmailTokenProvider<IdentityUser>), tokens.ProviderMap[TokenOptions.DefaultEmailProvider].ProviderType);
+            if (defaultScheme == null)
+            {
+                Assert.NotNull(scope.ServiceProvider.GetRequiredService<IRoleStore<IdentityRole>>());
+            }
         }
 
         [Theory]

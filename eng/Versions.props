@@ -157,7 +157,7 @@
   <PropertyGroup>
     <AzureIdentityVersion>1.14.2</AzureIdentityVersion>
     <CodeAnalysisVersion>$(MicrosoftCodeAnalysisVersion)</CodeAnalysisVersion>
-    <MicrosoftGraphVersion>5.66.0</MicrosoftGraphVersion>
+    <MicrosoftGraphVersion>6.12.0</MicrosoftGraphVersion>
     <MicrosoftIdentityClientExtensionsMsalVersion>4.73.1</MicrosoftIdentityClientExtensionsMsalVersion>
     <NuGetProjectModelVersion>7.9.0</NuGetProjectModelVersion>
     <SystemCommandLineVersion>2.0.0</SystemCommandLineVersion>

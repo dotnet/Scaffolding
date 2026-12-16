@@ -82,14 +82,16 @@
                 if (navigation is NavigationMetadata collectionNavigation && collectionNavigation.IsCollection)
                 {
                     string countPkName = GetPrimaryKeyName();
+                    string navigationName = GetValueExpression(navigation);
+                    string countExpression = $"(ViewData[\"{navigationName}Count\"] as System.Collections.IDictionary)?[item] ?? (item.{navigationName}?.Count() ?? 0)";
                     @:<td>
                     if (countPkName != null)
                     {
-                        @:<a asp-action="Details" asp-route-id="@@item.@countPkName">@@((ViewData["@(GetValueExpression(navigation))Count"] as System.Collections.IDictionary)?[item])</a>
+                        @:<a asp-action="Details" asp-route-id="@@item.@countPkName">@@(@countExpression)</a>
                     }
                     else
                     {
-                        @:@@((ViewData["@(GetValueExpression(navigation))Count"] as System.Collections.IDictionary)?[item])
+                        @:@@(@countExpression)
                     }
                     @:</td>
                 }

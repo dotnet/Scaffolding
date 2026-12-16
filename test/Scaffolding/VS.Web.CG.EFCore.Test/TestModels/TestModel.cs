@@ -47,8 +47,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test.Tes
                 var builder = new ModelBuilder(SqlServerConventionSetBuilder.Build());
 #pragma warning restore EF1001 // Internal EF Core API usage.
 
-                builder.Entity<OwnedPost>().OwnsMany(post => post.Tags);
+                builder.Entity<OwnedPost>().OwnsMany(post => post.Tags, tags =>
+                    tags.Property<string>(OwnedTag.InternalTextName).IsRequired());
+                builder.Entity<OwnedPost>().OwnsMany<OwnedTag>(OwnedPost.FieldTagsName);
                 builder.Entity<OwnedPost>().HasMany(post => post.Labels).WithMany(label => label.Posts);
+                builder.Entity<OwnedPost>().HasMany(post => post.HiddenLabels).WithMany();
                 builder.Entity<OwnedPost>().HasOne(post => post.Header).WithOne().HasForeignKey<PostHeader>(header => header.OwnedPostId);
 
                 return (IModel)builder.Model;

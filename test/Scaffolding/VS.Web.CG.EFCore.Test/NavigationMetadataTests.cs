@@ -102,7 +102,23 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
 
             Assert.True(navigationMetadata.IsCollection);
             Assert.Empty(navigationMetadata.PrimaryKeyNames);
+            // The required field-only value must not take precedence over a readable property.
             Assert.Equal(nameof(OwnedTag.Name), navigationMetadata.DisplayPropertyName);
+        }
+
+        [SkippableFact]
+        public void FieldOnlyAndHiddenNavigations_Are_Not_Scaffolded()
+        {
+            string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");
+            Skip.If(string.IsNullOrEmpty(runSkippableTests));
+
+            var postEntity = TestModel.ToDependentNavigationModel.FindEntityType(typeof(OwnedPost));
+            var modelMetadata = new ModelMetadata(postEntity, typeof(TestDbContext));
+
+            Assert.NotNull(postEntity.FindNavigation(OwnedPost.FieldTagsName));
+            Assert.NotNull(postEntity.FindSkipNavigation(nameof(OwnedPost.HiddenLabels)));
+            Assert.DoesNotContain(modelMetadata.Navigations, n => n.AssociationPropertyName == OwnedPost.FieldTagsName);
+            Assert.DoesNotContain(modelMetadata.Navigations, n => n.AssociationPropertyName == nameof(OwnedPost.HiddenLabels));
         }
 
         [SkippableFact]

@@ -72,18 +72,29 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test.Tes
 
     public class OwnedPost
     {
+        private readonly ICollection<OwnedTag> _fieldTags = new List<OwnedTag>();
+        internal const string FieldTagsName = nameof(_fieldTags);
+
         public int OwnedPostId { get; set; }
 
         public ICollection<OwnedTag> Tags { get; set; }
 
         public ICollection<PostLabel> Labels { get; set; }
 
+        [ScaffoldColumn(false)]
+        public ICollection<PostLabel> HiddenLabels { get; set; }
+
         public PostHeader Header { get; set; }
     }
 
     public class OwnedTag
     {
+        private string _internalText = string.Empty;
+        internal const string InternalTextName = nameof(_internalText);
+
         public string Name { get; set; }
+
+        internal string ReadInternalText() => _internalText;
     }
 
     public class PostLabel

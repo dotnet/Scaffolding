@@ -74,11 +74,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         {
             ForeignKeyPropertyNames = Array.Empty<string>();
             PrimaryKeyNames = targetEntityType.FindPrimaryKey()?.Properties
-                .Where(p => !p.IsShadowProperty())
+                .Where(ModelMetadata.IsScaffoldableProperty)
                 .Select(p => p.Name)
                 .ToArray() ?? Array.Empty<string>();
 
-            var visibleProperties = targetEntityType.GetProperties().Where(p => !p.IsShadowProperty()).ToList();
+            var visibleProperties = targetEntityType.GetProperties().Where(ModelMetadata.IsScaffoldableProperty).ToList();
             DisplayPropertyName = visibleProperties.FirstOrDefault(p => !p.IsNullable && p.ClrType == typeof(string))?.Name
                 ?? PrimaryKeyNames.FirstOrDefault()
                 ?? visibleProperties.FirstOrDefault()?.Name;

@@ -121,10 +121,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         }
 
         /// <summary>
-        /// Only navigations that are dependent and has all properties defined
-        /// in code (non-shadow properties) are returned as part of this.
-        /// Typically this is used to create code for drop down lists
-        /// to choose values from principal entity.
+        /// Returns dependent navigations with non-shadow foreign keys, principal-side references,
+        /// collection navigations, and many-to-many skip navigations.
+        /// Only dependent navigations are used to generate drop-down lists; the others are displayed read-only.
         /// </summary>
         public INavigationMetadata[] Navigations
         {
@@ -133,8 +132,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
                 if (_navigations == null)
                 {
                     _navigations = EntityType.GetNavigations()
-                        .Where(n => n.IsOnDependent == true && n.ForeignKey.Properties.All(p => !p.IsShadowProperty()))
+                        .Where(n => !n.IsOnDependent || n.ForeignKey.Properties.All(p => !p.IsShadowProperty()))
                         .Select(n => new NavigationMetadata(n, DbContexType))
+                        .Concat(EntityType.GetSkipNavigations().Select(n => new NavigationMetadata(n, DbContexType)))
+                        // A principal-side reference is rendered through its display property, so it needs one.
+                        .Where(n => n.IsCollection || n.DisplayPropertyName != null)
                         .ToArray();
                 }
                 return _navigations;

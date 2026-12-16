@@ -25,7 +25,11 @@ using Microsoft.EntityFrameworkCore;
     var inlineIncludes = "";
     foreach (var property in relatedProperties.Values)
     {
-        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
+        // The edit form only binds foreign keys, so read-only related data is not loaded.
+        if (property.IsDependentToPrincipal)
+        {
+            inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
+        }
     }
 
     foreach (var namespaceName in Model.RequiredNamespaces)
@@ -64,7 +68,10 @@ namespace @Model.NamespaceName
 @{
     foreach (var property in relatedProperties.Values)
     {
+        if (property.IsDependentToPrincipal)
+        {
            @:ViewData["@(property.ForeignKeyPropertyNames[0])"] = new SelectList(_context.@property.EntitySetName, "@property.PrimaryKeyNames[0]", "@property.DisplayPropertyName");
+        }
     }
 }
             return Page();

@@ -60,7 +60,7 @@ namespace @Model.NamespaceName
                 return NotFound();
             }
 
-            var @viewDataTypeShortNameLowerCase = await _context.@(entitySetName).FirstOrDefaultAsync(m => m.@primaryKeyName == id);
+            var @viewDataTypeShortNameLowerCase = await _context.@(entitySetName)@(inlineIncludes).FirstOrDefaultAsync(m => m.@primaryKeyName == id);
 
             if (@viewDataTypeShortNameLowerCase is not null)
             {

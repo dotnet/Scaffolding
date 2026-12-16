@@ -14,15 +14,20 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         public NavigationMetadata(INavigation navigation, Type dbContextType)
         {
             Contract.Assert(navigation != null);
-            Contract.Assert(navigation.IsOnDependent);
 
             AssociationPropertyName = navigation.Name;
+            IsCollection = navigation.IsCollection;
+            IsDependentToPrincipal = navigation.IsOnDependent;
 
             IEntityType otherEntityType = navigation.TargetEntityType;
+            SetTargetType(otherEntityType, dbContextType);
 
-            EntitySetName = ModelMetadata.GetEntitySetName(dbContextType, otherEntityType.ClrType);
-            TypeName = otherEntityType.ClrType.GetTypeInfo().FullName;
-            ShortTypeName = otherEntityType.ClrType.GetTypeInfo().Name;
+            if (!navigation.IsOnDependent)
+            {
+                SetToDependentKeys(otherEntityType);
+                return;
+            }
+
             PrimaryKeyNames = navigation.ForeignKey.PrincipalKey.Properties.Select(pk => pk.Name).ToArray();
             ForeignKeyPropertyNames = navigation.ForeignKey.Properties
                 .Where(p => p.DeclaringType == navigation.DeclaringType)
@@ -44,7 +49,49 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
             }
         }
 
+        internal NavigationMetadata(ISkipNavigation navigation, Type dbContextType)
+        {
+            Contract.Assert(navigation != null);
+
+            AssociationPropertyName = navigation.Name;
+            IsCollection = navigation.IsCollection;
+
+            IEntityType otherEntityType = navigation.TargetEntityType;
+            SetTargetType(otherEntityType, dbContextType);
+            SetToDependentKeys(otherEntityType);
+        }
+
+        private void SetTargetType(IEntityType targetEntityType, Type dbContextType)
+        {
+            EntitySetName = ModelMetadata.GetEntitySetName(dbContextType, targetEntityType.ClrType);
+            TypeName = targetEntityType.ClrType.GetTypeInfo().FullName;
+            ShortTypeName = targetEntityType.ClrType.GetTypeInfo().Name;
+        }
+
+        // Collections, principal-side references, and skip navigations have no foreign key on the
+        // scaffolded entity, so they only expose CLR-visible target properties for display.
+        private void SetToDependentKeys(IEntityType targetEntityType)
+        {
+            ForeignKeyPropertyNames = Array.Empty<string>();
+            PrimaryKeyNames = targetEntityType.FindPrimaryKey()?.Properties
+                .Where(p => !p.IsShadowProperty())
+                .Select(p => p.Name)
+                .ToArray() ?? Array.Empty<string>();
+
+            var visibleProperties = targetEntityType.GetProperties().Where(p => !p.IsShadowProperty()).ToList();
+            DisplayPropertyName = visibleProperties.FirstOrDefault(p => !p.IsNullable && p.ClrType == typeof(string))?.Name
+                ?? PrimaryKeyNames.FirstOrDefault()
+                ?? visibleProperties.FirstOrDefault()?.Name;
+        }
+
         public string AssociationPropertyName { get; set; }
+
+        public bool IsCollection { get; private set; }
+
+        /// <summary>
+        /// True when the scaffolded entity holds the foreign key, so the navigation can be edited with a drop-down list.
+        /// </summary>
+        public bool IsDependentToPrincipal { get; private set; }
 
         public string DisplayPropertyName { get; set; }
 

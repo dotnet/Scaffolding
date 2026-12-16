@@ -70,6 +70,42 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test.Tes
         public string Details { get; set; }
     }
 
+    public class OwnedPost
+    {
+        public int OwnedPostId { get; set; }
+
+        public ICollection<OwnedTag> Tags { get; set; }
+
+        public ICollection<PostLabel> Labels { get; set; }
+
+        public PostHeader Header { get; set; }
+    }
+
+    public class OwnedTag
+    {
+        public string Name { get; set; }
+    }
+
+    public class PostLabel
+    {
+        public int PostLabelId { get; set; }
+
+        [Required]
+        public string Text { get; set; }
+
+        public ICollection<OwnedPost> Posts { get; set; }
+    }
+
+    public class PostHeader
+    {
+        public int PostHeaderId { get; set; }
+
+        public int OwnedPostId { get; set; }
+
+        [Required]
+        public string Title { get; set; }
+    }
+
     public class Order
     {
         [DatabaseGenerated(DatabaseGeneratedOption.None)]

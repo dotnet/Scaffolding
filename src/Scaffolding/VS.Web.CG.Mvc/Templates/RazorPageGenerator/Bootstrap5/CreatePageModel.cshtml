@@ -43,7 +43,10 @@ namespace @Model.NamespaceName
 @{
     foreach (var property in relatedProperties.Values)
     {
-        @:ViewData["@(property.ForeignKeyPropertyNames[0])"] = new SelectList(_context.@property.EntitySetName, "@property.PrimaryKeyNames[0]", "@property.DisplayPropertyName");
+        if (property.IsDependentToPrincipal)
+        {
+            @:ViewData["@(property.ForeignKeyPropertyNames[0])"] = new SelectList(_context.@property.EntitySetName, "@property.PrimaryKeyNames[0]", "@property.DisplayPropertyName");
+        }
     }
 }
             return Page();

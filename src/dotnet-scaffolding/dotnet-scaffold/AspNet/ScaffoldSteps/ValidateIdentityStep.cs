@@ -105,7 +105,7 @@ internal class ValidateIdentityStep : ScaffoldStep
         }
 
         //initialize IdentityModel
-        var identityModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetIdentityModelAsync(context, identitySettings));
+        var identityModel = await ScaffoldingModelStatus.RunAsync(_logger, logger => GetIdentityModelAsync(context, identitySettings, logger));
         if (identityModel is null)
         {
             _telemetryService.TrackEvent(new ValidateScaffolderTelemetryEvent(nameof(ValidateIdentityStep), context.Scaffolder.DisplayName, false));
@@ -206,32 +206,33 @@ internal class ValidateIdentityStep : ScaffoldStep
     /// <param name="context">The ScaffolderContext for the current operation.</param>
     /// <param name="settings">The IdentitySettings used to initialize the model.</param>
     /// <returns>A task that represents the asynchronous operation, with a result of the IdentityModel.</returns>
-    private async Task<IdentityModel?> GetIdentityModelAsync(ScaffolderContext context, IdentitySettings settings)
+    /// <param name="logger">Logger for model initialization diagnostics.</param>
+    private async Task<IdentityModel?> GetIdentityModelAsync(ScaffolderContext context, IdentitySettings settings, ILogger logger)
     {
         var projectPath = Path.GetFullPath(settings.Project);
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(projectPath, _logger);
+        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(projectPath, logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         var projectDirectory = Path.GetDirectoryName(projectInfo.ProjectPath);
         if (projectInfo is null || projectInfo.CodeService is null || string.IsNullOrEmpty(projectDirectory))
         {
-            _logger.LogError($"Unable to initialize Identity scaffolding for '{projectPath}': project information, code analysis, or the project directory is unavailable.");
+            logger.LogError($"Unable to initialize Identity scaffolding for '{projectPath}': project information, code analysis, or the project directory is unavailable.");
             return null;
         }
 
         if (projectInfo.LowestSupportedTargetFramework is null)
         {
-            _logger.LogError(
+            logger.LogError(
                 $"Unable to determine a supported target framework for '{settings.Project}'. Ensure the required .NET SDK and project imports are available and the project targets a framework supported by this version of dotnet scaffold. Run 'dotnet msbuild \"{settings.Project}\" -getProperty:TargetFramework,TargetFrameworks' for evaluation diagnostics.");
             return null;
         }
 
         // Restore existing dependencies before CodeService first loads the workspace for semantic analysis.
-        _logger.LogInformation("Restoring project dependencies for Identity analysis...");
+        logger.LogInformation("Restoring project dependencies for Identity analysis...");
         var runner = DotnetCliRunner.CreateDotNet("restore", [projectPath, "--disable-build-servers"]);
         runner._psi.WorkingDirectory = projectDirectory;
         if (runner.ExecuteAndCaptureOutput(out var output, out var error) != 0)
         {
-            _logger.LogError(
+            logger.LogError(
                 $"Unable to restore '{settings.Project}' for Identity analysis. Run 'dotnet restore \"{projectPath}\"' and resolve the errors before scaffolding.\n{output}\n{error}");
             return null;
         }
@@ -270,7 +271,7 @@ internal class ValidateIdentityStep : ScaffoldStep
         var programPath = Path.Combine(projectDirectory, "Program.cs");
         if (settings.BlazorScenario && _fileSystem.FileExists(programPath))
         {
-            var interactivity = await GetBlazorInteractivityAsync(projectInfo, programPath);
+            var interactivity = await GetBlazorInteractivityAsync(projectInfo, programPath, logger);
             if (interactivity is null)
             {
                 return null;
@@ -279,7 +280,7 @@ internal class ValidateIdentityStep : ScaffoldStep
             (usesInteractiveServer, usesInteractiveWebAssembly) = interactivity.Value;
             if (usesInteractiveWebAssembly)
             {
-                var clientProject = GetBlazorWebAssemblyClientProject(projectInfo.ProjectPath);
+                var clientProject = GetBlazorWebAssemblyClientProject(projectInfo.ProjectPath, logger);
                 if (clientProject is null)
                 {
                     return null;
@@ -376,36 +377,36 @@ internal class ValidateIdentityStep : ScaffoldStep
     }
 
     private async Task<(bool UsesInteractiveServer, bool UsesInteractiveWebAssembly)?> GetBlazorInteractivityAsync(
-        ProjectInfo projectInfo, string programPath)
+        ProjectInfo projectInfo, string programPath, ILogger logger)
     {
         var programDocument = await projectInfo.CodeService!.GetDocumentAsync("Program.cs");
         var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(programDocument, programPath, projectInfo.ProjectPath);
         if (interactivity is null)
         {
-            _logger.LogError(error);
+            logger.LogError(error);
             return null;
         }
 
         return (interactivity.UsesInteractiveServer, interactivity.UsesInteractiveWebAssembly);
     }
 
-    private (string ProjectPath, string RootNamespace)? GetBlazorWebAssemblyClientProject(string? projectPath)
+    private (string ProjectPath, string RootNamespace)? GetBlazorWebAssemblyClientProject(string? projectPath, ILogger logger)
     {
         if (string.IsNullOrEmpty(projectPath))
         {
-            _logger.LogError("Unable to resolve the Blazor WebAssembly client project because the server project path is unavailable.");
+            logger.LogError("Unable to resolve the Blazor WebAssembly client project because the server project path is unavailable.");
             return null;
         }
 
         if (!BlazorWebAssemblyClientProjectResolver.TryGetClient(projectPath, _fileSystem, out var client, out var error))
         {
-            _logger.LogError(error);
+            logger.LogError(error);
             return null;
         }
 
         if (client is null)
         {
-            _logger.LogError(
+            logger.LogError(
                 $"Unable to resolve the Blazor WebAssembly client project for '{projectPath}'. No referenced project using the Microsoft.NET.Sdk.BlazorWebAssembly SDK was found. Ensure the server project has exactly one ProjectReference to its Blazor WebAssembly client.");
             return null;
         }

@@ -90,7 +90,7 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
         }
 
         //initialize MinimalApiModel
-        var blazorCrudModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetBlazorCrudModelAsync(context, blazorCrudSettings));
+        var blazorCrudModel = await ScaffoldingModelStatus.RunAsync(_logger, logger => GetBlazorCrudModelAsync(context, blazorCrudSettings, logger));
         if (blazorCrudModel is null)
         {
             _logger.LogError("An error occurred.");
@@ -199,9 +199,10 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
     /// <param name="context">The scaffolder context.</param>
     /// <param name="settings">The CRUD settings containing user input.</param>
     /// <returns>A task representing the asynchronous operation, with a result containing the BlazorCrudModel, or null if initialization fails.</returns>
-    private async Task<BlazorCrudModel?> GetBlazorCrudModelAsync(ScaffolderContext context, CrudSettings settings)
+    /// <param name="logger">Logger for model initialization diagnostics.</param>
+    private async Task<BlazorCrudModel?> GetBlazorCrudModelAsync(ScaffolderContext context, CrudSettings settings, ILogger logger)
     {
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         if (projectInfo is null || projectInfo.CodeService is null)
         {
@@ -224,7 +225,7 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
+            logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
         else
@@ -232,10 +233,10 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
             modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
         }
 
-        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
+        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, logger);
         if (!validateModelInfoResult)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
+            logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
 

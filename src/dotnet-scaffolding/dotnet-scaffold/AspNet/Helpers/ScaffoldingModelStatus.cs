@@ -8,19 +8,67 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 
 internal static class ScaffoldingModelStatus
 {
-    public static Task<T> RunAsync<T>(ILogger logger, Func<Task<T>> initialize)
-        => RunAsync(AnsiConsole.Console, logger, initialize);
+    public static Task<T> RunAsync<T>(ILogger logger, Func<ILogger, Task<T>> initialize)
+        => RunAsync(AnsiConsole.Console, Console.IsOutputRedirected, logger, initialize);
 
-    internal static Task<T> RunAsync<T>(IAnsiConsole console, ILogger logger, Func<Task<T>> initialize)
+    internal static async Task<T> RunAsync<T>(IAnsiConsole console, bool isOutputRedirected, ILogger logger, Func<ILogger, Task<T>> initialize)
     {
         const string message = "Initializing scaffolding model...";
         var capabilities = console.Profile.Capabilities;
-        if (!capabilities.Interactive || !capabilities.Ansi)
+        if (isOutputRedirected || !capabilities.Interactive || !capabilities.Ansi)
         {
             logger.LogInformation(message);
-            return initialize();
+            return await initialize(logger);
         }
 
-        return console.Status().WithSpinner().StartAsync(message, _ => initialize());
+        var deferredLogger = new DeferredLogger(logger);
+        try
+        {
+            return await console.Status().WithSpinner().StartAsync(message, _ => initialize(deferredLogger));
+        }
+        finally
+        {
+            deferredLogger.Flush();
+        }
+    }
+
+    private sealed class DeferredLogger(ILogger logger) : ILogger
+    {
+        private readonly Queue<Action> _pending = new();
+        private bool _defer = true;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => logger.BeginScope(state);
+        public bool IsEnabled(LogLevel logLevel) => logger.IsEnabled(logLevel);
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (_pending)
+            {
+                if (_defer)
+                {
+                    if (IsEnabled(logLevel))
+                    {
+                        _pending.Enqueue(() => logger.Log(logLevel, eventId, state, exception, formatter));
+                    }
+                    return;
+                }
+            }
+
+            logger.Log(logLevel, eventId, state, exception, formatter);
+        }
+
+        public void Flush()
+        {
+            // Project analysis can retain this logger for later steps, which must log immediately.
+            lock (_pending)
+            {
+                _defer = false;
+                while (_pending.TryDequeue(out var write))
+                {
+                    write();
+                }
+            }
+        }
     }
 }

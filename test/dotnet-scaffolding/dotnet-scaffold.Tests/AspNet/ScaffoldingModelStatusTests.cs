@@ -15,10 +15,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet;
 public class ScaffoldingModelStatusTests
 {
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task InitializationUsesLiveStatusOnlyWhenTheConsoleSupportsIt(bool interactive, bool ansi)
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public async Task InitializationUsesLiveStatusOnlyWhenTheConsoleSupportsIt(bool interactive, bool ansi, bool redirected)
     {
         const string message = "Initializing scaffolding model...";
         using var buffer = new StringWriter();
@@ -29,13 +30,15 @@ public class ScaffoldingModelStatusTests
         var logger = new RecordingLogger();
         var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        var operation = ScaffoldingModelStatus.RunAsync(console, logger, () =>
+        const string diagnostic = "Model analysis diagnostic";
+        var operation = ScaffoldingModelStatus.RunAsync(console, redirected, logger, initializationLogger =>
         {
             calls++;
+            initializationLogger.LogWarning(diagnostic);
             return completion.Task;
         });
 
-        var live = interactive && ansi;
+        var live = interactive && ansi && !redirected;
         try
         {
             if (live)
@@ -47,6 +50,7 @@ public class ScaffoldingModelStatusTests
                 }
 
                 Assert.Contains(message, ReadOutput());
+                Assert.Empty(logger.Messages);
             }
             else
             {
@@ -65,12 +69,12 @@ public class ScaffoldingModelStatusTests
         Assert.Equal(1, calls);
         if (live)
         {
-            Assert.Empty(logger.Messages);
+            Assert.Equal((LogLevel.Warning, diagnostic), Assert.Single(logger.Messages));
             Assert.EndsWith("\u001b[?25h", ReadOutput());
         }
         else
         {
-            Assert.Equal((LogLevel.Information, message), Assert.Single(logger.Messages));
+            Assert.Equal(new[] { (LogLevel.Information, message), (LogLevel.Warning, diagnostic) }, logger.Messages);
         }
 
         string ReadOutput()

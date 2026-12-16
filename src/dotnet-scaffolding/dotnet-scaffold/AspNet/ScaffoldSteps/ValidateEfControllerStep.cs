@@ -92,7 +92,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
 
         //initialize CrudControllerModel
-        var efControllerModel = await ScaffoldingModelStatus.RunAsync(_logger, () => GetEfControllerModelAsync(context, efControllerSettings));
+        var efControllerModel = await ScaffoldingModelStatus.RunAsync(_logger, logger => GetEfControllerModelAsync(context, efControllerSettings, logger));
         if (efControllerModel is null)
         {
             _logger.LogError("An error occurred.");
@@ -241,9 +241,10 @@ internal class ValidateEfControllerStep : ScaffoldStep
     /// <param name="settings">EF Controller settings.</param>
     /// <param name="context">Scaffolder context.</param>
     /// <returns>Initialized EfControllerModel.</returns>
-    private async Task<EfControllerModel?> GetEfControllerModelAsync(ScaffolderContext context, EfControllerSettings settings)
+    /// <param name="logger">Logger for model initialization diagnostics.</param>
+    private async Task<EfControllerModel?> GetEfControllerModelAsync(ScaffolderContext context, EfControllerSettings settings, ILogger logger)
     {
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         var projectDirectory = Path.GetDirectoryName(projectInfo.ProjectPath);
         if (projectInfo is null || projectInfo.CodeService is null || string.IsNullOrEmpty(projectDirectory))
@@ -257,7 +258,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
         {
-            _logger.LogError($"Invalid  {AspNetConstants.CliOptions.ModelCliOption}  '{settings.Model}'");
+            logger.LogError($"Invalid  {AspNetConstants.CliOptions.ModelCliOption}  '{settings.Model}'");
             return null;
         }
         else
@@ -265,10 +266,10 @@ internal class ValidateEfControllerStep : ScaffoldStep
             modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
         }
 
-        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
+        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, logger);
         if (!validateModelInfoResult)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
+            logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
 

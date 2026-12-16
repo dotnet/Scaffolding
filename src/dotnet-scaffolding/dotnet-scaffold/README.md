@@ -28,6 +28,7 @@ Existing connection-string values are not overwritten.
 The new `dotnet scaffold` engine uses compiled T4 templates; it does not load
 legacy custom Razor template overrides. Adding support for these overrides is
 outside the scope of this fix.
+
 ### Running interactively without a project
 
 If the selected scaffolder requires a project and none is found, the interactive

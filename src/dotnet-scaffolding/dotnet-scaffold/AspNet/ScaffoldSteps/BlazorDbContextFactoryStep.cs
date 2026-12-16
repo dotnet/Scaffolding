@@ -73,12 +73,10 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         Document document, string contextName, string? useDbMethod, ILogger logger, CancellationToken cancellationToken)
     {
         var builderName = "builder";
-        // reuseExistingOptions: an existing context registration may already configure the options,
-        // so suggest a scoped factory that reuses them instead of a provider call.
-        Document? Warn(string reason, bool reuseExistingOptions = false)
+        Document? Warn(string reason, bool? reuseExistingOptions = false)
         {
-            var provider = reuseExistingOptions || string.IsNullOrWhiteSpace(useDbMethod) ? null : SyntaxFactory.ParseExpression(useDbMethod);
-            var arguments = reuseExistingOptions ? "lifetime: ServiceLifetime.Scoped" : "";
+            var provider = reuseExistingOptions == true || string.IsNullOrWhiteSpace(useDbMethod) ? null : SyntaxFactory.ParseExpression(useDbMethod);
+            var arguments = "";
             if (provider is InvocationExpressionSyntax invocation && !invocation.ContainsDiagnostics)
             {
                 provider = provider.ReplaceNodes(provider.DescendantNodes().OfType<IdentifierNameSyntax>()
@@ -86,13 +84,24 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
                     (identifier, _) => SyntaxFactory.IdentifierName(builderName).WithTriviaFrom(identifier));
                 arguments = $"options => options.{provider}";
             }
-            else if (!reuseExistingOptions)
+            else if (reuseExistingOptions == false)
             {
                 reason += " Configure the database provider options for this registration.";
             }
 
-            var registration = $"{builderName}.Services.AddDbContextFactory<{contextName}>({arguments}); " +
-                $"{builderName}.Services.AddQuickGridEntityFrameworkAdapter();";
+            var factory = $"{builderName}.Services.AddDbContextFactory<{contextName}>";
+            var scopedRegistration = $"{factory}(lifetime: ServiceLifetime.Scoped);";
+            var providerRegistration = $"{factory}({arguments});";
+            var adapter = $"{builderName}.Services.AddQuickGridEntityFrameworkAdapter();";
+            var registration = reuseExistingOptions switch
+            {
+                true => $"{scopedRegistration} {adapter}",
+                false => $"{providerRegistration} {adapter}",
+                null => $"Keep an existing factory for '{contextName}'. If no factory is registered, add only one: " +
+                    $"if options for '{contextName}' are already configured, use {scopedRegistration} Otherwise, use {providerRegistration}" +
+                    (arguments.Length == 0 ? " Configure the database provider options on this registration." : "") +
+                    $" If the QuickGrid adapter is missing, add {adapter}"
+            };
             logger.LogWarning("Could not safely update Program.cs. Add before {BuilderName}.Build(): {Registration} {Reason}",
                 builderName, registration, reason);
             return null;
@@ -103,7 +112,9 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             return Warn("Program.cs is not a C# compilation unit.");
         }
 
-        if (!root.Usings.Any(usingDirective => usingDirective.Name?.ToString() == "Microsoft.EntityFrameworkCore"))
+        if (!root.Usings.Any(usingDirective => usingDirective.Alias is null &&
+            !usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) &&
+            usingDirective.Name?.ToString() == "Microsoft.EntityFrameworkCore"))
         {
             root = root.AddUsings(SyntaxFactory.UsingDirective(SyntaxFactory.ParseName("Microsoft.EntityFrameworkCore"))
                 .NormalizeWhitespace()
@@ -183,7 +194,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         if (root.DescendantTrivia().Any(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia) &&
             registrationNames.Any(registrationName => trivia.ToString().Contains(registrationName, StringComparison.Ordinal))))
         {
-            return Warn("A DbContext or QuickGrid registration may exist in an inactive preprocessor branch.", reuseExistingOptions: true);
+            return Warn("A DbContext or QuickGrid registration may exist in an inactive preprocessor branch.", reuseExistingOptions: null);
         }
 
         bool IsUnconditionalStartupStatement(InvocationExpressionSyntax invocation)
@@ -200,17 +211,20 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
                 invocation.SpanStart < build.SpanStart;
         }
 
-        bool IsCalledOnBuilderServices(InvocationExpressionSyntax invocation)
-        {
-            var services = GetServicesExpression(invocation, semanticModel, cancellationToken);
-            return services is MemberAccessExpressionSyntax
+        bool IsCalledOnBuilderServices(InvocationExpressionSyntax invocation) =>
+            IsBuilderServices(GetServicesExpression(invocation, semanticModel, cancellationToken));
+
+        bool IsBuilderReference(ExpressionSyntax? expression) =>
+            expression is IdentifierNameSyntax receiver && SymbolEqualityComparer.Default.Equals(
+                semanticModel.GetSymbolInfo(receiver, cancellationToken).Symbol,
+                semanticModel.GetDeclaredSymbol(builder, cancellationToken));
+
+        bool IsBuilderServices(ExpressionSyntax? expression) =>
+            expression is MemberAccessExpressionSyntax
                 {
-                    Expression: IdentifierNameSyntax receiver,
+                    Expression: var receiver,
                     Name.Identifier.ValueText: "Services"
-                } && SymbolEqualityComparer.Default.Equals(
-                    semanticModel.GetSymbolInfo(receiver, cancellationToken).Symbol,
-                    semanticModel.GetDeclaredSymbol(builder, cancellationToken));
-        }
+                } && IsBuilderReference(UnwrapParentheses(receiver));
 
         List<InvocationExpressionSyntax> registrations = [];
         foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -218,6 +232,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             var name = invocation.Expression switch
             {
                 MemberAccessExpressionSyntax { Name: GenericNameSyntax generic } => generic,
+                MemberBindingExpressionSyntax { Name: GenericNameSyntax generic } => generic,
                 GenericNameSyntax generic => generic,
                 _ => null
             };
@@ -265,35 +280,41 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             }
         }
 
-        bool IsChainedOnBuilderServices(InvocationExpressionSyntax invocation)
-        {
-            ExpressionSyntax receiver = invocation;
-            while (receiver is InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax member })
+        ExpressionSyntax? GetReceiver(InvocationExpressionSyntax call) =>
+            UnwrapParentheses(call.Expression switch
             {
-                receiver = member.Expression;
-                while (receiver is ParenthesizedExpressionSyntax parentheses)
-                {
-                    receiver = parentheses.Expression;
-                }
+                MemberAccessExpressionSyntax member => member.Expression,
+                MemberBindingExpressionSyntax => call.Ancestors().OfType<ConditionalAccessExpressionSyntax>()
+                    .FirstOrDefault(access => access.WhenNotNull.Span.Contains(call.Span))?.Expression,
+                _ => null
+            });
+
+        bool IsCalledOnBuilderOrChainedServices(InvocationExpressionSyntax invocation)
+        {
+            var receiver = GetReceiver(invocation);
+            if (IsBuilderReference(receiver))
+            {
+                return true;
             }
 
-            return receiver is MemberAccessExpressionSyntax
-                {
-                    Expression: IdentifierNameSyntax builderReference,
-                    Name.Identifier.ValueText: "Services"
-                } && SymbolEqualityComparer.Default.Equals(
-                    semanticModel.GetSymbolInfo(builderReference, cancellationToken).Symbol,
-                    semanticModel.GetDeclaredSymbol(builder, cancellationToken));
+            while (receiver is InvocationExpressionSyntax call)
+            {
+                receiver = GetReceiver(call);
+            }
+
+            return IsBuilderServices(receiver);
         }
 
-        // Project-defined helpers (e.g. AddPersistence) may register the context in code we don't analyze.
+        // Check the call site only; do not try to infer registration effects from helper bodies.
         if (registrations.Count == 0 && root.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation =>
-            semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol { IsExtensionMethod: true } method &&
-            method.Locations.Any(location => location.IsInSource) &&
-            !method.ContainingNamespace.ToDisplayString().StartsWith("Microsoft.", StringComparison.Ordinal) &&
-            IsChainedOnBuilderServices(invocation)))
+            semanticModel.GetSymbolInfo(invocation, cancellationToken).Symbol is IMethodSymbol method &&
+            (method.ReducedFrom ?? method).Locations.Any(location => location.IsInSource) &&
+            ((method.ReducedFrom is not null && IsCalledOnBuilderOrChainedServices(invocation)) ||
+                invocation.ArgumentList.Arguments.Any(argument =>
+                    IsBuilderReference(UnwrapParentheses(argument.Expression)) ||
+                    IsBuilderServices(UnwrapParentheses(argument.Expression))))))
         {
-            return Warn($"A project-defined service registration method may register '{contextName}'.", reuseExistingOptions: true);
+            return Warn($"A project-defined service registration method may register '{contextName}'.", reuseExistingOptions: null);
         }
 
         var hasQuickGridAdapter = root.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation =>
@@ -398,15 +419,21 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             : (invocation.ArgumentList.Arguments.FirstOrDefault(argument =>
                 argument.NameColon?.Name.Identifier.ValueText == method.Parameters[0].Name) ??
                 invocation.ArgumentList.Arguments.FirstOrDefault(argument => argument.NameColon is null))?.Expression;
-        while (services is ParenthesizedExpressionSyntax parentheses)
-        {
-            services = parentheses.Expression;
-        }
-
+        services = UnwrapParentheses(services);
         return services is InvocationExpressionSyntax chained &&
             semanticModel.GetSymbolInfo(chained, cancellationToken).Symbol is IMethodSymbol chainedMethod &&
             chainedMethod.ContainingType.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions"
                 ? GetServicesExpression(chained, semanticModel, cancellationToken)
                 : services;
+    }
+
+    private static ExpressionSyntax? UnwrapParentheses(ExpressionSyntax? expression)
+    {
+        while (expression is ParenthesizedExpressionSyntax parentheses)
+        {
+            expression = parentheses.Expression;
+        }
+
+        return expression;
     }
 }

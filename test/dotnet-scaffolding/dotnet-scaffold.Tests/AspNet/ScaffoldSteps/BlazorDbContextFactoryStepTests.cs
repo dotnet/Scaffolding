@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
@@ -43,7 +44,10 @@ public class BlazorDbContextFactoryStepTests
         {
             public class DbContextOptionsBuilder
             {
-                public DbContextOptionsBuilder UseSqlServer(string connection) => this;
+            }
+            public static class SqlServerExtensions
+            {
+                public static DbContextOptionsBuilder UseSqlServer(this DbContextOptionsBuilder options, string connection) => options;
             }
         }
         namespace Microsoft.AspNetCore.Builder
@@ -74,17 +78,23 @@ public class BlazorDbContextFactoryStepTests
             public interface IMovieContext { }
             public class MovieContext : IMovieContext { }
             public class CustomMovieFactory { }
-            public static class PersistenceExtensions
-            {
-                public static Microsoft.Extensions.DependencyInjection.ServiceCollection AddPersistence(
-                    this Microsoft.Extensions.DependencyInjection.ServiceCollection s) => s;
-            }
         }
         namespace Other
         {
             public class MovieContext { }
         }
         """;
+
+    private static readonly MetadataReference CoreLibrary = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+    private static readonly Lazy<MetadataReference> FrameworkReference = new(() =>
+    {
+        var compilation = CSharpCompilation.Create("Framework", [CSharpSyntaxTree.ParseText(FrameworkApis)],
+            [CoreLibrary], new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        using var stream = new MemoryStream();
+        var result = compilation.Emit(stream);
+        Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+        return MetadataReference.CreateFromImage(stream.ToArray());
+    });
 
     [Theory]
     [InlineData("")]
@@ -386,8 +396,7 @@ public class BlazorDbContextFactoryStepTests
     [InlineData("Action configure = () => builder.Services.AddDbContext<MovieContext>();", false, "not an unconditional startup statement")]
     [InlineData("var services = builder.Services; services.AddDbContext<MovieContext>();", false, "Cannot verify that registration")]
     [InlineData("#if DEBUG\nbuilder.Services.AddDbContext<MovieContext>();\n#endif", true, "not an unconditional startup statement")]
-    [InlineData("builder.Services.AddPersistence();", false, "project-defined service registration method")]
-    [InlineData("#if RELEASE\nbuilder.Services.AddDbContext<MovieContext>();\n#endif", false, "inactive preprocessor branch")]
+    [InlineData("builder.Services?.AddDbContext<MovieContext>();", false, "not an unconditional startup statement")]
     public async Task RegisterFactoryAsync_WarnsWithScopedFactoryWhenOptionsMayAlreadyBeRegistered(
         string registration, bool defineDebug, string reason)
     {
@@ -404,6 +413,89 @@ public class BlazorDbContextFactoryStepTests
             "builder.Services.AddDbContextFactory<App.MovieContext>(lifetime: ServiceLifetime.Scoped); builder.Services.AddQuickGridEntityFrameworkAdapter();");
         Assert.DoesNotContain("UseSqlServer", warning);
         Assert.Contains(reason, warning);
+    }
+
+    [Fact]
+    public async Task RegisterFactoryAsync_AddsProviderImportWhenOnlyAnAliasExists()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "");
+        var source = "using EF = Microsoft.EntityFrameworkCore;\n" + (await document.GetTextAsync()).ToString();
+        document = document.WithText(SourceText.From(source));
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.Contains("using EF = Microsoft.EntityFrameworkCore;", text);
+        Assert.Contains("using Microsoft.EntityFrameworkCore;", text);
+        Assert.Contains("options.UseSqlServer(movieContextConnectionString)", text);
+        var compilation = await updated.WithText(SourceText.From(text)).Project.GetCompilationAsync();
+        Assert.Empty(compilation!.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    [Theory]
+    [InlineData("Persistence.Register(builder.Services);")]
+    [InlineData("Persistence.Register(builder);")]
+    [InlineData("Persistence.AddPersistence(builder.Services);")]
+    [InlineData("builder.Register();")]
+    [InlineData("builder.Services.AddPersistence();")]
+    [InlineData("builder.Services?.AddPersistence();")]
+    public async Task RegisterFactoryAsync_WarnsForSourceHelpersInAnotherDocument(string registration)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, registration);
+        var helper = document.Project.AddDocument("Persistence.cs", """
+            using App;
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Microsoft.AspNetCore.Builder
+            {
+                public static class Persistence
+                {
+                    public static void Register(this WebApplicationBuilder builder) => Register(builder.Services);
+                    public static void Register(ServiceCollection services) => services.AddDbContext<MovieContext>();
+                    public static ServiceCollection AddPersistence(this ServiceCollection services) => services.AddDbContext<MovieContext>();
+                }
+            }
+            """);
+        document = helper.Project.GetDocument(document.Id)!;
+        var before = (await document.GetTextAsync()).ToString();
+        var logger = new Mock<ILogger<BlazorDbContextFactoryStep>>();
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""", logger: logger.Object);
+
+        Assert.Equal(before, (await updated.GetTextAsync()).ToString());
+        var warning = AssertManualWarning(logger, "A project-defined service registration method may register 'App.MovieContext'.");
+        AssertOptionsDependentGuidance(warning);
+    }
+
+    [Theory]
+    [InlineData("builder.Services.AddDbContext<MovieContext>();")]
+    [InlineData("builder.Services.AddDbContext<Other.MovieContext>();")]
+    [InlineData("builder.Services.AddQuickGridEntityFrameworkAdapter();")]
+    public async Task RegisterFactoryAsync_DoesNotAssumeOptionsFromInactiveRegistrations(string registration)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, $"#if RELEASE\n{registration}\n#endif");
+        var before = (await document.GetTextAsync()).ToString();
+        var logger = new Mock<ILogger<BlazorDbContextFactoryStep>>();
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""", logger: logger.Object);
+
+        Assert.Equal(before, (await updated.GetTextAsync()).ToString());
+        var warning = AssertManualWarning(logger, "A DbContext or QuickGrid registration may exist in an inactive preprocessor branch.");
+        AssertOptionsDependentGuidance(warning);
+    }
+
+    private static void AssertOptionsDependentGuidance(string warning)
+    {
+        Assert.Contains("if options for 'App.MovieContext' are already configured, use " +
+            "builder.Services.AddDbContextFactory<App.MovieContext>(lifetime: ServiceLifetime.Scoped);", warning);
+        Assert.Contains("""Otherwise, use builder.Services.AddDbContextFactory<App.MovieContext>(options => options.UseSqlServer("Movies"));""", warning);
     }
 
     [Theory]
@@ -571,9 +663,8 @@ public class BlazorDbContextFactoryStepTests
             "FactoryTests", "FactoryTests", LanguageNames.CSharp,
             compilationOptions: new CSharpCompilationOptions(OutputKind.ConsoleApplication),
             parseOptions: preprocessorSymbols is null ? null : new CSharpParseOptions(preprocessorSymbols: preprocessorSymbols),
-            metadataReferences: [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]));
-        var types = workspace.AddDocument(project.Id, "Framework.cs", SourceText.From(FrameworkApis));
-        return workspace.AddDocument(types.Project.Id, "Program.cs", SourceText.From($$"""
+            metadataReferences: [CoreLibrary, FrameworkReference.Value]));
+        return workspace.AddDocument(project.Id, "Program.cs", SourceText.From($$"""
             using System;
             using Microsoft.AspNetCore.Builder;
             using Microsoft.Extensions.DependencyInjection;

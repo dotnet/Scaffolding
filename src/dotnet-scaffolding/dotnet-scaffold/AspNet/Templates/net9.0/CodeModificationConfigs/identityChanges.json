@@ -61,7 +61,7 @@
               "Block": "app.MapRazorPages()"
             },
             {
-              "InsertBefore": "app.Run",
+              "InsertBefore": [ "app.Run" ],
               "CheckBlock": "app.MapRazorPages",
               "Block": "app.MapRazorPages()"
             }

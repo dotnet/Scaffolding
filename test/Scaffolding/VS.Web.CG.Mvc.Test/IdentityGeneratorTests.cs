@@ -110,10 +110,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 c.GetProperty("InsertAfter").GetString() == "app.MapControllerRoute" &&
                  c.GetProperty("CheckBlock").GetString() == "app.MapRazorPages" &&
                 c.GetProperty("Block").GetString() == "app.MapRazorPages()");
-          Assert.Contains(codeChanges, c =>
-          c.GetProperty("InsertBefore").GetString() == "app.Run" &&
-          c.GetProperty("CheckBlock").GetString() == "app.MapRazorPages" &&
-          c.GetProperty("Block").GetString() == "app.MapRazorPages()");
+            Assert.Contains(codeChanges, c =>
+                 c.TryGetProperty("InsertBefore", out var insertBefore) &&
+                 insertBefore.ValueKind == JsonValueKind.Array &&
+                 insertBefore.EnumerateArray().Any(x => x.GetString() == "app.Run") &&
+                 c.TryGetProperty("CheckBlock", out var checkBlock) &&
+                 checkBlock.GetString() == "app.MapRazorPages" &&
+                 c.TryGetProperty("Block", out var block) &&
+                 block.GetString() == "app.MapRazorPages()");
         }
     }
 }

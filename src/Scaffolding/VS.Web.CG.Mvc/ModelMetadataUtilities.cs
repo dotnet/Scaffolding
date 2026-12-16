@@ -43,6 +43,20 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
            bool useDbFactory = false)
         {
             ModelType model = ValidationUtil.ValidateType(modelClass, "model", modelTypesLocator);
+            return await GetEFMetadata(model, dbContextClass, dbProviderString, entityFrameworkService,
+                modelTypesLocator, logger, areaName, useDbFactory);
+        }
+
+        internal static async Task<ModelTypeAndContextModel> GetEFMetadata(
+            ModelType model,
+            string dbContextClass,
+            string dbProviderString,
+            IEntityFrameworkService entityFrameworkService,
+            IModelTypesLocator modelTypesLocator,
+            ILogger logger,
+            string areaName,
+            bool useDbFactory = false)
+        {
             // Validation successful
             Contract.Assert(model != null, MessageStrings.ValidationSuccessfull_modelUnset);
 

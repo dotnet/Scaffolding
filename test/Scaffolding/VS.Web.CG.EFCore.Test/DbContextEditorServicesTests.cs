@@ -182,18 +182,29 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void EditStartupForNewContext_Preserves_Configuration_Selection_And_Compiles(bool includeExactConfiguration)
+        [InlineData(false, "Microsoft.Extensions.Configuration.IConfigurationSection")]
+        [InlineData(false, "IFeatureSection")]
+        [InlineData(true, "Microsoft.Extensions.Configuration.IConfigurationSection")]
+        public void EditStartupForNewContext_Preserves_Configuration_Selection_And_Compiles(
+            bool includeExactConfiguration,
+            string sectionType = null)
         {
             var exactConfigurationProperty = includeExactConfiguration
                 ? "public Microsoft.Extensions.Configuration.IConfiguration Configuration { get; set; }"
                 : string.Empty;
+            var sectionProperty = sectionType == null
+                ? string.Empty
+                : "public " + sectionType + " FeatureOptions { get; set; }";
             var startupTree = CSharpSyntaxTree.ParseText(@"
                 using Microsoft.Extensions.DependencyInjection;
+
+                public interface IFeatureSection : Microsoft.Extensions.Configuration.IConfigurationSection { }
 
                 namespace WebAppNamespace
                 {
                     public class Startup
                     {
+                        " + sectionProperty + @"
                         public Microsoft.Extensions.Configuration.IConfigurationRoot SecondaryConfiguration { get; set; }
                         " + exactConfigurationProperty + @"
 

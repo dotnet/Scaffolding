@@ -224,12 +224,15 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
             {
                 if (pSymbol.Type is INamedTypeSymbol namedType)
                 {
-                    if (IsIConfiguration(namedType))
+                    if (IsConfigurationInterface(namedType, "IConfiguration"))
                     {
                         return pSymbol;
                     }
 
-                    if (assignableProperty == null && namedType.AllInterfaces.Any(IsIConfiguration))
+                    if (assignableProperty == null &&
+                        namedType.AllInterfaces.Any(type => IsConfigurationInterface(type, "IConfiguration")) &&
+                        !IsConfigurationInterface(namedType, "IConfigurationSection") &&
+                        !namedType.AllInterfaces.Any(type => IsConfigurationInterface(type, "IConfigurationSection")))
                     {
                         assignableProperty = pSymbol;
                     }
@@ -239,10 +242,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
             return assignableProperty;
         }
 
-        private static bool IsIConfiguration(INamedTypeSymbol type) =>
+        private static bool IsConfigurationInterface(INamedTypeSymbol type, string interfaceName) =>
             type.ContainingAssembly.Name == "Microsoft.Extensions.Configuration.Abstractions" &&
             type.ContainingNamespace.ToDisplayString() == "Microsoft.Extensions.Configuration" &&
-            type.Name == "IConfiguration";
+            type.Name == interfaceName;
 
         // Internal for unit tests.
         internal void AddConnectionString(string connectionStringName, string dataBaseName)

@@ -10,9 +10,12 @@ If the layout does not already render it, `--overwrite` is required to insert
 Login links follow the navigation list for normal flex rows and precede it for
 `flex-sm-row-reverse` layouts, keeping them inside the mobile menu.
 
-Missing or unsupported layouts fail before installing packages or generating
-Identity files. Add the partial inside a custom layout's navigation manually before
-retrying; unsupported layouts are never rewritten. Blazor Identity is unchanged.
+Missing layouts skip navigation integration with a diagnostic; Identity scaffolding
+continues. Unsupported layouts and required layout edits without `--overwrite` fail
+before installing packages or generating Identity files. Add the partial inside a
+custom layout's navigation manually before retrying; unsupported layouts are never
+rewritten. Navigation files are written only after Identity generation and code
+changes succeed. Blazor Identity is unchanged.
 
 ### Existing template files and failures
 

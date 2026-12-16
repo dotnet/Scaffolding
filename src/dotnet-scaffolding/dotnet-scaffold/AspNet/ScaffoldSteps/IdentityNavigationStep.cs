@@ -11,12 +11,14 @@ using IFileSystem = Microsoft.DotNet.Scaffolding.Internal.Services.IFileSystem;
 namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
 
 /// <summary>
-/// Adds Identity links to the MVC or Razor Pages navigation before generating Identity files.
+/// Validates or adds Identity links to the MVC or Razor Pages navigation.
 /// </summary>
 internal class IdentityNavigationStep : ScaffoldStep
 {
     private readonly IFileSystem _fileSystem;
     private readonly ILogger _logger;
+
+    public bool ValidateOnly { get; set; }
 
     public IdentityNavigationStep(IFileSystem fileSystem, ILogger<IdentityNavigationStep> logger)
     {
@@ -37,8 +39,8 @@ internal class IdentityNavigationStep : ScaffoldStep
         string layoutPath = Path.Combine(sharedDirectory, "_Layout.cshtml");
         if (!_fileSystem.FileExists(layoutPath))
         {
-            _logger.LogError("Layout '{LayoutPath}' was not found. Create the shared layout with <partial name=\"_LoginPartial\" /> inside its navigation bar before retrying.", layoutPath);
-            return Task.FromResult(false);
+            _logger.LogWarning("Layout '{LayoutPath}' was not found. Skipping Identity navigation integration.", layoutPath);
+            return Task.FromResult(true);
         }
 
         string layout = _fileSystem.ReadAllText(layoutPath);
@@ -53,6 +55,11 @@ internal class IdentityNavigationStep : ScaffoldStep
         {
             _logger.LogError("Layout '{LayoutPath}' requires Identity navigation links. Use --overwrite to update it, or add <partial name=\"_LoginPartial\" /> inside its navigation bar before retrying.", layoutPath);
             return Task.FromResult(false);
+        }
+
+        if (ValidateOnly)
+        {
+            return Task.FromResult(true);
         }
 
         string partialPath = Path.Combine(sharedDirectory, "_LoginPartial.cshtml");

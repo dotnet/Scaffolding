@@ -377,12 +377,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
                 })
-                .WithStep<IdentityNavigationStep>()
+                .WithStep<IdentityNavigationStep>(config => config.Step.ValidateOnly = true)
                 .WithIdentityAddPackagesStep()
                 .WithIdentityDbContextStep()
                 .WithAspNetConnectionStringStep()
                 .WithIdentityTextTemplatingStep()
-                .WithIdentityCodeChangeStep();
+                .WithIdentityCodeChangeStep()
+                .WithStep<IdentityNavigationStep>(config => config.Step.ValidateOnly = false);
 
             _builder.AddScaffolder(ScaffolderCatagory.AspNet, AspnetStrings.EntraId.Name)
                     .WithDisplayName(AspnetStrings.EntraId.DisplayName)

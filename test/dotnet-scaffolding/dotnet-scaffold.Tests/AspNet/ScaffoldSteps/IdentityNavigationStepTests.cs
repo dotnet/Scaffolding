@@ -5,8 +5,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.DotNet.Scaffolding.Core.Builder;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
+using Microsoft.DotNet.Scaffolding.Core.Steps;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
+using Microsoft.DotNet.Tools.Scaffold.AspNet;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
@@ -77,23 +80,126 @@ public class IdentityNavigationStepTests
     }
 
     [Theory]
-    [InlineData(false, "", true)]
-    [InlineData(true, "<main>@RenderBody()</main>", true)]
-    [InlineData(true, "<div class=\"navbar-collapse flex-sm-row-reverse\">", true)]
-    [InlineData(true, "<div class=\"navbar-collapse\">\n</div>", false)]
-    public async Task ExecuteAsync_LogsErrorAndPreservesFilesWhenNavigationCannotBeUpdated(bool exists, string layout, bool overwrite)
+    [InlineData("<main>@RenderBody()</main>", true, false)]
+    [InlineData("<main>@RenderBody()</main>", true, true)]
+    [InlineData("<div class=\"navbar-collapse flex-sm-row-reverse\">", true, false)]
+    [InlineData("<div class=\"navbar-collapse flex-sm-row-reverse\">", true, true)]
+    [InlineData("<div class=\"navbar-collapse\">\n</div>", false, false)]
+    [InlineData("<div class=\"navbar-collapse\">\n</div>", false, true)]
+    public async Task ExecuteAsync_LogsErrorAndPreservesFilesWhenNavigationCannotBeUpdated(string layout, bool overwrite, bool validateOnly)
     {
         var (context, _, layoutPath, _) = CreateContext(razorPages: true, overwrite);
         var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
-        fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(exists);
+        fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(true);
         fileSystem.Setup(f => f.ReadAllText(layoutPath)).Returns(layout);
         var logger = new RecordingLogger();
-        var step = new IdentityNavigationStep(fileSystem.Object, logger);
+        var step = new IdentityNavigationStep(fileSystem.Object, logger) { ValidateOnly = validateOnly };
 
         Assert.False(await step.ExecuteAsync(context));
 
         fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         Assert.Equal(LogLevel.Error, Assert.Single(logger.Levels));
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    public async Task ExecuteAsync_MissingLayoutSkipsNavigationWithWarning(bool razorPages, bool overwrite, bool validateOnly)
+    {
+        var (context, _, layoutPath, _) = CreateContext(razorPages, overwrite);
+        var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+        fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(false);
+        var logger = new RecordingLogger();
+        var step = new IdentityNavigationStep(fileSystem.Object, logger) { ValidateOnly = validateOnly };
+
+        Assert.True(await step.ExecuteAsync(context));
+
+        fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        Assert.Equal(LogLevel.Warning, Assert.Single(logger.Levels));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ExecuteAsync_ValidationDefersBothWritesUntilNavigationIsApplied(bool razorPages)
+    {
+        var (context, _, layoutPath, partialPath) = CreateContext(razorPages, overwrite: true);
+        const string layout = "<div class=\"navbar-collapse\">\n</div>";
+        var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+        fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(true);
+        fileSystem.Setup(f => f.ReadAllText(layoutPath)).Returns(layout);
+        var step = new IdentityNavigationStep(fileSystem.Object, NullLogger<IdentityNavigationStep>.Instance)
+        {
+            ValidateOnly = true
+        };
+
+        Assert.True(await step.ExecuteAsync(context));
+
+        fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        fileSystem.Setup(f => f.FileExists(partialPath)).Returns(false);
+        fileSystem.Setup(f => f.WriteAllText(partialPath, It.IsAny<string>()));
+        fileSystem.Setup(f => f.WriteAllText(layoutPath, It.IsAny<string>()));
+        step.ValidateOnly = false;
+
+        Assert.True(await step.ExecuteAsync(context));
+
+        fileSystem.Verify(f => f.WriteAllText(partialPath, It.IsAny<string>()), Times.Once);
+        fileSystem.Verify(f => f.WriteAllText(layoutPath, It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public void IdentityPipeline_ValidatesNavigationBeforePackagesAndWritesAfterGeneration()
+    {
+        var builder = new Mock<IScaffoldBuilder>();
+        builder.SetReturnsDefault(builder.Object);
+        var steps = new List<Type>();
+        var navigationConfigurations = new List<Action<ScaffoldStepConfigurator<IdentityNavigationStep>>>();
+        builder.Setup(b => b.WithStep<IdentityNavigationStep>(It.IsAny<Action<ScaffoldStepConfigurator<IdentityNavigationStep>>>()))
+            .Callback<Action<ScaffoldStepConfigurator<IdentityNavigationStep>>, Action<ScaffoldStepConfigurator<IdentityNavigationStep>>?>((configure, _) =>
+            {
+                steps.Add(typeof(IdentityNavigationStep));
+                navigationConfigurations.Add(configure);
+            })
+            .Returns(builder.Object);
+        Capture<WrappedAddPackagesStep>(builder, steps);
+        Capture<WrappedTextTemplatingStep>(builder, steps);
+        Capture<WrappedCodeModificationStep>(builder, steps);
+        var otherBuilder = new Mock<IScaffoldBuilder>();
+        otherBuilder.SetReturnsDefault(otherBuilder.Object);
+        var runner = new Mock<IScaffoldRunnerBuilder>();
+        runner.Setup(r => r.AddScaffolder(It.IsAny<ScaffolderCatagory>(), It.IsAny<string>()))
+            .Returns(otherBuilder.Object);
+        runner.Setup(r => r.AddScaffolder(ScaffolderCatagory.AspNet, "identity"))
+            .Returns(builder.Object);
+
+        new AspNetCommandService(runner.Object).AddScaffolderCommands();
+
+        Assert.Equal(2, navigationConfigurations.Count);
+        Assert.Equal(typeof(IdentityNavigationStep), steps[0]);
+        Assert.Contains(typeof(WrappedAddPackagesStep), steps);
+        Assert.Contains(typeof(WrappedTextTemplatingStep), steps);
+        Assert.Contains(typeof(WrappedCodeModificationStep), steps);
+        Assert.Equal(typeof(IdentityNavigationStep), steps[steps.Count - 1]);
+        var (context, _, _, _) = CreateContext(razorPages: true, overwrite: true);
+        var step = new IdentityNavigationStep(Mock.Of<IFileSystem>(), NullLogger<IdentityNavigationStep>.Instance);
+        var config = new ScaffoldStepConfigurator<IdentityNavigationStep> { Step = step, Context = context };
+        navigationConfigurations[0](config);
+        Assert.True(step.ValidateOnly);
+        navigationConfigurations[1](config);
+        Assert.False(step.ValidateOnly);
+    }
+
+    private static void Capture<TStep>(Mock<IScaffoldBuilder> builder, List<Type> steps) where TStep : ScaffoldStep
+    {
+        builder.Setup(b => b.WithStep<TStep>(It.IsAny<Action<ScaffoldStepConfigurator<TStep>>>()))
+            .Callback(() => steps.Add(typeof(TStep)))
+            .Returns(builder.Object);
     }
 
     private sealed class RecordingLogger : ILogger<IdentityNavigationStep>

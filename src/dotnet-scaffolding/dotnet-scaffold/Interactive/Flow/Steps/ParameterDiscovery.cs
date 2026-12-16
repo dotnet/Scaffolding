@@ -13,6 +13,7 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Spectre.Console;
 using Spectre.Console.Flow;
 using Spectre.Console.Rendering;
+using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
 {
@@ -42,6 +43,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// Gets the state of the flow step after execution.
         /// </summary>
         public FlowStepState State { get; private set; }
+
+        public FlowStepResult? FailureResult { get; private set; }
+
+        // The application ID is optional on the command line, but this picker is only shown when reusing an app.
+        private bool RequiresSelection => _parameter.Required ||
+            (_parameter.PickerType is InteractivePickerType.DynamicPicker &&
+                string.Equals(_parameter.Name, AspNetConstants.CliOptions.ApplicationIdOption, StringComparison.Ordinal));
 
         /// <summary>
         /// Discovers the value for the parameter, prompting the user as needed.
@@ -141,10 +149,6 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                         State = FlowStepState.Exit;
                         return null;
                     }
-                    else if (stepOptions.Count == 0)
-                    {
-                        throw new InvalidOperationException("Missing values from az CLI!.");
-                    }
                     break;
                 case InteractivePickerType.ConditionalPicker:
                     var affirmative = _parameter.CustomPickerValues?.FirstOrDefault("");
@@ -157,9 +161,20 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                     break;
             }
 
-            if (ShouldAddNoneOption(pickerType, stepOptions))
+            if (RequiresSelection && stepOptions.Count == 0)
             {
-                stepOptions.Insert(0, new StepOption() { Name = "None", Value = string.Empty });
+                var message = $"No options were found for the required parameter '{_parameter.DisplayName}'.";
+                if (pickerType is InteractivePickerType.ProjectPicker)
+                {
+                    message += " Run 'dotnet scaffold' from a directory containing a .NET project.";
+                }
+                else if (pickerType is InteractivePickerType.DynamicPicker)
+                {
+                    message += " Check that the Azure CLI is signed in to the intended tenant and that your account has access to the required resource.";
+                }
+
+                FailureResult = FlowStepResult.Failure(message);
+                return null;
             }
 
             var prompt = CreateSelectionPrompt(stepOptions, context.Navigation, converter);
@@ -178,6 +193,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             console ??= AnsiConsole.Console;
             converter ??= GetDisplayName;
             var choices = stepOptions.ToList();
+            if (!RequiresSelection && _parameter.PickerType is not InteractivePickerType.YesNo &&
+                !choices.Any(option => option.Name.Equals("None", StringComparison.OrdinalIgnoreCase) && option.Value == string.Empty))
+            {
+                choices.Add(new StepOption { Name = "None", Value = string.Empty });
+            }
+
             var title = $"[lightseagreen]{_parameter.DisplayName}: [/]";
             var prompt = new FlowSelectionPrompt<StepOption>()
                 .Title(title)
@@ -238,16 +259,6 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             return prompt.PageSize(pageSize);
         }
 
-        /// <summary>
-        /// Determines if a 'None' option should be added to the picker.
-        /// </summary>
-        private bool ShouldAddNoneOption(InteractivePickerType? pickerType, List<StepOption> stepOptions)
-        {
-            return pickerType is not InteractivePickerType.YesNo && // Don't add it for Yes/No
-                   !_parameter.Required && // Only add it if its not required
-                   stepOptions.Any(x => x.Name.Equals("None")); // Don't add it if its already in the list
-        }
-
         private static List<StepOption> GetDynamicValues(IFlowContext context, Parameter parameter)
         {
             List<string> values = [];
@@ -289,22 +300,16 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// <summary>
         /// Gets custom picker values as step options.
         /// </summary>
-        private static List<StepOption> GetCustomValues(IEnumerable<string>? customPickerValues)
-        {
-            if (customPickerValues is null || customPickerValues.Count() == 0)
-            {
-                throw new InvalidOperationException("Missing 'Parameter.CustomPickerValues' values!.\nNeeded when using 'Parameter.InteractivePicker.CustomPicker'");
-            }
-
-            return customPickerValues.Select(x => new StepOption() { Name = x, Value = x }).ToList();
-        }
+        private static List<StepOption> GetCustomValues(IEnumerable<string>? customPickerValues) =>
+            customPickerValues?.Select(x => new StepOption { Name = x, Value = x }).ToList() ?? [];
 
         /// <summary>
         /// Gets the display name for a step option.
         /// </summary>
         private static string GetDisplayName(StepOption stepOption)
         {
-            bool displayNone = stepOption.Name.Equals("None", StringComparison.OrdinalIgnoreCase);
+            bool displayNone = stepOption.Value == string.Empty &&
+                stepOption.Name.Equals("None", StringComparison.OrdinalIgnoreCase);
             if (displayNone)
             {
                 return $"[sandybrown]{stepOption.Name} (empty to skip parameter)[/]";
@@ -320,6 +325,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// </summary>
         private string GetDisplayNameForProjects(StepOption stepOption)
         {
+            if (string.IsNullOrEmpty(stepOption.Value))
+            {
+                return GetDisplayName(stepOption);
+            }
+
             var pathDisplay = stepOption.Value.MakeRelativePath(_environmentService.CurrentDirectory) ?? stepOption.Value;
             return $"{stepOption.Name} {pathDisplay.ToSuggestion(withBrackets: true)}";
         }
@@ -480,10 +490,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             var matches = Regex.Matches(slnText, projectPattern);
             foreach (Match match in matches)
             {
-                string projectRelativePath = match.Groups[2].Value;
+                string projectRelativePath = StringUtil.NormalizePathSeparators(match.Groups[2].Value);
                 string? solutionDirPath = Path.GetDirectoryName(solutionFilePath) ?? workingDir;
                 string projectPath = Path.GetFullPath(projectRelativePath, solutionDirPath);
-                projectPaths.Add(projectPath);
+                if (_fileSystem.FileExists(projectPath))
+                {
+                    projectPaths.Add(projectPath);
+                }
             }
 
             return projectPaths;

@@ -142,7 +142,7 @@ internal class AddDbSetToExistingContextStep : ScaffoldStep
                     continue;
                 }
 
-                var entityType = semanticModel!.Compilation.GetTypeByMetadataName(modelName);
+                var entityType = semanticModel!.Compilation.GetTypeByMetadataName(model.ModelInfo.ModelMetadataName ?? modelName);
                 if (entityType is null ||
                     !semanticModel.Compilation.IsSymbolAccessibleWithin(entityType, semanticModel.Compilation.Assembly))
                 {

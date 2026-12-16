@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -49,6 +50,41 @@ public class AddDbSetToExistingContextStepTests : IDisposable
         string path = Path.Combine(_tempDir, "ApplicationDbContext.cs");
         File.WriteAllText(path, content);
         return path;
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_EscapedModelNamespace_InsertsDbSetUsingSourceName()
+    {
+        var path = WriteContextFile("""
+            namespace @event { public class Product { public int Id { get; set; } } }
+            namespace Library { public class Context { } }
+            """);
+        using var service = new CodeService(NullLogger.Instance, Path.Combine(_tempDir, "Missing.csproj"));
+        var modelSymbol = (await service.GetAllClassSymbolsAsync()).Single(symbol => symbol.Name == "Product");
+        _context.Properties[nameof(EfControllerModel)] = new EfControllerModel
+        {
+            ControllerType = "MVC",
+            ControllerName = "ProductsController",
+            ControllerOutputPath = _tempDir,
+            DbContextInfo = new DbContextInfo
+            {
+                DbContextClassName = "Context",
+                DbContextClassPath = path,
+                RegistrationTypeName = "global::Library.Context",
+                EntitySetVariableName = "Product"
+            },
+            ModelInfo = ClassAnalyzers.GetModelClassInfo(modelSymbol),
+            ProjectInfo = new ProjectInfo(null) { CodeService = service }
+        };
+        _context.Properties[nameof(DbContextProperties)] = new DbContextProperties
+        {
+            DbContextPath = path,
+            DbSetStatement = "public DbSet<@event.Product> Product { get; set; } = default!;"
+        };
+
+        Assert.True(await CreateStep().ExecuteAsync(_context));
+
+        Assert.Contains("global::Microsoft.EntityFrameworkCore.DbSet<global::@event.Product> Product", File.ReadAllText(path));
     }
 
     [Theory]

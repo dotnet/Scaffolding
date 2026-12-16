@@ -152,8 +152,28 @@ public class ClassAnalyzersTests
         Assert.Equal(expected, result is not null);
     }
 
+    [Fact]
+    public void GetValidatedModelInfo_EscapedNamespace_UsesMetadataName()
+    {
+        var library = CreateCompilation("""
+            namespace @event
+            {
+                public class Product { public int Id { get; set; } }
+            }
+            """).WithAssemblyName("Library");
+        var consumer = CreateCompilation("").WithAssemblyName("App").AddReferences(library.ToMetadataReference());
+        var symbol = library.GetTypeByMetadataName("event.Product")!;
+
+        var info = ClassAnalyzers.GetValidatedModelInfo(symbol, "Product", _mockLogger.Object, consumer);
+
+        Assert.NotNull(info);
+        Assert.Equal("event.Product", info.ModelMetadataName);
+        Assert.Equal(symbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), info.ModelTypeReference);
+    }
+
     [Theory]
     [InlineData("public DbSet<Product> Products { get; set; }", true)]
+    [InlineData("public DbSet<Product> HiddenProducts { private get; set; } public DbSet<Product> Products { get; set; }", true)]
     [InlineData("public DbSet<Product> Products { private get; set; }", false)]
     [InlineData("internal DbSet<Product> Products { get; set; }", false)]
     [InlineData("public static DbSet<Product> Products { get; set; }", false)]

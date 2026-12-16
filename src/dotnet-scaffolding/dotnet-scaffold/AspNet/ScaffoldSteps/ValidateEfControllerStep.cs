@@ -266,7 +266,8 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
         var modelInfo = ClassAnalyzers.GetValidatedModelInfo(
             modelSymbol, settings.Model, _logger, consumer,
-            validateAllProperties: !settings.ControllerType.Equals("API", StringComparison.OrdinalIgnoreCase));
+            validateAllProperties: context.GetOptionResult<bool>(AspNetConstants.CliOptions.ViewsOption) &&
+                !settings.ControllerType.Equals("API", StringComparison.OrdinalIgnoreCase));
         if (modelInfo is null || modelSymbol is null)
         {
             return null;

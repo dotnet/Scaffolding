@@ -26,6 +26,10 @@ internal class ModelInfo
     /// </summary>
     internal string? ModelTypeReference { get; set; }
     /// <summary>
+    /// Gets or sets the CLR metadata name used to resolve the model in other compilations.
+    /// </summary>
+    internal string? ModelMetadataName { get; set; }
+    /// <summary>
     /// Gets or sets the type name of the model class.
     /// </summary>
     public string ModelTypeName { get; set; } = default!;

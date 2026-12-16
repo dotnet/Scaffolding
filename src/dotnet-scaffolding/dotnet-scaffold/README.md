@@ -15,8 +15,12 @@ EF controller scaffolders accept namespace-qualified model and DbContext names
 from referenced projects. Generated controllers retain globally qualified type
 references, while action and variable names continue to use simple model names.
 Inaccessible referenced classes do not make an otherwise unique public type
-ambiguous. API controllers require a readable instance primary key, but do not
-reject a model for unrelated private or static properties.
+ambiguous. Controllers require a readable instance primary key, but validate
+other properties only when generating MVC views. Unrelated private or static
+properties do not prevent controller-only scaffolding.
+Escaped namespaces retain their C# spelling in generated code and use CLR
+metadata names for type lookup. When multiple DbSets match a model, scaffolding
+selects a readable set even if an unreadable one is declared first.
 
 If MSBuild workspace loading fails, source discovery and validation share a
 fallback compilation using restored package compile assets from

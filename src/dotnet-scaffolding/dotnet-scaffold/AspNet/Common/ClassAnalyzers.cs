@@ -86,7 +86,8 @@ internal static class ClassAnalyzers
         IEnumerable<ISymbol> classes, string name, Compilation consumer, ILogger logger, out INamedTypeSymbol? symbol)
     {
         var matches = classes.OfType<INamedTypeSymbol>().Where(candidate =>
-            (name.Contains('.') ? candidate.ToDisplayString() : candidate.Name).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            (name.Contains('.') ? candidate.ToDisplayString() : candidate.Name).Equals(name, StringComparison.OrdinalIgnoreCase) ||
+            (name.Contains('.') && GetMetadataName(candidate).Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
         var local = matches.Where(candidate => candidate.ContainingAssembly.Identity.Equals(consumer.Assembly.Identity)).ToList();
         if (local.Count > 0)
         {
@@ -134,8 +135,15 @@ internal static class ClassAnalyzers
             ? consumer.Assembly
             : consumer.SourceModule.ReferencedAssemblySymbols.FirstOrDefault(
                 candidate => candidate.Identity.Equals(symbol.ContainingAssembly.Identity));
-        return assembly?.GetTypeByMetadataName(symbol.ToDisplayString());
+        return assembly?.GetTypeByMetadataName(GetMetadataName(symbol));
     }
+
+    private static string GetMetadataName(ISymbol symbol) => symbol.ContainingSymbol switch
+    {
+        INamespaceSymbol { IsGlobalNamespace: false } ns => $"{GetMetadataName(ns)}.{symbol.MetadataName}",
+        INamedTypeSymbol type => $"{GetMetadataName(type)}+{symbol.MetadataName}",
+        _ => symbol.MetadataName
+    };
 
     internal static bool ValidateControllerTypes(
         INamedTypeSymbol model, INamedTypeSymbol context, Compilation consumer, DbContextInfo contextInfo, ILogger logger)
@@ -156,6 +164,7 @@ internal static class ClassAnalyzers
         }
 
         var names = new HashSet<string>(StringComparer.Ordinal);
+        IPropertySymbol? unreadableSet = null;
         for (current = consumedContext; current is not null; current = current.BaseType)
         {
             foreach (var member in current.GetMembers())
@@ -171,13 +180,19 @@ internal static class ClassAnalyzers
                 if (property.IsStatic || property.IsIndexer || property.GetMethod is null ||
                     !consumer.IsSymbolAccessibleWithin(property.GetMethod, consumer.Assembly, consumedContext))
                 {
-                    logger.LogError($"DbSet '{property.Name}' on '{context.ToDisplayString()}' must be readable from the target project.");
-                    return false;
+                    unreadableSet ??= property;
+                    continue;
                 }
                 contextInfo.EntitySetVariableName = ToMemberAccessName(property.Name);
                 contextInfo.NewDbSetStatement = null;
                 return true;
             }
+        }
+
+        if (unreadableSet is not null)
+        {
+            logger.LogError($"DbSet '{unreadableSet.Name}' on '{context.ToDisplayString()}' must be readable from the target project.");
+            return false;
         }
 
         // A missing set can be inserted, but never over an existing member with that name.
@@ -311,6 +326,7 @@ internal static class ClassAnalyzers
     {
         var modelInfo = new ModelInfo();
         modelInfo.ModelTypeName = modelClassSymbol.Name;
+        modelInfo.ModelMetadataName = GetMetadataName(modelClassSymbol);
         modelInfo.ModelNamespace = modelClassSymbol.ContainingNamespace.ToDisplayString();
         if (!string.IsNullOrEmpty(modelInfo.ModelNamespace))
         {

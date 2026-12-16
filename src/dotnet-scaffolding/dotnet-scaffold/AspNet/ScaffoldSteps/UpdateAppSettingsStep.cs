@@ -130,6 +130,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps.Settings
                 if (existingAzureAd is JsonObject existingAzureAdToValidate)
                 {
                     EnsureUnambiguousManagedKeys(existingAzureAdToValidate);
+                    PreserveUnspecifiedAzureAdValues(existingAzureAdToValidate, generatedAzureAd);
                 }
 
                 if (!Overwrite && existingAzureAd is JsonObject existingAzureAdObject)
@@ -377,6 +378,23 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps.Settings
             }
 
             return configuration;
+        }
+
+        private void PreserveUnspecifiedAzureAdValues(JsonObject existingAzureAd, JsonObject generatedAzureAd)
+        {
+            if (string.IsNullOrEmpty(Instance) &&
+                GetManagedValue(existingAzureAd, "Instance") is JsonNode existingInstance &&
+                !string.IsNullOrEmpty(existingInstance.ToString()))
+            {
+                generatedAzureAd["Instance"] = existingInstance.DeepClone();
+            }
+
+            if (string.IsNullOrEmpty(CallbackPath) &&
+                GetManagedValue(existingAzureAd, "CallbackPath") is JsonNode existingCallbackPath &&
+                !string.IsNullOrEmpty(existingCallbackPath.ToString()))
+            {
+                generatedAzureAd["CallbackPath"] = existingCallbackPath.DeepClone();
+            }
         }
 
         internal static string? GetFirstConflictingAzureAdKey(

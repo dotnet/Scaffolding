@@ -68,6 +68,140 @@ public class RestrictedSettingsFileTests
     }
 
     [SkippableFact]
+    public void AtomicReplacement_PreservesLinuxAccessAclInDefaultAclDirectory()
+    {
+        Skip.IfNot(OperatingSystem.IsLinux());
+        if (OperatingSystem.IsLinux())
+        {
+            AssertLinuxReplacementPreservesPermissions(changeGroup: false);
+        }
+    }
+
+    [SkippableFact]
+    public void AtomicReplacement_PreservesLinuxOwningGroupWhenStagingGroupDiffers()
+    {
+        Skip.IfNot(OperatingSystem.IsLinux());
+        if (OperatingSystem.IsLinux())
+        {
+            AssertLinuxReplacementPreservesPermissions(changeGroup: true);
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static void AssertLinuxReplacementPreservesPermissions(bool changeGroup)
+    {
+        string directory = CreateDirectory();
+        try
+        {
+            string destination = Path.Combine(directory, "destination.json");
+            string staging = Path.Combine(directory, "staging.json");
+            string uid = LinuxAclCommand("id", "-u").Output.Trim();
+            string namedUser = uid == "0" ? "1" : "0";
+            var setDefaultAcl = LinuxAclCommand("setfacl", "-m",
+                $"d:u::rwx,d:u:{namedUser}:r--,d:g::---,d:m::r--,d:o::---", "--", directory);
+            Skip.If(setDefaultAcl.ExitCode != 0 && setDefaultAcl.Error.Contains("Operation not supported", StringComparison.Ordinal),
+                "The test directory does not support POSIX ACLs.");
+            Assert.True(setDefaultAcl.ExitCode == 0, setDefaultAcl.Error);
+
+            File.WriteAllText(destination, "old");
+            LinuxAclCommand("setfacl", "-b", "--", destination);
+            UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+            File.SetUnixFileMode(destination, mode);
+
+            using (var stream = new FileStream(staging, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            }))
+            {
+                stream.WriteByte((byte)'x');
+            }
+
+            string stagingGroup = LinuxAclCommand("stat", "-c", "%g", "--", staging).Output.Trim();
+            if (changeGroup)
+            {
+                string[] groups = LinuxAclCommand("id", "-G").Output
+                    .Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                bool changedGroup = false;
+                foreach (string group in uid == "0" ? new[] { stagingGroup == "0" ? "1" : "0" } : groups)
+                {
+                    if (group != stagingGroup &&
+                        LinuxAclCommand("chgrp", group, "--", destination).ExitCode == 0)
+                    {
+                        changedGroup = true;
+                        break;
+                    }
+                }
+
+                Skip.IfNot(changedGroup, "The test process cannot assign a different owning group.");
+            }
+
+            string destinationGroup = LinuxAclCommand("stat", "-c", "%g", "--", destination).Output.Trim();
+            if (changeGroup)
+            {
+                Assert.NotEqual(stagingGroup, destinationGroup);
+            }
+
+            string destinationAcl = LinuxAclCommand("getfacl", "-cpn", "--", destination).Output;
+            Assert.DoesNotContain($"user:{namedUser}:", destinationAcl);
+            Assert.Contains($"user:{namedUser}:r--", LinuxAclCommand("getfacl", "-cpn", "--", staging).Output);
+
+            new Microsoft.DotNet.Scaffolding.Internal.Services.FileSystem()
+                .ReplaceFilePreservingPermissions(staging, destination, overwrite: true);
+
+            Assert.Equal("x", File.ReadAllText(destination));
+            Assert.Equal(mode, File.GetUnixFileMode(destination));
+            Assert.Equal(destinationAcl, LinuxAclCommand("getfacl", "-cpn", "--", destination).Output);
+            Assert.Equal(destinationGroup, LinuxAclCommand("stat", "-c", "%g", "--", destination).Output.Trim());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static (int ExitCode, string Output, string Error) LinuxAclCommand(string command, params string[] args)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(command)
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        start.Environment["LC_ALL"] = "C";
+        foreach (string arg in args)
+        {
+            start.ArgumentList.Add(arg);
+        }
+
+        System.Diagnostics.Process process;
+        try
+        {
+            process = System.Diagnostics.Process.Start(start)!;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 2)
+        {
+            Skip.If(true, $"The '{command}' command is required for this test.");
+            throw;
+        }
+
+        using (process)
+        {
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            process.WaitForExit();
+            string stderr = error.GetAwaiter().GetResult();
+            if (command != "chgrp" && !(command == "setfacl" && args[0] == "-m"))
+            {
+                Assert.True(process.ExitCode == 0, $"{command}: {stderr}");
+            }
+
+            return (process.ExitCode, output.GetAwaiter().GetResult(), stderr);
+        }
+    }
+
+    [SkippableFact]
     [SupportedOSPlatform("windows")]
     public void AtomicReplacement_PreservesExplicitWindowsDacl()
     {

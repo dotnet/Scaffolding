@@ -6,7 +6,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
@@ -25,6 +27,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
     public class EnumSelectTemplateTests
     {
+        private static string TestTargetFramework
+        {
+            get
+            {
+                var attribute = typeof(EnumSelectTemplateTests).Assembly.GetCustomAttribute<TargetFrameworkAttribute>()
+                    ?? throw new InvalidOperationException("The test assembly has no target framework.");
+                var version = new FrameworkName(attribute.FrameworkName).Version;
+                return $"net{version.Major}.{version.Minor}";
+            }
+        }
+
         [Theory]
         [InlineData("4")]
         [InlineData("5")]
@@ -47,7 +60,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             files.Add("GeneratedViews.csproj", $"""
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
-                    <TargetFramework>{AppContext.TargetFrameworkName.Replace(".NETCoreApp,Version=v", "net")}</TargetFramework>
+                    <TargetFramework>{TestTargetFramework}</TargetFramework>
                     <ImplicitUsings>enable</ImplicitUsings>
                     <Nullable>enable</Nullable>
                     <WarningsAsErrors>CS8602</WarningsAsErrors>
@@ -78,21 +91,25 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 app.MapRazorPages();
                 await app.StartAsync();
                 using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-                foreach (var action in new[] { "Create", "Edit" })
+                foreach (var action in new[] { "Create", "Edit", "EditWithValue" })
                 {
-                    var isEdit = action == "Edit";
                     var mvcPath = "/Products/" + action;
-                    AssertCategoryOptions(await client.GetStringAsync(mvcPath), "Category", mvcPath, isEdit);
-                    AssertCategoryOptions(await client.GetStringAsync("/" + action), "Product.Category", "/" + action, isEdit);
+                    var selectedOption = action == "EditWithValue" ? "Laptop" : string.Empty;
+                    AssertCategoryOptions(await client.GetStringAsync(mvcPath), "Category", mvcPath, selectedOption);
+                    AssertCategoryOptions(await client.GetStringAsync("/" + action), "Product.Category", "/" + action, selectedOption);
                 }
                 await app.StopAsync();
 
-                static void AssertCategoryOptions(string html, string field, string path, bool isEdit)
+                static void AssertCategoryOptions(string html, string field, string path, string selectedOption)
                 {
                     var category = Regex.Match(html, $"""<select\b[^>]*\bname="{Regex.Escape(field)}"[^>]*>([\s\S]*?)</select>""");
                     var options = Regex.Matches(category.Groups[1].Value, """<option\b([^>]*)>([^<]*)</option>""");
-                    if (!options.Select(option => option.Groups[2].Value).SequenceEqual(new[] { "Mobile", "Laptop", "Tablet" }) ||
-                        (isEdit && !options[1].Groups[1].Value.Contains("selected=\"selected\"")))
+                    var selected = options.SingleOrDefault(option => option.Groups[1].Value.Contains("selected=\"selected\""));
+                    if (!options.Select(option => option.Groups[2].Value).SequenceEqual(new[] { "", "Mobile", "Laptop", "Tablet" }) ||
+                        !options[0].Groups[1].Value.Contains("value=\"\"") ||
+                        (selectedOption.Length == 0
+                            ? selected is not null && selected.Groups[2].Value.Length != 0
+                            : selected?.Groups[2].Value != selectedOption))
                     {
                         throw new InvalidOperationException($"Unexpected enum options for {path}: {category.Value}");
                     }
@@ -107,13 +124,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
                     public class EditModel : PageModel
                     {
+                        public Product Product { get; set; } = new();
+                    }
+
+                    public class EditWithValueModel : PageModel
+                    {
                         public Product Product { get; set; } = new() { Category = ProductCategories<int>.Kind.Laptop };
                     }
 
                     public class ProductsController : Controller
                     {
                         public IActionResult Create() => View();
-                        public IActionResult Edit() => View(new Product { Id = 1, Category = ProductCategories<int>.Kind.Laptop });
+                        public IActionResult Edit() => View(new Product { Id = 1 });
+                        public IActionResult EditWithValue() => View("Edit", new Product { Id = 1, Category = ProductCategories<int>.Kind.Laptop });
                     }
 
                     public class Product
@@ -175,10 +198,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var model = CreateModel();
             var pages = Path.Combine(files.Root, "Pages");
             Directory.CreateDirectory(pages);
-            foreach (var page in new[] { "Create", "Edit" })
+            foreach (var page in new[] { "Create", "Edit", "EditWithValue" })
             {
+                var template = page == "Create" ? "Create" : "Edit";
                 var name = $"{page}.cshtml";
-                await actions.AddFileFromTemplateAsync(Path.Combine(pages, name), name, new[] { source },
+                await actions.AddFileFromTemplateAsync(Path.Combine(pages, name), $"{template}.cshtml", new[] { source },
                     new RazorPageWithContextTemplateModel(model.ModelType, "Example.ProductContext")
                     {
                         NamespaceName = "Example",

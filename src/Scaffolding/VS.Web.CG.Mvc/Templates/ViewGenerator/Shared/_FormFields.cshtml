@@ -84,7 +84,12 @@
 @:@indent    <label asp-for="@property.PropertyName" class="control-label"></label>
             if (property.IsEnum && !property.IsEnumFlags)
             {
-@:@indent    <select asp-for="@property.PropertyName" class="form-control" asp-items="Html.GetEnumSelectList(ViewData.ModelMetadata.Properties[nameof(Model.@property.PropertyName)]!.ModelType)"></select>
+@:@indent    <select asp-for="@property.PropertyName" class="form-control" asp-items="Html.GetEnumSelectList(ViewData.ModelMetadata.Properties[nameof(Model.@property.PropertyName)]!.ModelType)">
+                if (property.ShortTypeName.EndsWith("?"))
+                {
+@:@indent        <option value=""></option>
+                }
+@:@indent    </select>
             }
             else if (property.IsMultilineText)
             {

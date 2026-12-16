@@ -83,7 +83,12 @@
                 {
             @:<div class="form-group">
                 @:<label asp-for="@(Model.ModelTypeName).@property.PropertyName" class="control-label"></label>
-                @:<select asp-for="@(Model.ModelTypeName).@property.PropertyName" class="form-control" asp-items="Html.GetEnumSelectList(ViewData.ModelMetadata.Properties[nameof(Model.@Model.ModelTypeName)]!.Properties[nameof(Model.@(Model.ModelTypeName).@property.PropertyName)]!.ModelType)"></select>
+                @:<select asp-for="@(Model.ModelTypeName).@property.PropertyName" class="form-control" asp-items="Html.GetEnumSelectList(ViewData.ModelMetadata.Properties[nameof(Model.@Model.ModelTypeName)]!.Properties[nameof(Model.@(Model.ModelTypeName).@property.PropertyName)]!.ModelType)">
+                    if (property.ShortTypeName.EndsWith("?"))
+                    {
+                    @:<option value=""></option>
+                    }
+                @:</select>
                 @:<span asp-validation-for="@(Model.ModelTypeName).@property.PropertyName" class="text-danger"></span>
             @:</div>
                 }

@@ -28,6 +28,13 @@ Existing connection-string values are not overwritten.
 The new `dotnet scaffold` engine uses compiled T4 templates; it does not load
 legacy custom Razor template overrides. Adding support for these overrides is
 outside the scope of this fix.
+### Running interactively without a project
+
+If the selected scaffolder requires a project and none is found, the interactive
+flow stops with an error instead of showing an empty project picker. Run
+`dotnet scaffold` again from a directory containing a .NET project. Scaffolders
+that do not require a project can still run from an empty directory.
+Solution entries that point to missing project files are ignored.
 
 ### Existing template files and failures
 
@@ -71,6 +78,9 @@ the terminal's available rows, including wrapped labels, to keep the selection
 visible while navigating with the Up and Down arrow keys.
 If three full labels cannot fit, the picker shortens the middle of long display
 labels with `...`. Selecting an application still uses its complete original value.
+If you choose to use an existing application, you must select one. When Azure
+CLI discovery returns no choices for a required picker, the error names the
+missing selection.
 
 Entra ID scaffolding currently uses both `dotnet msidentity` and the Azure CLI.
 Before creating or updating an application, scaffolding verifies that the Azure

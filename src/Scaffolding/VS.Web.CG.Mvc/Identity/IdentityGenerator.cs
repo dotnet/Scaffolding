@@ -295,20 +295,33 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.SignInManager<{{user}}>)))
                     {
                         // Preserve existing authentication configuration. The app owns the Identity cookie schemes in this case.
-                        if (global::System.Linq.Enumerable.Any({{services}}, service =>
+                        if (!global::System.Linq.Enumerable.Any({{services}}, service =>
                             service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
                             service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>)))
                         {
-                            scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
-                            {{identity}}.IdentityBuilderExtensions.AddSignInManager(scaffoldedIdentity);
+                            {{services}}.AddAuthentication(options =>
+                            {
+                                options.DefaultScheme = {{identity}}.IdentityConstants.ApplicationScheme;
+                                options.DefaultSignInScheme = {{identity}}.IdentityConstants.ExternalScheme;
+                            }).AddIdentityCookies();
+                            {{services}}.Configure<{{identity}}.IdentityOptions>(options =>
+                            {
+                                options.Stores.MaxLengthForKeys = 128;
+                                options.SignIn.RequireConfirmedAccount = true;
+                            });
                         }
-                        else
-                        {
-                            {{extensions}}.IdentityServiceCollectionUIExtensions.AddDefaultIdentity<{{user}}>({{services}}, options => options.SignIn.RequireConfirmedAccount = true);
-                        }
+
+                        scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
+                        {{identity}}.IdentityBuilderExtensions.AddSignInManager(scaffoldedIdentity);
                     }
 
-                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.UI.Services.IEmailSender)))
+                    // Detect the UI conventions, not the email sender, to avoid adding the UI twice.
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service =>
+                        !service.IsKeyedService &&
+                        service.ServiceType == typeof({{options}}.IPostConfigureOptions<global::Microsoft.AspNetCore.Mvc.RazorPages.RazorPagesOptions>) &&
+                        service.ImplementationType?.GenericTypeArguments.Length == 1 &&
+                        service.ImplementationType.GenericTypeArguments[0] == typeof({{user}}) &&
+                        service.ImplementationType?.Assembly == typeof({{identity}}.IdentityBuilderUIExtensions).Assembly))
                     {
                         {{identity}}.IdentityBuilderUIExtensions.AddDefaultUI(scaffoldedIdentity);
                     }
@@ -334,10 +347,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                     // The role-aware claims factory associates the role with this user, not another Identity registration.
                     var claimsFactory = global::System.Linq.Enumerable.LastOrDefault({{services}}, service =>
                         !service.IsKeyedService && service.ServiceType == typeof({{identity}}.IUserClaimsPrincipalFactory<{{user}}>))?.ImplementationType;
-                    if (claimsFactory != null && claimsFactory.IsGenericType &&
-                        claimsFactory.GetGenericTypeDefinition() == typeof({{identity}}.UserClaimsPrincipalFactory<,>))
+                    for (; claimsFactory != null; claimsFactory = claimsFactory.BaseType)
                     {
-                        scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), claimsFactory.GenericTypeArguments[1], {{services}});
+                        if (claimsFactory.IsGenericType &&
+                            claimsFactory.GetGenericTypeDefinition() == typeof({{identity}}.UserClaimsPrincipalFactory<,>))
+                        {
+                            scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), claimsFactory.GenericTypeArguments[1], {{services}});
+                            break;
+                        }
                     }
 
                     if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.IUserStore<{{user}}>)) ||

@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -30,6 +31,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [InlineData("services.AddAuthentication(\"Custom\").AddCookie(\"Custom\"); services.AddAuthentication().AddIdentityCookies(); services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppContext>();", "Custom")]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddEntityFrameworkStores<AppContext>();", null)]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>();", null)]
+        [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddClaimsPrincipalFactory<CustomClaimsFactory>();", null)]
+        [InlineData("services.AddIdentityCore<IdentityUser>().AddTokenProvider<EmailTokenProvider<IdentityUser>>(TokenOptions.DefaultProvider);", "Identity.Application")]
+        [InlineData("services.AddDefaultIdentity<IdentityUser>();", "Identity.Application")]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddTokenProvider<EmailTokenProvider<IdentityUser>>(TokenOptions.DefaultProvider); services.AddSingleton<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, CustomEmailSender>();", null)]
         public async Task StartupIdentityFallbackPreservesApplicationRegistrations(string registrations, string defaultScheme)
         {
@@ -44,6 +48,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
                 using Microsoft.Extensions.DependencyInjection;
                 public class AppContext : IdentityDbContext { }
+                public class CustomClaimsFactory : UserClaimsPrincipalFactory<IdentityUser, IdentityRole>
+                {
+                    public CustomClaimsFactory(UserManager<IdentityUser> users, RoleManager<IdentityRole> roles,
+                        Microsoft.Extensions.Options.IOptions<IdentityOptions> options) : base(users, roles, options) { }
+                }
                 public class CustomEmailSender : Microsoft.AspNetCore.Identity.UI.Services.IEmailSender
                 {
                     public System.Threading.Tasks.Task SendEmailAsync(string email, string subject, string htmlMessage) =>
@@ -98,12 +107,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var tokens = provider.GetRequiredService<IOptions<IdentityOptions>>().Value.Tokens;
             var hasCustomServices = registrations.Contains("CustomEmailSender");
             Assert.Equal(hasCustomServices ? "CustomEmailSender" : "NoOpEmailSender", emailSender.GetType().Name);
-            Assert.Equal(hasCustomServices ? typeof(EmailTokenProvider<IdentityUser>) : typeof(DataProtectorTokenProvider<IdentityUser>),
+            Assert.Equal(registrations.Contains("AddTokenProvider") ? typeof(EmailTokenProvider<IdentityUser>) : typeof(DataProtectorTokenProvider<IdentityUser>),
                 tokens.ProviderMap[TokenOptions.DefaultProvider].ProviderType);
             Assert.Equal(typeof(EmailTokenProvider<IdentityUser>), tokens.ProviderMap[TokenOptions.DefaultEmailProvider].ProviderType);
+            Assert.Single(services, service =>
+                service.ServiceType == typeof(IPostConfigureOptions<RazorPagesOptions>) &&
+                service.ImplementationType?.Assembly == typeof(IdentityBuilderUIExtensions).Assembly);
             if (defaultScheme == null)
             {
                 Assert.NotNull(scope.ServiceProvider.GetRequiredService<IRoleStore<IdentityRole>>());
+                Assert.NotNull(scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>());
             }
         }
 
@@ -151,17 +164,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 existingContext ? "Domain.Users" : null, "App.Data", DbProvider.SqlServer, existingContext);
 
             var result = File.ReadAllText(path);
-            Assert.Contains(existingContext
-                ? "AddDefaultIdentity<global::Domain.Users.ApplicationUser>(host.Services"
-                : "host.Services.AddDefaultIdentity<IdentityUser>", result);
+            var identityRegistration = existingContext
+                ? "host.Services.AddIdentityCore<global::Domain.Users.ApplicationUser>()"
+                : "host.Services.AddDefaultIdentity<IdentityUser>";
+            Assert.Contains(identityRegistration, result);
             Assert.Contains("AddEntityFrameworkStores<global::App.Data.AppContext>", result);
-            Assert.True(result.IndexOf("AddDefaultIdentity", System.StringComparison.Ordinal) <
+            Assert.True(result.IndexOf(identityRegistration, System.StringComparison.Ordinal) <
                 result.IndexOf("host.Build()", System.StringComparison.Ordinal));
             if (existingContext)
             {
                 Assert.Contains(persistence, result);
                 Assert.Contains("Enumerable.Any(host.Services", result);
-                Assert.Contains("host.Services.AddIdentityCore<global::Domain.Users.ApplicationUser>()", result);
                 Assert.True(result.IndexOf(persistence, System.StringComparison.Ordinal) <
                     result.IndexOf("Enumerable.Any(host.Services", System.StringComparison.Ordinal));
                 Assert.DoesNotContain("AddDbContext", result);

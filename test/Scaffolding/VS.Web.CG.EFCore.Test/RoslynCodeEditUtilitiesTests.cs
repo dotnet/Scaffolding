@@ -19,5 +19,18 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
 
             Assert.Same(root, result);
         }
+
+        [Fact]
+        public void AddUsingDirectiveIfNeeded_AddsNamespaceWhenOnlyAliasExists()
+        {
+            const string source = "using EF = Microsoft .EntityFrameworkCore;";
+            var root = CSharpSyntaxTree.ParseText(source).GetCompilationUnitRoot();
+
+            var result = RoslynCodeEditUtilities.AddUsingDirectiveIfNeeded("Microsoft.EntityFrameworkCore", root);
+
+            Assert.Collection(result.Usings,
+                alias => Assert.Equal(source, alias.ToString()),
+                import => Assert.Equal("using Microsoft.EntityFrameworkCore;", import.ToString()));
+        }
     }
 }

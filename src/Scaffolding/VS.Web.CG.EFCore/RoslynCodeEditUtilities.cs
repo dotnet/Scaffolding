@@ -15,7 +15,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
     {
         /// <summary>
         /// Adds a using directive if one doesn't already exist at the top of file
-        /// after existing using directives. Namespace names are compared ignoring trivia.
+        /// after existing using directives. Aliases do not count as namespace imports,
+        /// and namespace names are compared ignoring trivia.
         ///
         /// Does not handle the scenarios where usings are defined within an inner node of
         /// given root node, ex, if the root node is CompilationUnit and usings are defined
@@ -42,7 +43,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
             var usingStatement = insertTree.GetRoot().ChildNodes().First() as UsingDirectiveSyntax;
             Debug.Assert(usingStatement != null);
 
-            if (rootNode.Usings.Any(usingNode => SyntaxFactory.AreEquivalent(usingNode.Name, usingStatement.Name)))
+            if (rootNode.Usings.Any(usingNode => usingNode.Alias == null &&
+                SyntaxFactory.AreEquivalent(usingNode.Name, usingStatement.Name)))
             {
                 // Using already present, return this node
                 return rootNode;

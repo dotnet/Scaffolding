@@ -80,9 +80,26 @@
             }
             else if (navigationLookup.TryGetValue(item.Name, out INavigationMetadata navigation))
             {
-            <td>
-                @@Html.DisplayFor(modelItem => item.@GetValueExpression(navigation).@navigation.DisplayPropertyName)
-            </td>
+                if (navigation is NavigationMetadata collectionNavigation && collectionNavigation.IsCollection)
+                {
+                    string countPkName = GetPrimaryKeyName();
+                    @:<td>
+                    if (countPkName != null)
+                    {
+                        @:<a asp-page="./Details" asp-route-id="@@item.@countPkName">@@(Model.@(GetValueExpression(navigation))Count[item])</a>
+                    }
+                    else
+                    {
+                        @:@@(Model.@(GetValueExpression(navigation))Count[item])
+                    }
+                    @:</td>
+                }
+                else
+                {
+                <td>
+                    @@Html.DisplayFor(modelItem => item.@GetValueExpression(navigation).@navigation.DisplayPropertyName)
+                </td>
+                }
             }
         }
         string pkName = GetPrimaryKeyName();

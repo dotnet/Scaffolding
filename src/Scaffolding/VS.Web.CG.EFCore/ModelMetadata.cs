@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Reflection;
 using Microsoft.EntityFrameworkCore;
@@ -49,6 +50,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         public Type DbContexType { get; private set; }
 
         public string EntitySetName { get; private set; }
+
+        /// <summary>
+        /// Whether generated detail queries should split collection loads for the scaffolded context.
+        /// </summary>
+        public bool UseSplitQuery { get; internal set; }
 
         public IPropertyMetadata[] Properties
         {
@@ -121,10 +127,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         }
 
         /// <summary>
-        /// Only navigations that are dependent and has all properties defined
-        /// in code (non-shadow properties) are returned as part of this.
-        /// Typically this is used to create code for drop down lists
-        /// to choose values from principal entity.
+        /// Returns scaffoldable CLR navigations: dependent navigations with non-shadow foreign keys, principal-side references,
+        /// collection navigations, and many-to-many skip navigations.
+        /// Only dependent navigations are used to generate drop-down lists; the others are displayed read-only.
         /// </summary>
         public INavigationMetadata[] Navigations
         {
@@ -133,12 +138,25 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
                 if (_navigations == null)
                 {
                     _navigations = EntityType.GetNavigations()
-                        .Where(n => n.IsOnDependent == true && n.ForeignKey.Properties.All(p => !p.IsShadowProperty()))
+                        .Where(IsScaffoldableProperty)
+                        .Where(n => !n.IsOnDependent || n.ForeignKey.Properties.All(p => !p.IsShadowProperty()))
                         .Select(n => new NavigationMetadata(n, DbContexType))
+                        .Concat(EntityType.GetSkipNavigations()
+                            .Where(IsScaffoldableProperty)
+                            .Select(n => new NavigationMetadata(n, DbContexType)))
+                        // A principal-side reference is rendered through its display property, so it needs one.
+                        .Where(n => n.IsCollection || n.DisplayPropertyName != null)
                         .ToArray();
                 }
                 return _navigations;
             }
+        }
+
+        internal static bool IsScaffoldableProperty(IPropertyBase property)
+        {
+            return property.PropertyInfo is { GetMethod.IsPublic: true } clrProperty
+                && clrProperty.GetIndexParameters().Length == 0
+                && clrProperty.GetCustomAttribute<ScaffoldColumnAttribute>(inherit: true)?.Scaffold != false;
         }
 
         internal static string GetEntitySetName(Type dbContextType, Type modelType)

@@ -558,7 +558,13 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
                     dbContextType.FullName));
             }
 
-            return new ModelMetadata(entityType, dbContextType);
+            return new ModelMetadata(entityType, dbContextType)
+            {
+                // Include owned collections that EF loads automatically, even if they are hidden from the views.
+                UseSplitQuery = dbContextInstance.Database.IsRelational()
+                    && (entityType.GetNavigations().Any(n => n.IsCollection && (n.IsEagerLoaded || ModelMetadata.IsScaffoldableProperty(n)))
+                        || entityType.GetSkipNavigations().Any(n => n.IsEagerLoaded || ModelMetadata.IsScaffoldableProperty(n)))
+            };
         }
 
         private DbContext TryCreateContextUsingAppCode(Type dbContextType, Type startupType)

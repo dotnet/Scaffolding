@@ -79,9 +79,28 @@
             }
             else if (navigationLookup.TryGetValue(item.Name, out INavigationMetadata navigation))
             {
-            <td>
-                @@Html.DisplayFor(modelItem => item.@GetValueExpression(navigation).@navigation.DisplayPropertyName)
-            </td>
+                if (navigation is NavigationMetadata collectionNavigation && collectionNavigation.IsCollection)
+                {
+                    string countPkName = GetPrimaryKeyName();
+                    string navigationName = GetValueExpression(navigation);
+                    string countExpression = $"(ViewData[\"{navigationName}Count\"] as System.Collections.IDictionary)?[item] ?? (item.{navigationName}?.Count() ?? 0)";
+                    @:<td>
+                    if (countPkName != null)
+                    {
+                        @:<a asp-action="Details" asp-route-id="@@item.@countPkName">@@(@countExpression)</a>
+                    }
+                    else
+                    {
+                        @:@@(@countExpression)
+                    }
+                    @:</td>
+                }
+                else
+                {
+                <td>
+                    @@Html.DisplayFor(modelItem => item.@GetValueExpression(navigation).@navigation.DisplayPropertyName)
+                </td>
+                }
             }
         }
         string pkName = GetPrimaryKeyName();

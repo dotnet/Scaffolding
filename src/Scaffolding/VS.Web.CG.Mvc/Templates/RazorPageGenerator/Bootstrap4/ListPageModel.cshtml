@@ -22,8 +22,15 @@ using Microsoft.EntityFrameworkCore;
 
     }
     var inlineIncludes = "";
+    var collectionNames = new List<string>();
     foreach (var property in relatedProperties.Values)
     {
+        // Collections are counted in the database instead of being loaded for every row.
+        if (property.IsCollection)
+        {
+            collectionNames.Add(property.AssociationPropertyName);
+            continue;
+        }
         inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
     }
     foreach (var namespaceName in Model.RequiredNamespaces)
@@ -44,10 +51,40 @@ namespace @Model.NamespaceName
         }
 
         public IList<@Model.ViewDataTypeShortName> @Model.ViewDataTypeShortName { get;set; }
+@{
+    foreach (var collectionName in collectionNames)
+    {
+        @:
+        @:public IDictionary<@Model.ViewDataTypeShortName, int> @(collectionName)Count { get;set; }
+    }
+}
 
         public async Task OnGetAsync()
         {
-            @Model.ViewDataTypeShortName = await _context.@(entitySetName)@(inlineIncludes).ToListAsync();
+@{
+    if (collectionNames.Count == 0)
+    {
+            @:@Model.ViewDataTypeShortName = await _context.@(entitySetName)@(inlineIncludes).ToListAsync();
+    }
+    else
+    {
+            @:var rows = await _context.@(entitySetName)@(inlineIncludes)
+                @:.Select(@lambdaVar => new
+                @:{
+                    @:Item = @lambdaVar,
+        foreach (var collectionName in collectionNames)
+        {
+                    @:@(collectionName)Count = @(lambdaVar).@(collectionName).Count(),
+        }
+                @:})
+                @:.ToListAsync();
+            @:@Model.ViewDataTypeShortName = rows.Select(row => row.Item).ToList();
+        foreach (var collectionName in collectionNames)
+        {
+            @:@(collectionName)Count = rows.ToDictionary(row => row.Item, row => row.@(collectionName)Count, (IEqualityComparer<@Model.ViewDataTypeShortName>)ReferenceEqualityComparer.Instance);
+        }
+    }
+}
         }
     }
 }

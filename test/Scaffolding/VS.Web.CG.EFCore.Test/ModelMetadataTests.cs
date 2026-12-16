@@ -29,7 +29,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
 
             //Act && Assert
             Assert.Equal(2, categoryMetadata.Properties.Length);
-            Assert.Empty(categoryMetadata.Navigations);
+            Assert.Single(categoryMetadata.Navigations);
+            Assert.Equal(nameof(Category.Products), categoryMetadata.Navigations[0].AssociationPropertyName);
+            Assert.True(Assert.IsType<NavigationMetadata>(categoryMetadata.Navigations[0]).IsCollection);
 
             //Arrange
             var customerEntity = TestModel.CustomerOrderModel.FindEntityType(typeof(Customer));

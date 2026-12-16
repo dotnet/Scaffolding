@@ -22,8 +22,11 @@ internal class PackageConstants
         public static readonly Package EfCoreToolsPackage = new("Microsoft.EntityFrameworkCore.Tools", IsVersionRequired: true);
         public static readonly Package EfCoreDesignPackage = new("Microsoft.EntityFrameworkCore.Design", IsVersionRequired: true);
         public static readonly Package SqlServerPackage = new("Microsoft.EntityFrameworkCore.SqlServer", IsVersionRequired: true);
+        // Versioned in lockstep with Microsoft.Data.SqlClient, so it must match the SqlClient major version
+        // that EF Core SQL Server brings in. The latest stable version is only a fallback.
         public static readonly Package SqlClientExtensionsAzurePackage = new("Microsoft.Data.SqlClient.Extensions.Azure", IsVersionRequired: true)
         {
+            MajorVersionAnchorPackage = "Microsoft.Data.SqlClient",
             UseLatestVersion = true
         };
         public static readonly Package SqlitePackage = new("Microsoft.EntityFrameworkCore.Sqlite", IsVersionRequired: true);

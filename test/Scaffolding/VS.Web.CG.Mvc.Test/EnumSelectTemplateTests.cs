@@ -257,6 +257,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 File.Copy(template, Path.Combine(destination, Path.GetFileName(template)));
             }
+            File.Copy(Path.Combine(source, "..", "Shared", "_FormFields.cshtml"), Path.Combine(destination, "_FormFields.cshtml"));
 
             var context = CreateProjectContext();
             var application = new ApplicationInfo("TestApp", root);

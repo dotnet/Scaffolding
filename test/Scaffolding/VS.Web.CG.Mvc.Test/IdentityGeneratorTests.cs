@@ -32,7 +32,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [InlineData("services.AddAuthentication(\"Custom\").AddCookie(\"Custom\"); services.AddAuthentication().AddIdentityCookies(); services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppContext>();", "Custom")]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddEntityFrameworkStores<AppContext>();", null)]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>();", null)]
-        [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddClaimsPrincipalFactory<CustomClaimsFactory>();", null)]
+        [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddClaimsPrincipalFactory<TestServices.CustomClaimsFactory>();", null)]
         [InlineData("services.AddIdentityCore<IdentityUser>().AddTokenProvider<EmailTokenProvider<IdentityUser>>(TokenOptions.DefaultProvider);", "Identity.Application")]
         [InlineData("services.AddDefaultIdentity<IdentityUser>();", "Identity.Application")]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddTokenProvider<EmailTokenProvider<IdentityUser>>(TokenOptions.DefaultProvider); services.AddSingleton<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, CustomEmailSender>();", null)]
@@ -45,14 +45,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 .Select(path => MetadataReference.CreateFromFile(path)).ToArray();
             var project = workspace.AddProject("App", LanguageNames.CSharp).AddMetadataReferences(references);
             var document = project.AddDocument("Startup.cs", SourceText.From($$"""
-                using Microsoft.AspNetCore.Identity;
+                {{(registrations.Length == 0 ? "" : "using Microsoft.AspNetCore.Identity;")}}
                 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
                 using Microsoft.Extensions.DependencyInjection;
                 public class AppContext : IdentityDbContext { }
-                public class CustomClaimsFactory : UserClaimsPrincipalFactory<IdentityUser, IdentityRole>
+                namespace TestServices
                 {
-                    public CustomClaimsFactory(UserManager<IdentityUser> users, RoleManager<IdentityRole> roles,
-                        Microsoft.Extensions.Options.IOptions<IdentityOptions> options) : base(users, roles, options) { }
+                    using Microsoft.AspNetCore.Identity;
+
+                    public class CustomClaimsFactory : UserClaimsPrincipalFactory<IdentityUser, IdentityRole>
+                    {
+                        public CustomClaimsFactory(UserManager<IdentityUser> users, RoleManager<IdentityRole> roles,
+                            Microsoft.Extensions.Options.IOptions<IdentityOptions> options) : base(users, roles, options) { }
+                    }
                 }
                 public class CustomEmailSender : Microsoft.AspNetCore.Identity.UI.Services.IEmailSender
                 {

@@ -300,11 +300,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                         (service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
                          service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>))))
                     {
-                        {{services}}.AddAuthentication(options =>
+                        var authentication = {{services}}.AddAuthentication(options =>
                         {
                             options.DefaultScheme = {{identity}}.IdentityConstants.ApplicationScheme;
                             options.DefaultSignInScheme = {{identity}}.IdentityConstants.ExternalScheme;
-                        }).AddIdentityCookies();
+                        });
+                        {{identity}}.IdentityCookieAuthenticationBuilderExtensions.AddIdentityCookies(authentication);
 
                         if (!hasSignInManager)
                         {

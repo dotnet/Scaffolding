@@ -29,6 +29,61 @@ public class EntraIdRegistrationPipelineTests
     private const string DevelopmentClientId = "22222222-2222-2222-2222-222222222222";
 
     [Fact]
+    public async Task Overwrite_RegistersRedirectUriMatchingPersistedSettings()
+    {
+        string directory = Path.Combine(Directory.GetCurrentDirectory(), $"EntraOverwrite-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string project = Path.Combine(directory, "Development.csproj");
+            string developmentPath = Path.Combine(directory, "appsettings.Development.json");
+            File.WriteAllText(developmentPath,
+                """{"AzureAd":{"Instance":"https://login.microsoftonline.us/","CallbackPath":"/custom-signin","Extra":"keep"}}""");
+            var fileSystem = new FileSystem();
+            var telemetry = Mock.Of<ITelemetryService>();
+            var validate = new ValidateEntraIdStep(fileSystem, NullLogger<ValidateEntraIdStep>.Instance, telemetry);
+            Assert.True(validate.ValidateDevelopmentSettingsPreflight(project, useExistingApplication: false, overwrite: true));
+
+            var authorization = new PipelineAuthorizationStep(fileSystem) { ProjectPath = project, ClientId = DevelopmentClientId };
+            var settings = new UpdateAppSettingsStep(NullLogger<UpdateAppSettingsStep>.Instance, fileSystem, telemetry)
+            {
+                ProjectPath = project
+            };
+            var services = new Mock<IServiceProvider>();
+            services.Setup(s => s.GetService(typeof(UpdateAppAuthorizationStep))).Returns(authorization);
+            services.Setup(s => s.GetService(typeof(UpdateAppSettingsStep))).Returns(settings);
+            IScaffolder scaffolder = new ScaffoldBuilder("entra-overwrite-test")
+                .WithUpdateAppAuthorizationStep()
+                .WithUpdateAppSettingsStep()
+                .Build(services.Object);
+            var context = new ScaffolderContext(scaffolder);
+            context.Properties[nameof(EntraIdSettings)] = new EntraIdSettings
+            {
+                Project = project, Username = "developer@contoso.com", TenantId = "development-tenant", Overwrite = true
+            };
+            context.Properties[nameof(EntraIdModel)] = new EntraIdModel
+            {
+                Username = "developer@contoso.com", TenantId = "development-tenant"
+            };
+            context.Properties["ClientId"] = DevelopmentClientId;
+
+            await scaffolder.ExecuteAsync(context);
+
+            JsonNode azureAd = JsonNode.Parse(File.ReadAllText(developmentPath))!["AzureAd"]!;
+            string callback = azureAd["CallbackPath"]!.GetValue<string>();
+            Assert.Equal(UpdateAppSettingsStep.DefaultInstance, azureAd["Instance"]!.GetValue<string>());
+            Assert.Equal(UpdateAppSettingsStep.DefaultCallbackPath, callback);
+            Assert.Equal("keep", azureAd["Extra"]!.GetValue<string>());
+            Assert.Contains($"\"https://localhost:5001{callback}\"", authorization.Command);
+            Assert.Equal(callback, context.Properties["CallbackPath"]);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task LegacyRegisterCommand_DoesNotOptIntoRegistrationOnly()
     {
         bool called = false;
@@ -137,6 +192,21 @@ public class EntraIdRegistrationPipelineTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class PipelineAuthorizationStep(IFileSystem fileSystem) : UpdateAppAuthorizationStep(
+        NullLogger<UpdateAppAuthorizationStep>.Instance, fileSystem, Mock.Of<ITelemetryService>())
+    {
+        public string Command { get; private set; } = string.Empty;
+
+        protected override (int ExitCode, string? Output, string? Error) ReadAccount()
+            => (0, """{"tenantId":"development-tenant","user":{"name":"developer@contoso.com","type":"user"}}""", null);
+
+        protected override (int ExitCode, string? Error) RunUpdate(string command)
+        {
+            Command = command;
+            return (0, null);
         }
     }
 

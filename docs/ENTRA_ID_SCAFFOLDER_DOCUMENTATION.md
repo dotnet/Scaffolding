@@ -155,6 +155,8 @@ to create new app registrations.
 Local sign-in settings are written only to `appsettings.Development.json`; base
 `appsettings.json` is not read to select a registration or modified by this flow.
 Run locally with the `Development` environment so these settings are loaded.
+Existing conflicting managed values require `--overwrite`; it replaces the instance
+and callback path with the generated defaults used for redirect URI registration.
 
 When reusing a registration, the scaffolder preserves its existing Web redirect
 URIs before updating authorization and development settings. Azure CLI warnings on a

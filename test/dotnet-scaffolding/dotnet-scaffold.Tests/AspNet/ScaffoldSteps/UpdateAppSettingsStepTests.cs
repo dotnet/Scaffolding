@@ -305,28 +305,21 @@ public class UpdateAppSettingsStepTests
         _fileSystem.Verify(fs => fs.WriteAllTextRestricted(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
-    [Fact]
-    public async Task ExecuteAsync_PreservesExistingInstanceAndCallbackPath_WhenNotSupplied()
+    [Theory]
+    [InlineData("Instance", "https://login.microsoftonline.us/")]
+    [InlineData("CallbackPath", "/custom-signin")]
+    public async Task ExecuteAsync_ReportsConflictForUnspecifiedInstanceOrCallbackPath(string key, string value)
     {
-        const string sovereignInstance = "https://login.microsoftonline.us/";
-        const string customCallbackPath = "/custom-signin";
         SetExistingSettings(new JsonObject
         {
-            ["AzureAd"] = new JsonObject
-            {
-                ["Instance"] = sovereignInstance,
-                ["CallbackPath"] = customCallbackPath
-            }
+            ["AzureAd"] = new JsonObject { [key] = value }
         });
 
-        (bool result, _) = await ExecuteAsync();
+        (bool result, TestLogger logger) = await ExecuteAsync();
 
-        Assert.True(result);
-        JsonNode writtenSettings = ParseWrittenSettings();
-        Assert.Equal(sovereignInstance, writtenSettings["AzureAd"]?["Instance"]?.ToString());
-        Assert.Equal(customCallbackPath, writtenSettings["AzureAd"]?["CallbackPath"]?.ToString());
-        Assert.Equal(ClientId, writtenSettings["AzureAd"]?["ClientId"]?.ToString());
-        Assert.Equal(TenantId, writtenSettings["AzureAd"]?["TenantId"]?.ToString());
+        Assert.False(result);
+        Assert.Contains(logger.ErrorMessages, message => message.Contains($"'{key}'", StringComparison.Ordinal));
+        _fileSystem.Verify(fs => fs.WriteAllTextRestricted(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -423,8 +416,8 @@ public class UpdateAppSettingsStepTests
         JsonNode writtenSettings = ParseWrittenSettings();
         Assert.Equal("Information", writtenSettings["Logging"]?["LogLevel"]?["Default"]?.ToString());
         Assert.Equal("/custom-signout", writtenSettings["AzureAd"]?["SignedOutCallbackPath"]?.ToString());
-        Assert.Equal("https://login.microsoftonline.us/", writtenSettings["AzureAd"]?["Instance"]?.ToString());
-        Assert.Equal("/custom-signin", writtenSettings["AzureAd"]?["CallbackPath"]?.ToString());
+        Assert.Equal(UpdateAppSettingsStep.DefaultInstance, writtenSettings["AzureAd"]?["Instance"]?.ToString());
+        Assert.Equal(UpdateAppSettingsStep.DefaultCallbackPath, writtenSettings["AzureAd"]?["CallbackPath"]?.ToString());
         Assert.Equal(TenantId, writtenSettings["AzureAd"]?["TenantId"]?.ToString());
         Assert.Equal(Domain, writtenSettings["AzureAd"]?["Domain"]?.ToString());
         Assert.Equal(ClientId, writtenSettings["AzureAd"]?["ClientId"]?.ToString());

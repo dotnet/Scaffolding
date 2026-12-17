@@ -174,6 +174,10 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
                 {
                     hasDifferentKey = true;
                 }
+                else
+                {
+                    hasScaffoldedOrUnresolvedKey = true;
+                }
             }
         }
 
@@ -212,74 +216,91 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         bool hasScaffoldedKey = false;
         bool hasUnrecognizedKey = false;
 
-        var invocationsToInspect = new List<InvocationExpressionSyntax>();
-        invocationsToInspect.AddRange(
-            dbContextInvocation.ArgumentList.DescendantNodes().OfType<InvocationExpressionSyntax>());
+        var processedExpressions = new HashSet<SyntaxNode>();
+        var pendingExpressions = new Queue<ExpressionSyntax>();
+        var visitedLocals = new HashSet<VariableDeclaratorSyntax>();
 
-        foreach (var identifier in dbContextInvocation.ArgumentList.DescendantNodes().OfType<IdentifierNameSyntax>())
+        void InspectExpression(ExpressionSyntax expression)
         {
-            var declarator = FindLocalVariableDeclarator(identifier);
-            if (declarator is null)
+            if (expression is null || !processedExpressions.Add(expression))
             {
-                continue;
+                return;
             }
 
-            if (FindAssignmentsToLocal(identifier).Any())
+            foreach (var invocation in expression.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
             {
-                hasUnrecognizedKey = true;
-                continue;
-            }
-
-            if (declarator.Initializer is not null)
-            {
-                invocationsToInspect.AddRange(
-                    declarator.Initializer.Value.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>());
-
-                foreach (var elementAccess in declarator.Initializer.Value.DescendantNodesAndSelf().OfType<ElementAccessExpressionSyntax>())
+                if (TryGetConnectionStringKey(invocation, out string? key, out bool isUnresolvedInvocation))
                 {
-                    if (TryGetConfigurationConnectionStringKey(elementAccess, out string? key))
+                    recognizedKeys.Add(key!);
+                    if (string.Equals(key, connectionStringName, StringComparison.OrdinalIgnoreCase))
                     {
-                        recognizedKeys.Add(key!);
-                        if (string.Equals(key, connectionStringName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            hasScaffoldedKey = true;
-                        }
+                        hasScaffoldedKey = true;
                     }
                 }
+                else if (isUnresolvedInvocation || IsGetConnectionStringInvocation(invocation))
+                {
+                    hasUnrecognizedKey = true;
+                }
+            }
+
+            foreach (var elementAccess in expression.DescendantNodesAndSelf().OfType<ElementAccessExpressionSyntax>())
+            {
+                if (TryGetConfigurationConnectionStringKey(elementAccess, out string? key, out bool isUnresolvedConfigurationIndexer))
+                {
+                    recognizedKeys.Add(key!);
+                    if (string.Equals(key, connectionStringName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasScaffoldedKey = true;
+                    }
+                }
+                else if (isUnresolvedConfigurationIndexer)
+                {
+                    hasUnrecognizedKey = true;
+                }
+            }
+
+            foreach (var identifier in expression.DescendantNodesAndSelf().OfType<IdentifierNameSyntax>())
+            {
+                TryQueueLocalVariable(identifier, visitedLocals, pendingExpressions, ref hasUnrecognizedKey);
             }
         }
 
-        foreach (var invocation in invocationsToInspect)
+        foreach (var expression in dbContextInvocation.ArgumentList.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
         {
-            if (TryGetConnectionStringKey(invocation, out string? key))
-            {
-                recognizedKeys.Add(key!);
-                if (string.Equals(key, connectionStringName, StringComparison.OrdinalIgnoreCase))
-                {
-                    hasScaffoldedKey = true;
-                }
-            }
-            else if (IsGetConnectionStringInvocation(invocation))
-            {
-                hasUnrecognizedKey = true;
-            }
+            InspectExpression(expression);
         }
 
-        foreach (var elementAccess in dbContextInvocation.ArgumentList.DescendantNodes().OfType<ElementAccessExpressionSyntax>())
+        while (pendingExpressions.Count > 0)
         {
-            if (TryGetConfigurationConnectionStringKey(elementAccess, out string? key))
-            {
-                recognizedKeys.Add(key!);
-                if (string.Equals(key, connectionStringName, StringComparison.OrdinalIgnoreCase))
-                {
-                    hasScaffoldedKey = true;
-                }
-            }
+            InspectExpression(pendingExpressions.Dequeue());
         }
 
         return (hasScaffoldedKey, hasUnrecognizedKey, recognizedKeys);
     }
 
+    private static void TryQueueLocalVariable(
+        IdentifierNameSyntax identifier,
+        HashSet<VariableDeclaratorSyntax> visitedLocals,
+        Queue<ExpressionSyntax> pendingExpressions,
+        ref bool hasUnrecognizedKey)
+    {
+        var declarator = FindLocalVariableDeclarator(identifier);
+        if (declarator is null)
+        {
+            return;
+        }
+
+        if (FindAssignmentsToLocal(identifier).Any())
+        {
+            hasUnrecognizedKey = true;
+            return;
+        }
+
+        if (declarator.Initializer is not null && visitedLocals.Add(declarator))
+        {
+            pendingExpressions.Enqueue(declarator.Initializer.Value);
+        }
+    }
     private static bool HasDifferentConnectionStringForDbContext(
             InvocationExpressionSyntax dbContextInvocation,
             string connectionStringName)
@@ -318,27 +339,16 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
 
         while (current is not null)
         {
-            IEnumerable<AssignmentExpressionSyntax> assignments = current switch
+            if (current is BlockSyntax or CompilationUnitSyntax or SwitchSectionSyntax)
             {
-                BlockSyntax block => block.Statements.OfType<ExpressionStatementSyntax>().Select(s => s.Expression).OfType<AssignmentExpressionSyntax>(),
-                CompilationUnitSyntax compilationUnit => compilationUnit.Members
-                    .OfType<GlobalStatementSyntax>()
-                    .Select(g => g.Statement)
-                    .OfType<ExpressionStatementSyntax>()
-                    .Select(s => s.Expression)
-                    .OfType<AssignmentExpressionSyntax>(),
-                SwitchSectionSyntax switchSection => switchSection.Statements
-                    .OfType<ExpressionStatementSyntax>()
-                    .Select(s => s.Expression)
-                    .OfType<AssignmentExpressionSyntax>(),
-                _ => []
-            };
-
-            foreach (var assignment in assignments.Where(a => a.SpanStart < identifier.SpanStart))
-            {
-                if (assignment.Left is IdentifierNameSyntax left && string.Equals(left.Identifier.ValueText, name, StringComparison.Ordinal))
+                foreach (var assignment in current.DescendantNodes().OfType<AssignmentExpressionSyntax>())
                 {
-                    yield return assignment;
+                    if (assignment.SpanStart < identifier.SpanStart &&
+                        assignment.Left is IdentifierNameSyntax left &&
+                        string.Equals(left.Identifier.ValueText, name, StringComparison.Ordinal))
+                    {
+                        yield return assignment;
+                    }
                 }
             }
 
@@ -403,9 +413,11 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         _ => null
     };
 
-    private static bool TryGetConnectionStringKey(InvocationExpressionSyntax invocation, out string? key)
+    private static bool TryGetConnectionStringKey(InvocationExpressionSyntax invocation, out string? key, out bool isUnresolvedInvocation)
     {
         key = null;
+        isUnresolvedInvocation = false;
+
         SimpleNameSyntax? invokedName = invocation.Expression switch
         {
             MemberAccessExpressionSyntax memberAccess => memberAccess.Name,
@@ -423,7 +435,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             return false;
         }
 
-        if (TryGetConnectionStringKeyFromExpression(invocation.ArgumentList.Arguments[0].Expression, out key))
+        if (TryGetConnectionStringKeyFromExpression(invocation.ArgumentList.Arguments[0].Expression, out key, out isUnresolvedInvocation))
         {
             return true;
         }
@@ -431,9 +443,10 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         return false;
     }
 
-    private static bool TryGetConnectionStringKeyFromExpression(ExpressionSyntax expression, out string? key)
+    private static bool TryGetConnectionStringKeyFromExpression(ExpressionSyntax expression, out string? key, out bool isUnresolved)
     {
         key = null;
+        isUnresolved = false;
 
         if (expression is LiteralExpressionSyntax literal &&
             literal.IsKind(SyntaxKind.StringLiteralExpression))
@@ -455,7 +468,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
 
         if (expression is ElementAccessExpressionSyntax elementAccess)
         {
-            return TryGetConfigurationConnectionStringKey(elementAccess, out key);
+            return TryGetConfigurationConnectionStringKey(elementAccess, out key, out isUnresolved);
         }
 
         return false;
@@ -474,9 +487,13 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
                string.Equals(invokedName.Identifier.ValueText, "nameof", StringComparison.Ordinal);
     }
 
-    private static bool TryGetConfigurationConnectionStringKey(ElementAccessExpressionSyntax elementAccess, out string? key)
+    private static bool TryGetConfigurationConnectionStringKey(
+      ElementAccessExpressionSyntax elementAccess,
+      out string? key,
+      out bool isUnresolvedConfigurationIndexer)
     {
         key = null;
+        isUnresolvedConfigurationIndexer = false;
 
         string? configurationExpressionText = elementAccess.Expression switch
         {
@@ -493,12 +510,15 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
 
         if (elementAccess.ArgumentList.Arguments.Count == 0)
         {
+            isUnresolvedConfigurationIndexer = true;
             return false;
         }
 
-        if (elementAccess.ArgumentList.Arguments[0].Expression is not LiteralExpressionSyntax literal ||
+        var argumentExpression = elementAccess.ArgumentList.Arguments[0].Expression;
+        if (argumentExpression is not LiteralExpressionSyntax literal ||
             !literal.IsKind(SyntaxKind.StringLiteralExpression))
         {
+            isUnresolvedConfigurationIndexer = true;
             return false;
         }
 

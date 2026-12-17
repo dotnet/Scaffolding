@@ -219,8 +219,27 @@ public class EntraIdLogoutRuntimeTests
             .Get<IServerAddressesFeature>()
             ?.Addresses
             ?? throw new InvalidOperationException("Server addresses are unavailable.");
-        await File.WriteAllTextAsync(addressFilePath, serverAddresses.Single());
+        await WriteAddressFileWithRetriesAsync(addressFilePath, serverAddresses.Single());
         await app.WaitForShutdownAsync();
+
+        static async Task WriteAddressFileWithRetriesAsync(string addressFilePath, string value)
+        {
+            const int maxAttempts = 5;
+            string temporaryAddressFilePath = $"{addressFilePath}.tmp";
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    await File.WriteAllTextAsync(temporaryAddressFilePath, value);
+                    File.Move(temporaryAddressFilePath, addressFilePath);
+                    return;
+                }
+                catch (IOException) when (attempt < maxAttempts)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt));
+                }
+            }
+        }
 
         public sealed class OpenIdConnectSignOutState
         {
@@ -302,10 +321,16 @@ public class EntraIdLogoutRuntimeTests
 
             if (File.Exists(addressFilePath))
             {
-                string serverAddress = await File.ReadAllTextAsync(addressFilePath);
-                if (!string.IsNullOrWhiteSpace(serverAddress))
+                try
                 {
-                    return serverAddress;
+                    string serverAddress = await File.ReadAllTextAsync(addressFilePath);
+                    if (!string.IsNullOrWhiteSpace(serverAddress))
+                    {
+                        return serverAddress;
+                    }
+                }
+                catch (IOException)
+                {
                 }
             }
 

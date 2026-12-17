@@ -110,28 +110,20 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
         }
 
         [Theory]
-        [InlineData(true, true, true, "evaluated.json")]
-        [InlineData(false, true, true, "custom/project.assets.json")]
-        [InlineData(false, false, true, "obj/project.assets.json")]
-        [InlineData(false, false, false, "evaluated.json")]
-        public void SelectProjectAssetsFileUsesFirstExistingPath(
-            bool evaluatedExists, bool extensionsAssetsExist, bool defaultAssetsExist, string expected)
+        [InlineData(true, true, "evaluated.json")]
+        [InlineData(false, true, "evaluated.json")]
+        [InlineData(false, false, "evaluated.json")]
+        public void SelectProjectAssetsFileReturnsResolvedPathWithoutFallingBack(
+            bool evaluatedExists, bool defaultAssetsExist, string expected)
         {
             var directory = Directory.CreateTempSubdirectory();
             try
             {
                 var project = new CommonProjectContext { ProjectFullPath = Path.Combine(directory.FullName, "Test.csproj") };
                 var evaluatedAssetsFile = Path.Combine(directory.FullName, "evaluated.json");
-                var extensionsPath = Path.Combine(directory.FullName, "custom");
                 if (evaluatedExists)
                 {
                     File.WriteAllText(evaluatedAssetsFile, "{}");
-                }
-
-                if (extensionsAssetsExist)
-                {
-                    Directory.CreateDirectory(extensionsPath);
-                    File.WriteAllText(Path.Combine(extensionsPath, "project.assets.json"), "{}");
                 }
 
                 if (defaultAssetsExist)
@@ -140,9 +132,48 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
                     File.WriteAllText(Path.Combine(directory.FullName, "obj", "project.assets.json"), "{}");
                 }
 
-                var selected = ProjectModelHelper.SelectProjectAssetsFile(project, extensionsPath, evaluatedAssetsFile, new ConsoleLogger());
+                var selected = ProjectModelHelper.SelectProjectAssetsFile(project, evaluatedAssetsFile, new ConsoleLogger());
 
                 Assert.Equal(Path.GetFullPath(expected, directory.FullName), selected);
+            }
+            finally
+            {
+                directory.Delete(recursive: true);
+            }
+        }
+
+        [Fact]
+        public void PreparePackageDependenciesIgnoresStaleObjAssetsWhenCustomAssetsFileIsMissing()
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            try
+            {
+                var project = new CommonProjectContext
+                {
+                    ProjectFullPath = Path.Combine(directory.FullName, "Test.csproj"),
+                    TargetFramework = "net11.0",
+                    TargetFrameworkMoniker = ".NETCoreApp,Version=v11.0",
+                    CompilationAssemblies = Array.Empty<ResolvedReference>(),
+                    PackageDependencies = Array.Empty<DependencyDescription>()
+                };
+                var staleAssetsFile = ProjectModelHelper.GetProjectAssetsFile(project);
+                Directory.CreateDirectory(Path.GetDirectoryName(staleAssetsFile));
+                var packageFolders = JsonConvert.SerializeObject(new Dictionary<string, object>
+                {
+                    [directory.FullName] = new { }
+                });
+                File.WriteAllText(staleAssetsFile, $$"""
+                    {
+                      "targets": { "net11.0": { "Stale.Package/1.0.0": { "type": "package" } } },
+                      "packageFolders": {{packageFolders}}
+                    }
+                    """);
+                var customAssetsFile = Path.Combine(directory.FullName, "custom", "project.assets.json");
+
+                var result = project.PreparePackageDependencies(() => ProjectModelHelper.SelectProjectAssetsFile(
+                    project, customAssetsFile, new ConsoleLogger()));
+
+                Assert.Empty(result.PackageDependencies);
             }
             finally
             {
@@ -183,7 +214,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public void PreparePackageDependenciesReadsFallbackAssetsWhenIncomingPackagesAreMissing(bool useNull)
+        public void PreparePackageDependenciesReadsResolvedAssetsWhenIncomingPackagesAreMissing(bool useNull)
         {
             var directory = Directory.CreateTempSubdirectory();
             try
@@ -210,7 +241,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
                     """);
 
                 var result = project.PreparePackageDependencies(() => ProjectModelHelper.SelectProjectAssetsFile(
-                    project, Path.Combine(directory.FullName, "custom"), Path.Combine(directory.FullName, "missing.json"), new ConsoleLogger()));
+                    project, assetsFile, new ConsoleLogger()));
 
                 Assert.Equal("Fallback.Package", Assert.Single(result.PackageDependencies).Name);
             }

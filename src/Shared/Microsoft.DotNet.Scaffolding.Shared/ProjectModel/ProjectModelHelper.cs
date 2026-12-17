@@ -35,32 +35,18 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
             return string.Empty;
         }
 
-        internal static string SelectProjectAssetsFile(IProjectContext projectInformation, string extensionsPath, string assetsFile, ILogger logger)
+        // assetsFile already falls back to obj/project.assets.json when MSBuild could not resolve a path (see ResolveProjectPaths),
+        // so a missing file here means the current restore output is missing; never substitute another, possibly stale, file.
+        internal static string SelectProjectAssetsFile(IProjectContext projectInformation, string assetsFile, ILogger logger)
         {
-            string selectedPath = assetsFile;
-            if (!File.Exists(selectedPath))
+            if (!File.Exists(assetsFile))
             {
-                string extensionsAssetsFile = string.IsNullOrEmpty(extensionsPath)
-                    ? null
-                    : Path.Combine(extensionsPath, "project.assets.json");
-                string defaultAssetsFile = GetProjectAssetsFile(projectInformation);
-                if (File.Exists(extensionsAssetsFile))
-                {
-                    selectedPath = extensionsAssetsFile;
-                }
-                else if (File.Exists(defaultAssetsFile))
-                {
-                    selectedPath = defaultAssetsFile;
-                }
-                else
-                {
-                    logger.LogMessage($"No assets file found for '{projectInformation.ProjectFullPath}'. Keeping '{assetsFile}'.", LogMessageLevel.Trace);
-                    return assetsFile;
-                }
+                logger.LogMessage($"Assets file '{assetsFile}' for '{projectInformation.ProjectFullPath}' was not found. Run 'dotnet restore' and try again.", LogMessageLevel.Error);
+                return assetsFile;
             }
 
-            logger.LogMessage($"Using assets file '{selectedPath}' for '{projectInformation.ProjectFullPath}'.", LogMessageLevel.Trace);
-            return selectedPath;
+            logger.LogMessage($"Using assets file '{assetsFile}' for '{projectInformation.ProjectFullPath}'.", LogMessageLevel.Trace);
+            return assetsFile;
         }
 
         internal static (string ExtensionsPath, string AssetsFile) ResolveProjectPaths(string projectPath, string msbuildOutput, ILogger logger)

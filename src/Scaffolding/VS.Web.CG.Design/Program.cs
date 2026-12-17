@@ -75,9 +75,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
                         var projectInformation = messageOrchestrator.GetProjectInformation();
                         projectInformation = projectInformation.PreparePackageDependencies(() =>
                         {
-                            var (extensionsPath, projectAssetsFile) = MsBuildProjectContextBuilder.EvaluateProjectPaths(
+                            var (_, projectAssetsFile) = MsBuildProjectContextBuilder.EvaluateProjectPaths(
                                 projectInformation.ProjectFullPath, configuration ?? projectInformation.Configuration, logger, projectInformation.TargetFramework);
-                            return ProjectModelHelper.SelectProjectAssetsFile(projectInformation, extensionsPath, projectAssetsFile, logger);
+                            return ProjectModelHelper.SelectProjectAssetsFile(projectInformation, projectAssetsFile, logger);
                         });
                         projectInformation = projectInformation.CheckNullableVariable();
                         var codeGenArgs = ToolCommandLineHelper.FilterExecutorArguments(args);

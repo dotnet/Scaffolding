@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text.Json;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.Extensions.Internal;
+using Microsoft.Extensions.ProjectModel;
 using Xunit;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
@@ -53,8 +54,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
                     .ToDictionary(attribute => attribute.Key, attribute => attribute.Value.Replace('\\', Path.DirectorySeparatorChar));
             var logger = new ConsoleLogger();
             Assert.NotEqual(projectDirectory, Directory.GetCurrentDirectory());
-            var targetDirectory = Program.GetTargetInstallDirectory(projectPath, "Debug", logger);
-            Assert.True(new TargetInstaller(logger).EnsureTargetImported(projectName, targetDirectory));
+            Assert.True(new TargetInstaller(logger).EnsureTargetImported(projectPath, "Debug", files.Root));
             var importName = $"{projectName}.codegeneration.targets";
             var customDirectory = Path.Combine(projectDirectory, "custom-intermediate");
             Assert.True(File.Exists(Path.Combine(customDirectory, importName)));
@@ -84,47 +84,78 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
         }
 
         [Fact]
-        public void GetTargetInstallDirectoryUsesCustomPathFromOutsideProject()
+        public void TargetInstallationReportsProjectEvaluationDiagnostic()
         {
-            var projectDirectory = Directory.CreateTempSubdirectory();
+            var workingDirectory = Directory.CreateTempSubdirectory();
             try
             {
-                var projectPath = Path.Combine(projectDirectory.FullName, "Test.csproj");
-                File.WriteAllText(projectPath, """
-                    <Project Sdk="Microsoft.NET.Sdk">
-                      <PropertyGroup>
-                        <TargetFramework>net11.0</TargetFramework>
-                      </PropertyGroup>
-                    </Project>
-                    """);
-                File.WriteAllText(Path.Combine(projectDirectory.FullName, "Directory.Build.props"), """
-                    <Project>
-                      <PropertyGroup>
-                        <BaseIntermediateOutputPath>custom-intermediate/</BaseIntermediateOutputPath>
-                        <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
-                      </PropertyGroup>
-                    </Project>
-                    """);
+                var projectPath = Path.Combine(workingDirectory.FullName, "test.csproj");
+                File.WriteAllText(projectPath, "<Project>");
 
-                Assert.NotEqual(projectDirectory.FullName, Directory.GetCurrentDirectory());
-                var targetDirectory = Program.GetTargetInstallDirectory(projectPath, "Debug", new ConsoleLogger());
+                var installer = new TargetInstaller(new ConsoleLogger());
+                var exception = Assert.Throws<InvalidOperationException>(
+                    () => installer.EnsureTargetImported(projectPath, "Debug", workingDirectory.FullName));
 
-                Assert.Equal(Path.Combine(projectDirectory.FullName, "custom-intermediate"), Path.TrimEndingDirectorySeparator(targetDirectory));
+                Assert.Contains("MSB4025", exception.Message);
             }
             finally
             {
-                projectDirectory.Delete(recursive: true);
+                workingDirectory.Delete(recursive: true);
             }
         }
 
         [Fact]
-        public void TestTargetInstallation()
+        public void TargetInstallationUsesProjectExtensionsPath()
         {
-            var installer = new TargetInstaller(new ConsoleLogger());
-            var targetLocation = Path.Combine(Path.GetTempPath(), new Guid().ToString());
-            installer.EnsureTargetImported("test.csproj", targetLocation);
-            var expectedFilePath = Path.Combine(targetLocation, "test.csproj.codegeneration.targets");
-            Assert.True(File.Exists(expectedFilePath));
+            var workingDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            var projectDirectory = Path.Combine(workingDirectory, "src", "app");
+            Directory.CreateDirectory(projectDirectory);
+
+            try
+            {
+                Directory.CreateDirectory(workingDirectory);
+                var projectPath = Path.Combine(projectDirectory, "test.csproj");
+                File.WriteAllText(
+                    projectPath,
+                    "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
+                File.WriteAllText(
+                    Path.Combine(workingDirectory, "Directory.Build.props"),
+                    "<Project><PropertyGroup><UseArtifactsOutput>true</UseArtifactsOutput><ArtifactsPath>$(MSBuildStartupDirectory)/artifacts</ArtifactsPath></PropertyGroup></Project>");
+
+                var installer = new TargetInstaller(new ConsoleLogger());
+                installer.EnsureTargetImported(projectPath, "Debug", workingDirectory);
+
+                var expectedFilePath = Path.Combine(
+                    workingDirectory,
+                    "artifacts",
+                    "obj",
+                    "test",
+                    "test.csproj.codegeneration.targets");
+                Assert.True(File.Exists(expectedFilePath));
+                Assert.False(File.Exists(Path.Combine(projectDirectory, "artifacts", "obj", "test", "test.csproj.codegeneration.targets")));
+
+                var targetsLocation = Path.Combine(workingDirectory, "targets");
+                var buildDirectory = Path.Combine(targetsLocation, "build");
+                Directory.CreateDirectory(buildDirectory);
+                var projectContext = System.Security.SecurityElement.Escape(
+                    Newtonsoft.Json.JsonConvert.SerializeObject(new { ProjectFullPath = projectPath }));
+                File.WriteAllText(
+                    Path.Combine(buildDirectory, "microsoft.visualstudio.web.codegeneration.tools.targets"),
+                    "<Project><Target Name=\"EvaluateProjectInfoForCodeGeneration\">" +
+                    $"<WriteLinesToFile File=\"$(OutputFile)\" Lines=\"{projectContext}\" Overwrite=\"true\" />" +
+                    "</Target></Project>");
+                var context = new MsBuildProjectContextBuilder(
+                    projectPath,
+                    targetsLocation,
+                    "Debug",
+                    workingDirectory).Build();
+
+                Assert.Equal(projectPath, context.ProjectFullPath);
+            }
+            finally
+            {
+                Directory.Delete(workingDirectory, recursive: true);
+            }
         }
     }
 }

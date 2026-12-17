@@ -18,17 +18,20 @@ internal class DocumentBuilder
     private readonly ILogger _consoleLogger;
     private readonly Document _document;
     private readonly IList<string> _options;
+    private readonly string? _dbContextNamespace;
 
     public DocumentBuilder(
         Document document,
         CodeFile codeFile,
         IList<string> options,
-        ILogger consoleLogger)
+        ILogger consoleLogger,
+        string? dbContextNamespace = null)
     {
         _document = document ?? throw new ArgumentNullException(nameof(document));
         _codeFile = codeFile ?? throw new ArgumentNullException(nameof(codeFile));
         _options = options ?? [];
         _consoleLogger = consoleLogger ?? throw new ArgumentNullException(nameof(consoleLogger));
+        _dbContextNamespace = dbContextNamespace;
     }
 
     public async Task<Document> RunAsync()
@@ -96,7 +99,7 @@ internal class DocumentBuilder
                 var mainMethod = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                     .FirstOrDefault(n => ProjectModifierHelper.Main.Equals(n.Identifier.ToString(), StringComparison.OrdinalIgnoreCase));
                 if (mainMethod != null
-                    && ApplyChangesToMethod(mainMethod.Body, filteredChanges, _codeFile.FileName, output, semanticModel) is BlockSyntax updatedBody)
+                    && ApplyChangesToMethod(mainMethod.Body, filteredChanges, _codeFile.FileName, output, semanticModel, _dbContextNamespace) is BlockSyntax updatedBody)
                 {
                     var updatedMethod = mainMethod.WithBody(updatedBody);
                     return AddUsings(root.ReplaceNode(mainMethod, updatedMethod), options);
@@ -104,7 +107,7 @@ internal class DocumentBuilder
             }
             else if (root.Members.Any(node => node.IsKind(SyntaxKind.GlobalStatement)))
             {
-                var updatedRoot = ApplyChangesToMethod(root, filteredChanges, _codeFile.FileName, output, semanticModel) as CompilationUnitSyntax;
+                var updatedRoot = ApplyChangesToMethod(root, filteredChanges, _codeFile.FileName, output, semanticModel, _dbContextNamespace) as CompilationUnitSyntax;
                 return AddUsings(updatedRoot ?? root, options);
             }
 
@@ -301,7 +304,7 @@ internal class DocumentBuilder
         return originalMethod;
     }
 
-    internal static SyntaxNode? ApplyChangesToMethod(SyntaxNode? root, CodeSnippet[]? filteredChanges, string? fileName = null, StringBuilder? output = null, SemanticModel? semanticModel = null)
+    internal static SyntaxNode? ApplyChangesToMethod(SyntaxNode? root, CodeSnippet[]? filteredChanges, string? fileName = null, StringBuilder? output = null, SemanticModel? semanticModel = null, string? dbContextNamespace = null)
     {
         if (root is null)
         {
@@ -320,7 +323,7 @@ internal class DocumentBuilder
         {
             foreach (var change in filteredChanges)
             {
-                if (FindAspireDbContextRegistration(statements, change.Block, semanticModel) is { } registration)
+                if (FindAspireDbContextRegistration(statements, change.Block, semanticModel, dbContextNamespace) is { } registration)
                 {
                     registrations[change] = registration;
                 }
@@ -461,7 +464,7 @@ internal class DocumentBuilder
         return updatedMethod ?? originalMethod;
     }
 
-    private static SyntaxNode? FindAspireDbContextRegistration(IEnumerable<SyntaxNode> statements, string? block, SemanticModel semanticModel)
+    private static SyntaxNode? FindAspireDbContextRegistration(IEnumerable<SyntaxNode> statements, string? block, SemanticModel semanticModel, string? dbContextNamespace)
     {
         if (string.IsNullOrEmpty(block) || SyntaxFactory.ParseExpression(block) is not InvocationExpressionSyntax
             {
@@ -473,6 +476,12 @@ internal class DocumentBuilder
             } || registration.TypeArgumentList.Arguments.Count != 1)
         {
             return null;
+        }
+
+        var targetType = registration.TypeArgumentList.Arguments[0];
+        if (!string.IsNullOrEmpty(dbContextNamespace) && targetType is IdentifierNameSyntax)
+        {
+            targetType = SyntaxFactory.ParseTypeName($"global::{dbContextNamespace}.{targetType}");
         }
 
         return statements.FirstOrDefault(node =>
@@ -494,7 +503,7 @@ internal class DocumentBuilder
                 ("AddSqlServerDbContext", "Aspire.Microsoft.EntityFrameworkCore.SqlServer") &&
             method.TypeArguments[0].TypeKind != TypeKind.Error &&
             SymbolEqualityComparer.Default.Equals(method.TypeArguments[0],
-                semanticModel.GetSpeculativeTypeInfo(invocation.SpanStart, registration.TypeArgumentList.Arguments[0],
+                semanticModel.GetSpeculativeTypeInfo(invocation.SpanStart, targetType,
                     SpeculativeBindingOption.BindAsTypeOrNamespace).Type));
     }
 

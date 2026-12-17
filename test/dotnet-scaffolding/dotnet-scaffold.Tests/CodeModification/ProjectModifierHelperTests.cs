@@ -20,10 +20,11 @@ public class ProjectModifierHelperTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void IdentityRecipe_PreservesIdentityAndOnlyAddsConnectionLookupWhenNeeded(bool useAspire)
+    [InlineData(true, false)]
+    public void IdentityRecipe_PreservesIdentityAndOnlyAddsConnectionLookupWhenNeeded(bool useAspire, bool importContextNamespace = true)
     {
-        var existing = useAspire ? "builder.AddNpgsqlDbContext<AppDbContext>(\"db\");" : "";
-        var (root, model) = CreateAspireProgram(existing);
+        var existing = useAspire ? "builder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");" : "";
+        var (root, model) = CreateAspireProgram(existing, importContextNamespace);
         var updated = DocumentBuilder.ApplyChangesToMethod(root,
         [
             new CodeSnippet
@@ -42,7 +43,7 @@ public class ProjectModifierHelperTests
                 InsertAfter = "builder.Services.AddDbContext",
                 Block = "builder.Services.AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()"
             }
-        ], semanticModel: model)!.ToFullString();
+        ], semanticModel: model, dbContextNamespace: "Data")!.ToFullString();
 
         Assert.Contains("AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()", updated);
         Assert.Equal(!useAspire, updated.Contains("GetConnectionString("));
@@ -78,7 +79,7 @@ public class ProjectModifierHelperTests
             }
         }
 
-        private static (CompilationUnitSyntax Root, SemanticModel Model) CreateAspireProgram(string registration)
+        private static (CompilationUnitSyntax Root, SemanticModel Model) CreateAspireProgram(string registration, bool importContextNamespace = true)
         {
             var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
             var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
@@ -99,7 +100,7 @@ public class ProjectModifierHelperTests
 
             var tree = CSharpSyntaxTree.ParseText($$"""
                 using Microsoft.Extensions.Hosting;
-                using Data;
+                {{(importContextNamespace ? "using Data;" : "")}}
                 using ContextAlias = Data.AppDbContext;
                 var builder = WebApplication.CreateBuilder(args);
                 {{registration}}

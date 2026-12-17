@@ -74,12 +74,14 @@ public class CodeModificationStep : ScaffoldStep
 
         //replace all "variables" provided in 'CodeModifierProperties' in the 'CodeModifierConfig'
         codeModifierConfig.EditCodeModifierConfig(CodeModifierProperties);
+        CodeModifierProperties.TryGetValue("$(DbContextNamespace)", out var dbContextNamespace);
         var projectModifier = new ProjectModifier(
             ProjectPath,
             codeService,
             _logger,
             codeModifierConfig,
-            CodeChangeOptions);
+            CodeChangeOptions,
+            dbContextNamespace);
 
         string projectName = Path.GetFileNameWithoutExtension(ProjectPath);
         _logger.LogInformation($"Updating project '{projectName}'...");

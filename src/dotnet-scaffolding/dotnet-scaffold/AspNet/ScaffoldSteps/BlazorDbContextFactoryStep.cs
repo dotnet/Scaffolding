@@ -10,6 +10,7 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps.Settings;
 using Microsoft.Extensions.Logging;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Constants = Microsoft.DotNet.Scaffolding.Internal.Constants;
 
@@ -112,17 +113,6 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             return Warn("Program.cs is not a C# compilation unit.");
         }
 
-        if (!root.Usings.Any(usingDirective => usingDirective.Alias is null &&
-            !usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) &&
-            usingDirective.Name?.ToString() == "Microsoft.EntityFrameworkCore"))
-        {
-            root = root.AddUsings(SyntaxFactory.UsingDirective(SyntaxFactory.ParseName("Microsoft.EntityFrameworkCore"))
-                .NormalizeWhitespace()
-                .WithTrailingTrivia(SyntaxFactory.EndOfLine(Environment.NewLine)));
-            document = document.WithSyntaxRoot(root);
-        }
-
-        root = (CompilationUnitSyntax)(await document.GetSyntaxRootAsync(cancellationToken))!;
         var semanticModel = await document.GetSemanticModelAsync(cancellationToken);
         if (semanticModel is null)
         {
@@ -177,12 +167,8 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             return Warn("The Build call is not in unconditional application startup code.");
         }
 
-        var conditionalDirectives = root.DescendantTrivia().Select(trivia => trivia.GetStructure())
-            .Where(directive => directive is IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax)
-            .Cast<DirectiveTriviaSyntax>().ToArray();
-        bool IsInsideConditionalDirective(SyntaxNode statement) => conditionalDirectives.Any(directive =>
-            directive.SpanStart < statement.SpanStart &&
-            directive.GetRelatedDirectives().OfType<EndIfDirectiveTriviaSyntax>().All(endIf => endIf.SpanStart > statement.SpanStart));
+        var conditionalDirectives = GetConditionalDirectives(root);
+        bool IsInsideConditionalDirective(SyntaxNode statement) => IsInConditionalRegion(conditionalDirectives, statement);
         if (IsInsideConditionalDirective(buildStatement))
         {
             return Warn($"The {builderName}.Build() call is inside a conditional compilation region.");
@@ -329,6 +315,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         }
 
         List<StatementSyntax> additions = [];
+        var generatesProviderOptions = false;
         if (factories.Length == 0)
         {
             // Existing AddDbContext options can depend on scoped services. Reuse those options
@@ -360,6 +347,7 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
                 additions.Add(SyntaxFactory.ParseStatement($"var {connectionName} = {connectionArgument.Expression};"));
                 providerCall = providerCall.ReplaceNode(connectionArgument.Expression, SyntaxFactory.IdentifierName(connectionName));
                 arguments = $"options => options.{providerCall}";
+                generatesProviderOptions = true;
             }
 
             var factory = SyntaxFactory.ParseStatement(
@@ -371,6 +359,8 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         {
             additions.Add(SyntaxFactory.ParseStatement($"{builderName}.Services.AddQuickGridEntityFrameworkAdapter();"));
         }
+
+        var generated = new SyntaxAnnotation();
 
         // Keep the Build statement's directives/comments exactly once by moving them to the first
         // added statement, so the additions are placed after any #endif/#endregion. The other statements
@@ -386,12 +376,81 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
             (index == 0 || IsSpacing(buildTrivia[index - 1]))));
         additions = additions.Select((statement, index) => statement.NormalizeWhitespace()
             .WithLeadingTrivia(index == 0 ? buildTrivia : spacing)
-            .WithTrailingTrivia(SyntaxFactory.EndOfLine(Environment.NewLine))).ToList();
+            .WithTrailingTrivia(SyntaxFactory.EndOfLine(Environment.NewLine))
+            .WithAdditionalAnnotations(generated)).ToList();
         root = buildStatement.Parent is GlobalStatementSyntax globalStatement
             ? root.ReplaceNode(globalStatement,
                 additions.Select(SyntaxFactory.GlobalStatement).Append(globalStatement.WithLeadingTrivia(spacing)))
             : root.ReplaceNode(buildStatement, additions.Append(buildStatement.WithLeadingTrivia(spacing)));
         var updated = document.WithSyntaxRoot(root);
+
+        // Generated calls are extension methods, so each needs an unconditional import (or a global one) to compile in every configuration.
+        IEnumerable<ExpressionSyntax> GeneratedExpressions(SyntaxNode currentRoot) =>
+            currentRoot.GetAnnotatedNodes(generated).OfType<ExpressionStatementSyntax>().Select(statement => statement.Expression);
+        var requiredImports = new List<(string Namespace, Func<SyntaxNode, SemanticModel, bool> IsUnresolved)>
+        {
+            ("Microsoft.Extensions.DependencyInjection", (currentRoot, model) => GeneratedExpressions(currentRoot)
+                .OfType<InvocationExpressionSyntax>().Any(call => model.GetSymbolInfo(call, cancellationToken).Symbol is not IMethodSymbol))
+        };
+        if (generatesProviderOptions)
+        {
+            requiredImports.Add(("Microsoft.EntityFrameworkCore", (currentRoot, model) => GeneratedExpressions(currentRoot)
+                .SelectMany(expression => expression.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                .Any(call => call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax { Identifier.ValueText: "options" } } &&
+                    model.GetSymbolInfo(call, cancellationToken).Symbol is null)));
+        }
+
+        foreach (var (importName, isUnresolved) in requiredImports)
+        {
+            var currentRoot = (CompilationUnitSyntax)(await updated.GetSyntaxRootAsync(cancellationToken))!;
+            var imports = currentRoot.Usings.Where(usingDirective => usingDirective.Alias is null &&
+                !usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword) &&
+                usingDirective.Name?.WithoutTrivia().ToString() == importName).ToArray();
+            var currentDirectives = GetConditionalDirectives(currentRoot);
+            if (imports.Any(usingDirective => !IsInConditionalRegion(currentDirectives, usingDirective)))
+            {
+                continue;
+            }
+
+            // An unconditional import would duplicate a conditional one in another configuration (CS0105),
+            // including one in an inactive #if branch, which isn't parsed, so detect that by text.
+            const string ManualImportGuidance = " Move or replace the conditional 'using {0};' with an unconditional import outside any #if region (do not add a second copy, which causes CS0105), and keep the registrations before Build().";
+            var inactiveImport = new Regex(@"^\s*(global\s+)?using\s+" + string.Join(@"\s*\.\s*", importName.Split('.').Select(Regex.Escape)) + @"\s*;",
+                RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            if (imports.Length != 0 || currentRoot.DescendantTrivia().Any(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia) &&
+                inactiveImport.IsMatch(trivia.ToString())))
+            {
+                return Warn($"Cannot safely add 'using {importName};' because it is imported conditionally." +
+                    string.Format(ManualImportGuidance, importName), reuseExistingOptions: null);
+            }
+
+            // A conditional static import only resolves the calls in some configurations, so it can't prove availability.
+            var currentModel = await updated.GetSemanticModelAsync(cancellationToken);
+            var staticImports = currentRoot.Usings.Where(usingDirective => usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword)).ToArray();
+            var anyConditionalStatic = staticImports.Any(usingDirective => IsInConditionalRegion(currentDirectives, usingDirective));
+            if (!anyConditionalStatic && currentModel is not null && !isUnresolved(currentRoot, currentModel))
+            {
+                continue;
+            }
+
+            var withImport = TryAddUsing(currentRoot, importName);
+            if (withImport is null)
+            {
+                return Warn($"Cannot safely add 'using {importName};' to Program.cs." +
+                    string.Format(ManualImportGuidance, importName), reuseExistingOptions: null);
+            }
+
+            updated = updated.WithSyntaxRoot(withImport);
+        }
+
+        var finalRoot = await updated.GetSyntaxRootAsync(cancellationToken);
+        var finalModel = await updated.GetSemanticModelAsync(cancellationToken);
+        if (finalRoot is null || finalModel is null || GeneratedExpressions(finalRoot).OfType<InvocationExpressionSyntax>()
+            .Any(call => finalModel.GetSymbolInfo(call, cancellationToken).Symbol is not IMethodSymbol))
+        {
+            return Warn("The generated registration could not be resolved.", factories.Length != 0 ? null : registrations.Count != 0);
+        }
+
         if (factories.Length == 0)
         {
             var updatedRoot = await updated.GetSyntaxRootAsync(cancellationToken);
@@ -408,6 +467,55 @@ internal sealed class BlazorDbContextFactoryStep(ILogger<BlazorDbContextFactoryS
         }
 
         return updated;
+    }
+
+    private static DirectiveTriviaSyntax[] GetConditionalDirectives(CompilationUnitSyntax root) =>
+        root.DescendantTrivia().Select(trivia => trivia.GetStructure())
+            .Where(directive => directive is IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax)
+            .Cast<DirectiveTriviaSyntax>().ToArray();
+
+    private static bool IsInConditionalRegion(DirectiveTriviaSyntax[] conditionalDirectives, SyntaxNode node) =>
+        conditionalDirectives.Any(directive =>
+            directive.SpanStart < node.SpanStart &&
+            directive.GetRelatedDirectives().OfType<EndIfDirectiveTriviaSyntax>().All(endIf => endIf.SpanStart > node.SpanStart));
+
+    // Adds 'using <name>;' outside any conditional region, keeping leading #define/#undef directives first.
+    // Returns null when no such position can be established.
+    private static CompilationUnitSyntax? TryAddUsing(CompilationUnitSyntax root, string name)
+    {
+        var directives = GetConditionalDirectives(root);
+        var newUsing = SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(name)).NormalizeWhitespace();
+        var unconditional = root.Usings.Where(usingDirective => !IsInConditionalRegion(directives, usingDirective)).ToArray();
+        var anchor = unconditional.LastOrDefault(usingDirective => !usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)) ??
+            (unconditional.Length != 0 && unconditional[^1] == root.Usings[^1] ? unconditional[^1] : null);
+        if (anchor is not null)
+        {
+            return root.WithUsings(root.Usings.Insert(root.Usings.IndexOf(anchor) + 1,
+                newUsing.WithTrailingTrivia(SyntaxFactory.EndOfLine(Environment.NewLine))));
+        }
+
+        if (root.Externs.Count != 0 || root.Usings.Any(usingDirective => usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))
+        {
+            return null;
+        }
+
+        var first = root.GetFirstToken();
+        var leading = first.LeadingTrivia;
+        var lastDefine = leading.ToList().FindLastIndex(trivia =>
+            trivia.IsKind(SyntaxKind.DefineDirectiveTrivia) || trivia.IsKind(SyntaxKind.UndefDirectiveTrivia));
+        // Without #define/#undef, still keep a leading license/comment block above the new using.
+        var headLength = lastDefine >= 0 ? lastDefine + 1 : leading.TakeWhile(trivia =>
+            trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) || trivia.IsKind(SyntaxKind.MultiLineCommentTrivia) ||
+            trivia.IsKind(SyntaxKind.WhitespaceTrivia) || trivia.IsKind(SyntaxKind.EndOfLineTrivia)).Count();
+        var head = leading.Take(headLength).ToList();
+        if (head.Any(trivia => trivia.GetStructure() is IfDirectiveTriviaSyntax or ElifDirectiveTriviaSyntax or ElseDirectiveTriviaSyntax or EndIfDirectiveTriviaSyntax))
+        {
+            return null;
+        }
+
+        root = root.ReplaceToken(first, first.WithLeadingTrivia(leading.Skip(headLength)));
+        return root.WithUsings(root.Usings.Insert(0,
+            newUsing.WithLeadingTrivia(head).WithTrailingTrivia(SyntaxFactory.EndOfLine(Environment.NewLine))));
     }
 
     private static ExpressionSyntax? GetServicesExpression(

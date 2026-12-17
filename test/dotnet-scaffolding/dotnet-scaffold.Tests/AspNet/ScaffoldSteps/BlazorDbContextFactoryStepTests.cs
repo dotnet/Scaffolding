@@ -644,6 +644,249 @@ public class BlazorDbContextFactoryStepTests
         Assert.Equal(text, (await repeated.GetTextAsync()).ToString());
     }
 
+    [Fact]
+    public async Task RegisterFactoryAsync_ImportsDependencyInjectionForExistingQualifiedStaticFactory()
+    {
+        const string registration =
+            "Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions.AddDbContextFactory<MovieContext>(builder.Services);";
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "").WithText(SourceText.From(
+            "using System;\nusing Microsoft.AspNetCore.Builder;\nusing App;\n\n" +
+            $"var builder = WebApplication.CreateBuilder(args);\n{registration}\nvar app = builder.Build();\n"));
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.Contains(registration, text);
+        Assert.Equal(1, CountOf(text, "using Microsoft.Extensions.DependencyInjection;"));
+        Assert.DoesNotContain("using Microsoft.EntityFrameworkCore;", text);
+        var root = (await updated.GetSyntaxRootAsync())!;
+        var semanticModel = (await updated.GetSemanticModelAsync())!;
+        Assert.Single(root.DescendantNodes().OfType<InvocationExpressionSyntax>(), invocation =>
+            semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "AddQuickGridEntityFrameworkAdapter" });
+        Assert.Single(root.DescendantNodes().OfType<InvocationExpressionSyntax>(), invocation =>
+            semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol { Name: "AddDbContextFactory" });
+        await AssertCompilesAsync(text, defineDebug: false);
+
+        var repeated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            updated, "App.MovieContext", """UseSqlServer("Movies")""");
+        Assert.Equal(text, (await repeated.GetTextAsync()).ToString());
+    }
+
+    [Theory]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n#if DEBUG\nusing Microsoft.EntityFrameworkCore;\n#endif\nusing App;\n\n" + StartupBody, false)]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n#if DEBUG\nusing Microsoft.EntityFrameworkCore;\n#endif\nusing App;\n\n" + StartupBody, true)]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\nusing App;\n#if DEBUG\nusing Microsoft.EntityFrameworkCore;\n#endif\n\n" + StartupBody, false)]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\nusing App;\n#if DEBUG\nusing Microsoft.EntityFrameworkCore;\n#endif\n\n" + StartupBody, true)]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.EntityFrameworkCore;\n#if DEBUG\nusing Microsoft.Extensions.DependencyInjection;\n#endif\nusing App;\n\n" + StartupBody, true)]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n#if DEBUG\n  using   Microsoft . EntityFrameworkCore ;\n#endif\nusing App;\n\n" + StartupBody, false)]
+    [InlineData("using System;\nusing Microsoft.AspNetCore.Builder;\nusing Microsoft.Extensions.DependencyInjection;\n#if DEBUG\nglobal using Microsoft.EntityFrameworkCore;\n#endif\nusing App;\n\n" + StartupBody, false)]
+    public async Task RegisterFactoryAsync_WarnsInsteadOfDuplicatingConditionalNamespaceImports(string source, bool defineDebug)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "", preprocessorSymbols: defineDebug ? ["DEBUG"] : null)
+            .WithText(SourceText.From(source));
+        var logger = new Mock<ILogger<BlazorDbContextFactoryStep>>();
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""", logger: logger.Object);
+
+        Assert.Equal(source, (await updated.GetTextAsync()).ToString());
+        var warning = AssertManualWarning(logger,
+            """builder.Services.AddDbContextFactory<App.MovieContext>(options => options.UseSqlServer("Movies"));""");
+        Assert.Contains("imported conditionally", warning);
+        Assert.Contains("Move or replace the conditional 'using ", warning);
+        Assert.Contains("CS0105", warning);
+        Assert.Contains("lifetime: ServiceLifetime.Scoped", warning);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterFactoryAsync_AddsNamespaceImportsWhenOnlyConditionalStaticImportsExist(bool defineDebug)
+    {
+        const string source = "using System;\nusing Microsoft.AspNetCore.Builder;\nusing App;\n#if DEBUG\n" +
+            "using static Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions;\n" +
+            "using static Microsoft.EntityFrameworkCore.SqlServerExtensions;\n#endif\n\n" + StartupBody;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "", preprocessorSymbols: defineDebug ? ["DEBUG"] : null)
+            .WithText(SourceText.From(source));
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.Equal(1, CountOf(text, "using Microsoft.Extensions.DependencyInjection;"));
+        Assert.Equal(1, CountOf(text, "using Microsoft.EntityFrameworkCore;"));
+        Assert.True(text.IndexOf("using Microsoft.EntityFrameworkCore;", StringComparison.Ordinal) <
+            text.IndexOf("#if DEBUG", StringComparison.Ordinal));
+        await AssertCompilesAsync(text, defineDebug: false);
+        await AssertCompilesAsync(text, defineDebug: true);
+
+        var repeated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            updated, "App.MovieContext", """UseSqlServer("Movies")""");
+        Assert.Equal(text, (await repeated.GetTextAsync()).ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RegisterFactoryAsync_UnrelatedUnconditionalStaticImportDoesNotHideConditionalProviderStaticImport(bool defineDebug)
+    {
+        const string source = "using System;\nusing Microsoft.AspNetCore.Builder;\nusing App;\nusing static System.Math;\n#if DEBUG\n" +
+            "using static Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions;\n" +
+            "using static Microsoft.EntityFrameworkCore.SqlServerExtensions;\n#endif\n\n" + StartupBody;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "", preprocessorSymbols: defineDebug ? ["DEBUG"] : null)
+            .WithText(SourceText.From(source));
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.Equal(1, CountOf(text, "using Microsoft.Extensions.DependencyInjection;"));
+        Assert.Equal(1, CountOf(text, "using Microsoft.EntityFrameworkCore;"));
+        Assert.Equal(1, CountOf(text, "using static System.Math;"));
+        await AssertCompilesAsync(text, defineDebug: false);
+        await AssertCompilesAsync(text, defineDebug: true);
+    }
+
+    [Fact]
+    public async Task RegisterFactoryAsync_KeepsUnconditionalStaticImportsWithoutAddingNamespaces()
+    {
+        const string source = "using System;\nusing Microsoft.AspNetCore.Builder;\nusing App;\n" +
+            "using static Microsoft.Extensions.DependencyInjection.EntityFrameworkServiceCollectionExtensions;\n" +
+            "using static Microsoft.EntityFrameworkCore.SqlServerExtensions;\n\n" + StartupBody;
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "").WithText(SourceText.From(source));
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.DoesNotContain("using Microsoft.Extensions.DependencyInjection;", text);
+        Assert.DoesNotContain("using Microsoft.EntityFrameworkCore;", text);
+        Assert.Contains("AddQuickGridEntityFrameworkAdapter", text);
+        await AssertCompilesAsync(text, defineDebug: false);
+    }
+
+    [Fact]
+    public async Task RegisterFactoryAsync_KeepsLeadingLicenseCommentAboveNewImports()
+    {
+        const string header = "// Licensed to the .NET Foundation under one or more agreements.\n// The .NET Foundation licenses this file to you under the MIT license.\n";
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "").WithText(SourceText.From(header + QualifiedProgram));
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.StartsWith(header, text, StringComparison.Ordinal);
+        Assert.Equal(1, CountOf(text, "Licensed to the .NET Foundation"));
+        Assert.True(text.IndexOf("using Microsoft.Extensions.DependencyInjection;", StringComparison.Ordinal) > header.Length - 1);
+        await AssertCompilesAsync(text, defineDebug: false);
+
+        var repeated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            updated, "App.MovieContext", """UseSqlServer("Movies")""");
+        Assert.Equal(text, (await repeated.GetTextAsync()).ToString());
+    }
+
+    [Theory]
+    [InlineData("#define EXTRA\n// header comment\n" + QualifiedProgram, false)]
+    [InlineData("#define EXTRA\n#undef OTHER\n// header comment\n" + QualifiedProgram, true)]
+    public async Task RegisterFactoryAsync_AddsUnconditionalImportsInValidPosition(string source, bool defineDebug)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "", preprocessorSymbols: defineDebug ? ["DEBUG"] : null)
+            .WithText(SourceText.From(source));
+        var logger = new Mock<ILogger<BlazorDbContextFactoryStep>>();
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""", logger: logger.Object);
+        var text = (await updated.GetTextAsync()).ToString();
+
+        Assert.NotEqual(source, text);
+        Assert.DoesNotContain(logger.Invocations, invocation =>
+            invocation.Method.Name == nameof(ILogger.Log) && Equals(invocation.Arguments[0], LogLevel.Warning));
+        foreach (var directive in new[] { "#define EXTRA", "#undef OTHER", "#if DEBUG", "#endif", "// header comment" })
+        {
+            Assert.Equal(CountOf(source, directive), CountOf(text, directive));
+        }
+
+        if (source.StartsWith("#define", StringComparison.Ordinal))
+        {
+            Assert.True(text.IndexOf("#define EXTRA", StringComparison.Ordinal) < text.IndexOf("using ", StringComparison.Ordinal));
+            if (source.Contains("#undef", StringComparison.Ordinal))
+            {
+                Assert.True(text.IndexOf("#undef OTHER", StringComparison.Ordinal) < text.IndexOf("using ", StringComparison.Ordinal));
+            }
+        }
+
+        var root = (await updated.GetSyntaxRootAsync())!;
+        Assert.Single(root.DescendantNodes().OfType<InvocationExpressionSyntax>(), invocation =>
+            invocation.Expression.ToString() == "builder.Services.AddQuickGridEntityFrameworkAdapter");
+        Assert.Single(root.DescendantNodes().OfType<InvocationExpressionSyntax>(), invocation =>
+            invocation.Expression.ToString().StartsWith("builder.Services.AddDbContextFactory<", StringComparison.Ordinal));
+        await AssertCompilesAsync(text, defineDebug: false);
+        await AssertCompilesAsync(text, defineDebug: true);
+
+        var repeated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            updated, "App.MovieContext", """UseSqlServer("Movies")""");
+        Assert.Equal(text, (await repeated.GetTextAsync()).ToString());
+    }
+
+    [Fact]
+    public async Task RegisterFactoryAsync_WarnsWhenImportCannotBeAddedOutsideConditionalDirectives()
+    {
+        using var workspace = new AdhocWorkspace();
+        var source = "#if DEBUG\n#define EXTRA\n#endif\n" + QualifiedProgram;
+        var document = CreateDocument(workspace, "", preprocessorSymbols: ["DEBUG"]).WithText(SourceText.From(source));
+        var logger = new Mock<ILogger<BlazorDbContextFactoryStep>>();
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""", logger: logger.Object);
+
+        Assert.Equal(source, (await updated.GetTextAsync()).ToString());
+        var warning = AssertManualWarning(logger,
+            """builder.Services.AddDbContextFactory<App.MovieContext>(options => options.UseSqlServer("Movies"));""");
+        Assert.Contains("Cannot safely add 'using", warning);
+    }
+
+    [Fact]
+    public async Task RegisterFactoryAsync_DoesNotAddImportsWhenNothingIsGenerated()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace,
+            "builder.Services.AddDbContextFactory<MovieContext>();\nbuilder.Services.AddQuickGridEntityFrameworkAdapter();");
+        var source = (await document.GetTextAsync()).ToString();
+
+        var updated = await BlazorDbContextFactoryStep.RegisterFactoryAsync(
+            document, "App.MovieContext", """UseSqlServer("Movies")""");
+
+        Assert.Equal(source, (await updated.GetTextAsync()).ToString());
+    }
+
+    private const string StartupBody = "var builder = WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n";
+
+    private const string QualifiedProgram =
+        "var builder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(args);\nvar app = builder.Build();\n";
+
+    private static int CountOf(string text, string value) => text.Split(value).Length - 1;
+
+    private static async Task AssertCompilesAsync(string text, bool defineDebug)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateDocument(workspace, "", preprocessorSymbols: defineDebug ? ["DEBUG"] : null)
+            .WithText(SourceText.From(text));
+        var options = ((CSharpCompilationOptions)document.Project.CompilationOptions!)
+            .WithGeneralDiagnosticOption(ReportDiagnostic.Error);
+        var compilation = await document.Project.WithCompilationOptions(options).GetCompilationAsync();
+        var diagnostics = compilation!.GetDiagnostics();
+        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.Id == "CS0105");
+        Assert.Empty(diagnostics.Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
     private static string AssertManualWarning(Mock<ILogger<BlazorDbContextFactoryStep>> logger, string manualLine)
     {
         var warning = Assert.Single(logger.Invocations, invocation =>

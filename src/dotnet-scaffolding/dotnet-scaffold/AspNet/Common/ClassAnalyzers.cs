@@ -164,13 +164,23 @@ internal static class ClassAnalyzers
     }
 
     /// <summary>
-    /// Finds reference navigations on the model that are paired with a single scalar foreign key property,
+    /// Finds reference navigations on the model that are paired with a single bindable scalar foreign key property,
     /// using [ForeignKey] attributes or EF Core naming conventions.
     /// </summary>
+    /// <remarks>
+    /// Fluent API configuration is read with the semantic model, limited to configuration EF Core applies to the selected
+    /// DbContext: its OnModelCreating, inherited OnModelCreating methods reached through an unconditional
+    /// base.OnModelCreating call, and IEntityTypeConfiguration&lt;T&gt; instances applied there with ApplyConfiguration(new T()).
+    /// Configuration that cannot be traced (ApplyConfigurationsFromAssembly, [EntityTypeConfiguration], helper or extension
+    /// methods receiving builders, delegates that are not lambdas, virtual Configure implementations, configuration from
+    /// other assemblies, unresolved symbols, or a compilation that does not contain the DbContext)
+    /// suppresses every dropdown, so the output matches a model without foreign key support.
+    /// </remarks>
     /// <param name="modelInfo">The model information whose properties are analyzed.</param>
-    /// <param name="dbContextSymbol">The existing DbContext symbol used to resolve principal entity sets, or null.</param>
+    /// <param name="dbContextSymbol">The existing DbContext symbol used to resolve principal entity sets and configuration, or null.</param>
+    /// <param name="compilation">The project compilation that contains the DbContext and its configuration, or null.</param>
     /// <returns>The foreign key navigations found on the model.</returns>
-    internal static List<ForeignKeyNavigationInfo> GetForeignKeyNavigations(ModelInfo modelInfo, ISymbol? dbContextSymbol)
+    internal static List<ForeignKeyNavigationInfo> GetForeignKeyNavigations(ModelInfo modelInfo, ISymbol? dbContextSymbol, Compilation? compilation = null)
     {
         var navigations = new List<ForeignKeyNavigationInfo>();
         var modelProperties = modelInfo.ModelProperties;
@@ -179,21 +189,33 @@ internal static class ClassAnalyzers
             return navigations;
         }
 
-        foreach (var navigationProperty in modelProperties)
+        var candidates = new List<(IPropertySymbol Navigation, INamedTypeSymbol Principal)>();
+        foreach (var property in modelProperties)
         {
-            // Reference navigations only; strings, value types and collections are skipped.
-            if (navigationProperty.Type is not INamedTypeSymbol principalType ||
-                principalType.TypeKind != TypeKind.Class ||
-                principalType.SpecialType != SpecialType.None ||
-                principalType.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
-                HasAttribute(navigationProperty, "NotMappedAttribute") ||
-                principalType.GetAttributes().Any(a => a.AttributeClass?.Name is "NotMappedAttribute" or "OwnedAttribute"))
+            if (GetNavigationPrincipalType(property) is INamedTypeSymbol principal)
             {
-                continue;
+                candidates.Add((property, principal));
             }
+        }
 
-            // A readable fluent HasKey overrides attribute/convention keys. Composite or conflicting
-            // fluent keys, multiple [Key] properties and class-level [PrimaryKey] are not supported.
+        if (candidates.Count == 0)
+        {
+            return navigations;
+        }
+
+        var configuration = ModelConfiguration.Create(
+            dbContextSymbol as INamedTypeSymbol,
+            compilation,
+            candidates.SelectMany(candidate => new[] { candidate.Navigation.ContainingType, candidate.Principal }));
+        if (configuration.IsUnresolved)
+        {
+            return navigations;
+        }
+
+        var foreignKeyClaims = GetForeignKeyClaims(modelProperties);
+        foreach (var (navigationProperty, principalType) in candidates)
+        {
+            // Multiple [Key] properties and class-level [PrimaryKey] are not supported.
             var principalProperties = new List<IPropertySymbol>();
             for (INamedTypeSymbol? type = principalType; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
             {
@@ -212,26 +234,22 @@ internal static class ClassAnalyzers
                     !p.IsStatic && string.Equals(p.Name, "Id", StringComparison.OrdinalIgnoreCase)) ??
                 principalProperties.FirstOrDefault(p =>
                     !p.IsStatic && string.Equals(p.Name, $"{principalType.Name}Id", StringComparison.OrdinalIgnoreCase));
-            var configurationMethods = GetModelConfigurationMethods(dbContextSymbol, navigationProperty.ContainingType, principalType).ToList();
-            var configuredKeys = configurationMethods
-                .SelectMany(method => method.Syntax.DescendantNodes().OfType<InvocationExpressionSyntax>()
-                    .Where(invocation => GetInvocationName(invocation)?.Identifier.ValueText == "HasKey")
-                    .Select(invocation => (Invocation: invocation, Entity: GetChainEntityType(invocation, method.Symbol, navigationProperty.ContainingType, principalType))))
-                .ToList();
-            if (configuredKeys.Any(key => key.Entity is null))
-            {
-                continue;
-            }
 
-            var principalKeys = configuredKeys.Where(key => SymbolEqualityComparer.Default.Equals(key.Entity, principalType)).ToList();
-            if (principalKeys.Count > 0)
+            // A fluent HasKey overrides attribute/convention keys only when exactly one certain call configures a single
+            // existing property on the principal itself. HasNoKey, composite, unreadable, conflicting, conditional,
+            // possibly-unapplied or untraceable key configuration for the principal (or its hierarchy) suppresses the dropdown.
+            var keyCalls = configuration.Calls.Where(call => call.Name is "HasKey" or "HasNoKey" &&
+                (call.Entity is null || IsRelatedType(call.Entity, principalType))).ToList();
+            if (keyCalls.Count > 0)
             {
-                if (principalKeys.Count != 1)
+                var keyCall = keyCalls[0];
+                if (keyCalls.Count != 1 || keyCall.Name != "HasKey" || !keyCall.IsCertain ||
+                    !SymbolEqualityComparer.Default.Equals(keyCall.Entity, principalType))
                 {
                     continue;
                 }
 
-                string? configuredKeyName = GetSingleForeignKeyName(principalKeys[0].Invocation);
+                string? configuredKeyName = GetSingleForeignKeyName(keyCall.Invocation);
                 principalKeyProperty = principalProperties.FirstOrDefault(p =>
                     !p.IsStatic && string.Equals(p.Name, configuredKeyName, StringComparison.Ordinal));
             }
@@ -242,13 +260,13 @@ internal static class ClassAnalyzers
             }
 
             string principalKeyName = principalKeyProperty.Name;
-            var foreignKeyProperty = FindForeignKeyProperty(navigationProperty, principalType, principalKeyName, modelProperties);
+            var foreignKeyProperty = FindForeignKeyProperty(navigationProperty, principalType, principalKeyName, modelProperties, foreignKeyClaims);
             // Skip FKs that cannot target the principal primary key (e.g. alternate keys); int? matches int.
             if (foreignKeyProperty is null ||
+                !IsBindableForeignKey(foreignKeyProperty) ||
                 !SymbolEqualityComparer.Default.Equals(GetNonNullableType(foreignKeyProperty.Type), GetNonNullableType(principalKeyProperty.Type)) ||
                 string.Equals(foreignKeyProperty.Name, modelInfo.PrimaryKeyName, StringComparison.OrdinalIgnoreCase) ||
-                navigations.Any(n => string.Equals(n.ForeignKeyPropertyName, foreignKeyProperty.Name, StringComparison.Ordinal)) ||
-                HasBlockingRelationshipConfiguration(configurationMethods, principalType, navigationProperty, foreignKeyProperty.Name))
+                HasBlockingRelationshipConfiguration(configuration.Calls, principalType, navigationProperty, foreignKeyProperty.Name, principalKeyName))
             {
                 continue;
             }
@@ -278,43 +296,135 @@ internal static class ClassAnalyzers
             });
         }
 
+        // A scalar matched by more than one navigation is ambiguous; drop all of them so the result never depends on declaration order.
+        var sharedForeignKeys = navigations
+            .GroupBy(navigation => navigation.ForeignKeyPropertyName, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1)
+            .Select(group => group.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        navigations.RemoveAll(navigation => sharedForeignKeys.Contains(navigation.ForeignKeyPropertyName));
         return navigations;
     }
 
+    /// <summary>
+    /// Returns the principal type of a reference navigation EF Core discovers by convention: an instance, non-indexer
+    /// property with a public getter and a setter of any accessibility (private and init setters are supported), whose
+    /// type is a mapped, non-owned class that is not a string or collection; otherwise null.
+    /// </summary>
+    private static INamedTypeSymbol? GetNavigationPrincipalType(IPropertySymbol property)
+    {
+        if (property.IsStatic ||
+            property.IsIndexer ||
+            property.SetMethod is null ||
+            property.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
+            !IsReferenceNavigationType(property.Type) ||
+            HasAttribute(property, "NotMappedAttribute") ||
+            property.Type.GetAttributes().Any(a => a.AttributeClass?.Name is "NotMappedAttribute" or "OwnedAttribute"))
+        {
+            return null;
+        }
+
+        return property.Type as INamedTypeSymbol;
+    }
+
+    private static bool IsReferenceNavigationType(ITypeSymbol type)
+    {
+        return type is INamedTypeSymbol { TypeKind: TypeKind.Class, SpecialType: SpecialType.None } namedType &&
+            !namedType.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+    }
+
+    /// <summary>
+    /// The generated form posts the foreign key through model binding, so it needs a public getter and setter (init allowed).
+    /// </summary>
+    private static bool IsBindableForeignKey(IPropertySymbol property)
+    {
+        return IsScalarProperty(property) &&
+            !HasAttribute(property, "NotMappedAttribute") &&
+            !property.IsStatic &&
+            !property.IsIndexer &&
+            property.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+            property.SetMethod?.DeclaredAccessibility == Accessibility.Public;
+    }
+
+    /// <summary>
+    /// Collects explicit [ForeignKey] associations before convention matching: on a scalar the attribute names its
+    /// navigation; on a reference navigation it names one or more (comma-separated) scalar properties.
+    /// Maps each foreign key property name to the navigations that claim it.
+    /// </summary>
+    private static Dictionary<string, HashSet<string>> GetForeignKeyClaims(List<IPropertySymbol> modelProperties)
+    {
+        var claims = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var property in modelProperties)
+        {
+            string? attributeName = GetForeignKeyAttributeName(property);
+            if (attributeName is null)
+            {
+                continue;
+            }
+
+            if (IsScalarProperty(property))
+            {
+                AddClaim(property.Name, attributeName.Trim());
+            }
+            else if (IsReferenceNavigationType(property.Type))
+            {
+                foreach (var foreignKeyName in attributeName.Split(','))
+                {
+                    AddClaim(foreignKeyName.Trim(), property.Name);
+                }
+            }
+        }
+
+        return claims;
+
+        void AddClaim(string foreignKeyName, string navigationName)
+        {
+            if (!claims.TryGetValue(foreignKeyName, out var navigationNames))
+            {
+                navigationNames = new HashSet<string>(StringComparer.Ordinal);
+                claims[foreignKeyName] = navigationNames;
+            }
+
+            navigationNames.Add(navigationName);
+        }
+    }
+
+    /// <summary>
+    /// Explicit [ForeignKey] associations win and are never reinterpreted: composite, shared or missing properties produce
+    /// no match. Otherwise EF Core naming conventions are applied to properties no navigation claims explicitly; the
+    /// principal type name patterns are only used when this is the dependent's only reference to the principal type.
+    /// </summary>
     private static IPropertySymbol? FindForeignKeyProperty(
         IPropertySymbol navigationProperty,
         INamedTypeSymbol principalType,
         string principalKeyName,
-        List<IPropertySymbol> modelProperties)
+        List<IPropertySymbol> modelProperties,
+        Dictionary<string, HashSet<string>> foreignKeyClaims)
     {
-        List<string> candidateNames;
-        var navigationForeignKeyName = GetForeignKeyAttributeName(navigationProperty);
-        if (navigationForeignKeyName is not null)
+        var claimedNames = foreignKeyClaims.Where(claim => claim.Value.Contains(navigationProperty.Name)).Select(claim => claim.Key).ToList();
+        if (claimedNames.Count > 0)
         {
-            // Composite foreign keys ("A,B") are not supported.
-            if (navigationForeignKeyName.Contains(','))
+            if (claimedNames.Count != 1 || foreignKeyClaims[claimedNames[0]].Count != 1)
             {
                 return null;
             }
 
-            candidateNames = [navigationForeignKeyName];
+            return modelProperties.FirstOrDefault(p =>
+                !SymbolEqualityComparer.Default.Equals(p, navigationProperty) &&
+                string.Equals(p.Name, claimedNames[0], StringComparison.Ordinal) &&
+                IsScalarProperty(p) &&
+                !HasAttribute(p, "NotMappedAttribute"));
         }
-        else
-        {
-            var attributedProperty = modelProperties.FirstOrDefault(p =>
-                string.Equals(GetForeignKeyAttributeName(p), navigationProperty.Name, StringComparison.OrdinalIgnoreCase));
-            if (attributedProperty is not null)
-            {
-                return IsScalarProperty(attributedProperty) && !HasAttribute(attributedProperty, "NotMappedAttribute") ? attributedProperty : null;
-            }
 
-            candidateNames =
-            [
-                $"{navigationProperty.Name}{principalKeyName}",
-                $"{navigationProperty.Name}Id",
-                $"{principalType.Name}{principalKeyName}",
-                $"{principalType.Name}Id"
-            ];
+        var candidateNames = new List<string>
+        {
+            $"{navigationProperty.Name}{principalKeyName}",
+            $"{navigationProperty.Name}Id"
+        };
+        if (modelProperties.Count(p => SymbolEqualityComparer.Default.Equals(p.Type, principalType)) == 1)
+        {
+            candidateNames.Add($"{principalType.Name}{principalKeyName}");
+            candidateNames.Add($"{principalType.Name}Id");
         }
 
         foreach (var candidateName in candidateNames)
@@ -322,6 +432,7 @@ internal static class ClassAnalyzers
             var match = modelProperties.FirstOrDefault(p =>
                 !SymbolEqualityComparer.Default.Equals(p, navigationProperty) &&
                 string.Equals(p.Name, candidateName, StringComparison.OrdinalIgnoreCase) &&
+                !foreignKeyClaims.ContainsKey(p.Name) &&
                 IsScalarProperty(p) &&
                 !HasAttribute(p, "NotMappedAttribute"));
             if (match is not null)
@@ -334,84 +445,146 @@ internal static class ClassAnalyzers
     }
 
     /// <summary>
-    /// Fail-safe syntax check for fluent configuration this analysis cannot model; true means "no dropdown".
-    /// Sources: every method of every DbContext declaration (all partial parts), and the Configure methods of types in
-    /// the dependent's assembly that implement IEntityTypeConfiguration&lt;T&gt; for the dependent or principal type.
-    /// Each relationship call is matched through its receiver chain: HasOne on the dependent or WithOne on the
-    /// principal names the navigation. Unresolved entities or missing relationship calls block; unreadable navigation
-    /// names are treated as related. A related HasPrincipalKey or conflicting/unreadable HasForeignKey blocks.
-    /// Ignore of the foreign key blocks in any unit; Ignore of the navigation or principal type blocks only on a
-    /// matching entity.
-    /// Principal HasKey overrides attribute/convention keys only for exactly one call naming an existing single property;
-    /// unresolved entities, composite, unreadable, missing or conflicting keys suppress the dropdown.
+    /// True when applied Fluent configuration may change this navigation's relationship, so no dropdown is generated.
+    /// Calls on entities known to be unrelated to the dependent and principal types are ignored; calls whose entity
+    /// cannot be resolved block. HasForeignKey/HasPrincipalKey are matched to the navigation through their own fluent
+    /// chain: HasOne on the dependent or WithOne on the principal must name this navigation (or no navigation) and target
+    /// the other side's type. A matching HasPrincipalKey blocks; a matching HasForeignKey blocks unless it names exactly
+    /// the chosen foreign key on the scaffolded model (HasForeignKey&lt;T&gt; for another dependent type blocks).
+    /// Ignore blocks when it removes the dependent or principal entity, the foreign key, the navigation or the principal key,
+    /// or when its target cannot be read.
     /// </summary>
-    private static bool HasBlockingRelationshipConfiguration(IEnumerable<(MethodDeclarationSyntax Syntax, IMethodSymbol? Symbol)> methods, INamedTypeSymbol principalType, IPropertySymbol navigationProperty, string foreignKeyPropertyName)
+    private static bool HasBlockingRelationshipConfiguration(
+        List<ConfigurationCall> calls,
+        INamedTypeSymbol principalType,
+        IPropertySymbol navigationProperty,
+        string foreignKeyPropertyName,
+        string principalKeyName)
     {
         var dependentType = navigationProperty.ContainingType;
-        var ignoredNames = new HashSet<string>(StringComparer.Ordinal) { foreignKeyPropertyName, navigationProperty.Name, principalType.Name };
-
-        foreach (var method in methods)
+        foreach (var call in calls)
         {
-            SyntaxNode? body = (SyntaxNode?)method.Syntax.Body ?? method.Syntax.ExpressionBody?.Expression;
-            if (body is null)
+            if (call.Name == "Ignore")
+            {
+                if (IsBlockingIgnore(call, dependentType, principalType, navigationProperty.Name, foreignKeyPropertyName, principalKeyName))
+                {
+                    return true;
+                }
+
+                continue;
+            }
+
+            if (call.Name is not ("HasForeignKey" or "HasPrincipalKey"))
             {
                 continue;
             }
 
-            var units = body is BlockSyntax block ? block.Statements.Cast<SyntaxNode>() : new SyntaxNode[] { body };
-            foreach (var unit in units)
+            if (call.Entity is null)
             {
-                foreach (var invocation in unit.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
-                {
-                    SimpleNameSyntax? name = GetInvocationName(invocation);
-                    if (name is null || name.Identifier.ValueText is not ("Ignore" or "HasForeignKey" or "HasPrincipalKey"))
-                    {
-                        continue;
-                    }
+                return true;
+            }
 
-                    var chainEntity = GetChainEntityType(invocation, method.Symbol, dependentType, principalType);
-                    bool matchingEntity = chainEntity is not null;
-                    if (name.Identifier.ValueText == "Ignore")
-                    {
-                        string? ignoredName = GetSingleForeignKeyName(invocation);
-                        var ignoredTypes = name is GenericNameSyntax generic
-                            ? generic.TypeArgumentList.Arguments.Select(a => a.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().LastOrDefault()?.Identifier.ValueText ?? string.Empty)
-                            : Enumerable.Empty<string>();
-                        if (string.Equals(ignoredName, foreignKeyPropertyName, StringComparison.Ordinal) ||
-                            ignoredTypes.Contains(foreignKeyPropertyName) ||
-                            (matchingEntity && (ignoredNames.Contains(ignoredName ?? string.Empty) || ignoredTypes.Any(ignoredNames.Contains))))
-                        {
-                            return true;
-                        }
-                        continue;
-                    }
+            bool onDependent = IsRelatedType(call.Entity, dependentType);
+            bool onPrincipal = IsRelatedType(call.Entity, principalType);
+            if (!onDependent && !onPrincipal)
+            {
+                continue;
+            }
 
-                    if (chainEntity is null)
-                    {
-                        return true;
-                    }
+            var chain = GetReceiverChain(call.Invocation).ToList();
+            var hasOne = chain.FirstOrDefault(c => GetInvocationName(c)?.Identifier.ValueText == "HasOne");
+            var withOne = chain.FirstOrDefault(c => GetInvocationName(c)?.Identifier.ValueText == "WithOne");
+            if (hasOne is null && withOne is null)
+            {
+                return true;
+            }
 
-                    var chain = GetReceiverChain(invocation).ToList();
-                    string relationshipName = SymbolEqualityComparer.Default.Equals(chainEntity, dependentType) ? "HasOne" : "WithOne";
-                    var relationship = chain.FirstOrDefault(call => GetInvocationName(call)?.Identifier.ValueText == relationshipName);
-                    if (relationship is null)
-                    {
-                        return true;
-                    }
+            // HasOne names a navigation on the configured entity and returns a builder whose second type argument is the
+            // other end. WithOne names a navigation on the other end, which is the second type argument of its receiver.
+            bool configuresNavigation =
+                (hasOne is not null && onDependent &&
+                    IsMatchingRelationship(hasOne, GetOtherEnd(call.SemanticModel, hasOne), principalType, navigationProperty.Name)) ||
+                (withOne is not null && onPrincipal &&
+                    IsMatchingRelationship(
+                        withOne,
+                        withOne.Expression is MemberAccessExpressionSyntax withOneAccess ? GetOtherEnd(call.SemanticModel, withOneAccess.Expression) : null,
+                        dependentType,
+                        navigationProperty.Name));
+            if (!configuresNavigation)
+            {
+                continue;
+            }
 
-                    string? configuredNavigation = GetSingleForeignKeyName(relationship);
-                    if (configuredNavigation is not null &&
-                        !string.Equals(configuredNavigation, navigationProperty.Name, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
+            if (call.Name == "HasPrincipalKey" ||
+                (call.Method.IsGenericMethod && !SymbolEqualityComparer.Default.Equals(call.Method.TypeArguments[0], dependentType)) ||
+                !string.Equals(GetSingleForeignKeyName(call.Invocation), foreignKeyPropertyName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
 
-                    if (name.Identifier.ValueText == "HasPrincipalKey" ||
-                        !string.Equals(GetSingleForeignKeyName(invocation), foreignKeyPropertyName, StringComparison.Ordinal))
-                    {
-                        return true;
-                    }
-                }
+        return false;
+    }
+
+    private static ITypeSymbol? GetOtherEnd(SemanticModel semanticModel, ExpressionSyntax builderExpression)
+    {
+        return semanticModel.GetTypeInfo(builderExpression).Type is INamedTypeSymbol { TypeArguments.Length: 2 } builder
+            ? builder.TypeArguments[1]
+            : null;
+    }
+
+    /// <summary>
+    /// An unresolved other end or an unreadable navigation is treated as matching (conservative).
+    /// </summary>
+    private static bool IsMatchingRelationship(InvocationExpressionSyntax relationship, ITypeSymbol? otherEnd, ITypeSymbol expectedOtherEnd, string navigationName)
+    {
+        string? configuredNavigation = GetSingleForeignKeyName(relationship);
+        return (otherEnd is null || IsRelatedType(otherEnd, expectedOtherEnd)) &&
+            (configuredNavigation is null || string.Equals(configuredNavigation, navigationName, StringComparison.Ordinal));
+    }
+
+    private static bool IsBlockingIgnore(
+        ConfigurationCall call,
+        INamedTypeSymbol dependentType,
+        INamedTypeSymbol principalType,
+        string navigationName,
+        string foreignKeyPropertyName,
+        string principalKeyName)
+    {
+        if (call.IsModelBuilderCall)
+        {
+            // ModelBuilder.Ignore<T>(), Ignore(typeof(T)) or Ignore("Namespace.Type") removes an entity type; an
+            // unresolved target is treated as possibly removing the dependent or principal.
+            return call.Entity is null ||
+                IsRelatedType(call.Entity, dependentType) || IsRelatedType(call.Entity, principalType);
+        }
+
+        bool dependentSide = call.Entity is null || IsRelatedType(call.Entity, dependentType);
+        bool principalSide = call.Entity is null || IsRelatedType(call.Entity, principalType);
+        if (!dependentSide && !principalSide)
+        {
+            return false;
+        }
+
+        string? ignoredName = GetSingleForeignKeyName(call.Invocation);
+        return ignoredName is null ||
+            (dependentSide && (string.Equals(ignoredName, foreignKeyPropertyName, StringComparison.Ordinal) ||
+                string.Equals(ignoredName, navigationName, StringComparison.Ordinal))) ||
+            (principalSide && string.Equals(ignoredName, principalKeyName, StringComparison.Ordinal));
+    }
+
+    private static bool IsRelatedType(ITypeSymbol type, ITypeSymbol other)
+    {
+        return InheritsFromOrEquals(type, other) || InheritsFromOrEquals(other, type);
+    }
+
+    private static bool InheritsFromOrEquals(ITypeSymbol type, ITypeSymbol baseType)
+    {
+        for (ITypeSymbol? current = type; current is not null; current = current.BaseType)
+        {
+            if (SymbolEqualityComparer.Default.Equals(current, baseType))
+            {
+                return true;
             }
         }
 
@@ -437,114 +610,434 @@ internal static class ClassAnalyzers
         }
     }
 
-    private static INamedTypeSymbol? GetChainEntityType(InvocationExpressionSyntax invocation, IMethodSymbol? methodSymbol, INamedTypeSymbol dependentType, INamedTypeSymbol principalType)
+    /// <summary>
+    /// A key, relationship or Ignore call found in applied model configuration. Entity is the entity type the call
+    /// configures (or, for ModelBuilder.Ignore, the ignored entity type), or null when it cannot be resolved.
+    /// IsCertain is false when the call may not run or may be bypassed.
+    /// </summary>
+    private sealed record ConfigurationCall(
+        InvocationExpressionSyntax Invocation,
+        SemanticModel SemanticModel,
+        string Name,
+        IMethodSymbol Method,
+        INamedTypeSymbol? Entity,
+        bool IsModelBuilderCall,
+        bool IsCertain);
+
+    /// <summary>
+    /// Collects HasKey, HasNoKey, HasForeignKey, HasPrincipalKey and Ignore calls from the Fluent API configuration
+    /// EF Core applies to the selected DbContext, resolved through the semantic model. Configuration classes that are
+    /// never applied to the context are not read. IsUnresolved is set when configuration exists that cannot be traced.
+    /// </summary>
+    private sealed class ModelConfiguration
     {
-        var chain = GetReceiverChain(invocation).ToList();
-        var entityName = chain.Select(GetInvocationName).OfType<GenericNameSyntax>()
-            .FirstOrDefault(name => name.Identifier.ValueText == "Entity");
-        if (entityName is not null)
+        private const string EntityFrameworkNamespace = "Microsoft.EntityFrameworkCore";
+        private const string BuildersNamespace = "Microsoft.EntityFrameworkCore.Metadata.Builders";
+
+        private readonly Compilation? _compilation;
+        private readonly Dictionary<SyntaxTree, SemanticModel> _semanticModels = new();
+        private readonly HashSet<SyntaxNode> _sources = new();
+
+        private ModelConfiguration(Compilation? compilation)
         {
-            var arguments = entityName.TypeArgumentList.Arguments;
-            return arguments.Count == 1 ? MatchEntityType(arguments[0], dependentType, principalType) : null;
+            _compilation = compilation;
         }
 
-        if (chain.Last().Expression is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax receiver })
-        {
-            return null;
-        }
+        public bool IsUnresolved { get; private set; }
 
-        foreach (var lambda in invocation.Ancestors().OfType<LambdaExpressionSyntax>())
+        public List<ConfigurationCall> Calls { get; } = [];
+
+        public static ModelConfiguration Create(INamedTypeSymbol? dbContextType, Compilation? compilation, IEnumerable<INamedTypeSymbol> entityTypes)
         {
-            bool matchingParameter = lambda switch
+            var configuration = new ModelConfiguration(compilation);
+            var types = entityTypes.Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).ToList();
+            configuration.AddContextConfiguration(dbContextType);
+            // [EntityTypeConfiguration] applies configuration that is not read here.
+            if (types.Any(HasEntityTypeConfigurationAttribute))
             {
-                SimpleLambdaExpressionSyntax simple => simple.Parameter.Identifier.ValueText == receiver.Identifier.ValueText,
-                ParenthesizedLambdaExpressionSyntax parenthesized => parenthesized.ParameterList.Parameters.Count == 1 &&
-                    parenthesized.ParameterList.Parameters[0].Identifier.ValueText == receiver.Identifier.ValueText,
-                _ => false
-            };
-            if (matchingParameter && lambda.Parent is ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax owner } &&
-                GetInvocationName(owner) is GenericNameSyntax { Identifier.ValueText: "Entity", TypeArgumentList.Arguments.Count: 1 } lambdaEntityName)
-            {
-                return MatchEntityType(lambdaEntityName.TypeArgumentList.Arguments[0], dependentType, principalType);
+                configuration.IsUnresolved = true;
             }
-        }
 
-        var parameter = methodSymbol?.Parameters.FirstOrDefault(p => p.Name == receiver.Identifier.ValueText);
-        if (parameter?.Type is INamedTypeSymbol { Name: "EntityTypeBuilder", TypeArguments.Length: 1 } builder)
-        {
-            return new[] { dependentType, principalType }.FirstOrDefault(type =>
-                SymbolEqualityComparer.Default.Equals(type, builder.TypeArguments[0]));
-        }
-
-        return null;
-    }
-
-    private static INamedTypeSymbol? MatchEntityType(TypeSyntax? syntax, INamedTypeSymbol dependentType, INamedTypeSymbol principalType)
-    {
-        if (syntax is null)
-        {
-            return null;
-        }
-
-        string name = syntax.ToString();
-        return new[] { dependentType, principalType }.FirstOrDefault(type =>
-            name == type.Name || name == type.ToDisplayString() ||
-            name == type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-    }
-
-    private static IEnumerable<(MethodDeclarationSyntax Syntax, IMethodSymbol? Symbol)> GetModelConfigurationMethods(ISymbol? dbContextSymbol, INamedTypeSymbol dependentType, INamedTypeSymbol principalType)
-    {
-        if (dbContextSymbol is not null)
-        {
-            foreach (var method in GetDeclaredMethods(dbContextSymbol))
+            // Entity matching relies on symbol identity, so the model types must come from the same compilation.
+            if (!configuration.IsUnresolved && configuration.Calls.Count > 0 &&
+                (compilation is null || types.Any(type =>
+                    !SymbolEqualityComparer.Default.Equals(compilation.GetTypeByMetadataName(GetFullMetadataName(type)), type))))
             {
-                yield return method;
+                configuration.IsUnresolved = true;
             }
+
+            return configuration;
         }
 
-        if (dependentType.ContainingAssembly is null)
+        /// <summary>
+        /// Reads OnModelCreating up the DbContext hierarchy. A base implementation is followed only through a single
+        /// unconditional base.OnModelCreating call; an override without that call hides the base configuration.
+        /// </summary>
+        private void AddContextConfiguration(INamedTypeSymbol? contextType)
         {
-            yield break;
-        }
-
-        foreach (var type in GetAllTypes(dependentType.ContainingAssembly.GlobalNamespace))
-        {
-            if (type.AllInterfaces.Any(i => i.Name == "IEntityTypeConfiguration" && i.TypeArguments.Length == 1 &&
-                (SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], dependentType) ||
-                 SymbolEqualityComparer.Default.Equals(i.TypeArguments[0], principalType))))
+            for (var type = contextType; type is not null && type.SpecialType != SpecialType.System_Object && !IsFrameworkType(type); type = type.BaseType)
             {
-                foreach (var method in GetDeclaredMethods(type).Where(m => m.Syntax.Identifier.ValueText == "Configure"))
+                var method = type.GetMembers("OnModelCreating").OfType<IMethodSymbol>().FirstOrDefault(m => !m.IsStatic && m.Parameters.Length == 1);
+                if (method is null || method.IsAbstract)
                 {
-                    yield return method;
+                    continue;
+                }
+
+                if (TryGetBody(method) is not { } source)
+                {
+                    IsUnresolved = true;
+                    return;
+                }
+
+                var body = source.Body;
+                AddSource(body, source.SemanticModel, certain: true);
+                var baseCalls = body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>().Where(IsBaseOnModelCreatingCall).ToList();
+                if (baseCalls.Count == 0)
+                {
+                    return;
+                }
+
+                if (baseCalls.Count != 1 || !IsUnconditional(baseCalls[0], body, source.SemanticModel))
+                {
+                    IsUnresolved = true;
+                    return;
                 }
             }
         }
-    }
 
-    private static IEnumerable<(MethodDeclarationSyntax Syntax, IMethodSymbol? Symbol)> GetDeclaredMethods(ISymbol typeSymbol)
-    {
-        return typeSymbol.DeclaringSyntaxReferences
-            .Select(r => r.GetSyntax())
-            .OfType<TypeDeclarationSyntax>()
-            .SelectMany(t => t.Members.OfType<MethodDeclarationSyntax>())
-            .Select(method => (method, (typeSymbol as INamedTypeSymbol)?.GetMembers(method.Identifier.ValueText)
-                .OfType<IMethodSymbol>().FirstOrDefault(symbol =>
-                    symbol.DeclaringSyntaxReferences.Any(reference => reference.SyntaxTree == method.SyntaxTree && reference.Span == method.Span))));
-    }
-
-    private static IEnumerable<INamedTypeSymbol> GetAllTypes(INamespaceOrTypeSymbol container)
-    {
-        foreach (var member in container.GetMembers().OfType<INamespaceOrTypeSymbol>())
+        private static bool HasEntityTypeConfigurationAttribute(INamedTypeSymbol entityType)
         {
-            if (member is INamedTypeSymbol type)
+            for (INamedTypeSymbol? type = entityType; type is not null && type.SpecialType != SpecialType.System_Object; type = type.BaseType)
             {
-                yield return type;
+                if (type.GetAttributes().Any(attribute => attribute.AttributeClass is { Name: "EntityTypeConfigurationAttribute" } attributeClass &&
+                    IsNamespace(attributeClass.ContainingNamespace, EntityFrameworkNamespace)))
+                {
+                    return true;
+                }
             }
 
-            foreach (var nested in GetAllTypes(member))
+            return false;
+        }
+
+        /// <summary>
+        /// Each body is read once; a configuration applied again keeps the certainty of its first application (conservative).
+        /// </summary>
+        private void AddSource(SyntaxNode body, SemanticModel semanticModel, bool certain)
+        {
+            if (_sources.Add(body))
             {
-                yield return nested;
+                Scan(body, semanticModel, certain);
             }
+        }
+
+        private void Scan(SyntaxNode body, SemanticModel semanticModel, bool certain)
+        {
+            foreach (var invocation in body.DescendantNodesAndSelf().OfType<InvocationExpressionSyntax>())
+            {
+                if (IsUnresolved)
+                {
+                    return;
+                }
+
+                if (invocation.Expression is IdentifierNameSyntax { Identifier.ValueText: "nameof" } || IsBaseOnModelCreatingCall(invocation))
+                {
+                    continue;
+                }
+
+                if (semanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method)
+                {
+                    IsUnresolved = true;
+                    return;
+                }
+
+                if (!IsNamespace(method.ContainingNamespace, EntityFrameworkNamespace))
+                {
+                    // Helper, extension or local methods that receive builders can configure the model out of sight.
+                    // An unimplemented partial method (e.g. reverse-engineered OnModelCreatingPartial) is removed by the compiler.
+                    if (!(method.IsPartialDefinition && method.PartialImplementationPart is null) &&
+                        ReceivesBuilder(invocation, method, semanticModel))
+                    {
+                        IsUnresolved = true;
+                    }
+
+                    continue;
+                }
+
+                // Delegates that are not lambdas (e.g. Entity<T>(ConfigureCity)) run configuration defined elsewhere;
+                // metadata APIs change keys without the Fluent methods read here.
+                if (method.Name is "SetPrimaryKey" or "AddKey" or "RemoveKey" or "AddForeignKey" or "RemoveForeignKey" ||
+                    invocation.ArgumentList.Arguments.Any(argument => argument.Expression is not LambdaExpressionSyntax &&
+                        semanticModel.GetTypeInfo(argument.Expression).ConvertedType?.TypeKind == TypeKind.Delegate))
+                {
+                    IsUnresolved = true;
+                    return;
+                }
+
+                switch (method.Name)
+                {
+                    case "ApplyConfiguration":
+                        AddAppliedConfiguration(invocation, semanticModel, certain && IsUnconditional(invocation, body, semanticModel));
+                        break;
+                    case "ApplyConfigurationsFromAssembly":
+                        // Which configurations an assembly scan applies (and in what order) is not determined here.
+                        IsUnresolved = true;
+                        return;
+                    case "HasKey" or "HasNoKey" or "HasForeignKey" or "HasPrincipalKey" or "Ignore":
+                        bool isModelBuilderCall = IsModelBuilder(method.ContainingType);
+                        var entity = isModelBuilderCall
+                            ? GetIgnoredEntity(invocation, method, semanticModel)
+                            : GetChainEntity(invocation, semanticModel);
+                        Calls.Add(new ConfigurationCall(invocation, semanticModel, method.Name, method, entity, isModelBuilderCall,
+                            certain && IsUnconditional(invocation, body, semanticModel)));
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Only ApplyConfiguration(new T(...)) can be traced to a configuration type.
+        /// </summary>
+        private void AddAppliedConfiguration(InvocationExpressionSyntax invocation, SemanticModel semanticModel, bool certain)
+        {
+            if (invocation.ArgumentList.Arguments.Count == 1 &&
+                invocation.ArgumentList.Arguments[0].Expression is BaseObjectCreationExpressionSyntax creation &&
+                semanticModel.GetTypeInfo(creation).Type is INamedTypeSymbol configurationType)
+            {
+                AddConfigurationType(configurationType, certain);
+            }
+            else
+            {
+                IsUnresolved = true;
+            }
+        }
+
+        /// <summary>
+        /// Reads the configuration's Configure body. Virtual, abstract or overriding implementations (for example generic
+        /// configuration base classes) may run code that is not read here, so they are unresolved.
+        /// </summary>
+        private void AddConfigurationType(INamedTypeSymbol configurationType, bool certain)
+        {
+            var interfaces = configurationType.AllInterfaces.Where(IsEntityTypeConfigurationInterface).ToList();
+            if (interfaces.Count == 0)
+            {
+                IsUnresolved = true;
+                return;
+            }
+
+            foreach (var configurationInterface in interfaces)
+            {
+                var configure = configurationInterface.GetMembers("Configure").OfType<IMethodSymbol>().FirstOrDefault();
+                var implementation = configure is null ? null : configurationType.FindImplementationForInterfaceMember(configure) as IMethodSymbol;
+                if (implementation is null || implementation.IsVirtual || implementation.IsAbstract || implementation.IsOverride ||
+                    TryGetBody(implementation) is not { } source)
+                {
+                    IsUnresolved = true;
+                    return;
+                }
+
+                AddSource(source.Body, source.SemanticModel, certain);
+            }
+        }
+
+        /// <summary>
+        /// Returns the method body only when its syntax belongs to this compilation and binds to the same symbol,
+        /// so model types, DbContext and configuration share symbol identity.
+        /// </summary>
+        private (SyntaxNode Body, SemanticModel SemanticModel)? TryGetBody(IMethodSymbol method)
+        {
+            method = method.PartialImplementationPart ?? method;
+            if (_compilation is null ||
+                method.DeclaringSyntaxReferences.Length != 1 ||
+                method.DeclaringSyntaxReferences[0].GetSyntax() is not MethodDeclarationSyntax syntax ||
+                ((SyntaxNode?)syntax.Body ?? syntax.ExpressionBody?.Expression) is not SyntaxNode body ||
+                !_compilation.ContainsSyntaxTree(syntax.SyntaxTree))
+            {
+                return null;
+            }
+
+            if (!_semanticModels.TryGetValue(syntax.SyntaxTree, out var semanticModel))
+            {
+                semanticModel = _compilation.GetSemanticModel(syntax.SyntaxTree);
+                _semanticModels[syntax.SyntaxTree] = semanticModel;
+            }
+
+            return SymbolEqualityComparer.Default.Equals(semanticModel.GetDeclaredSymbol(syntax), method.OriginalDefinition)
+                ? (body, semanticModel)
+                : null;
+        }
+
+        private static INamedTypeSymbol? GetIgnoredEntity(InvocationExpressionSyntax invocation, IMethodSymbol method, SemanticModel semanticModel)
+        {
+            if (method.IsGenericMethod)
+            {
+                return method.TypeArguments.FirstOrDefault() as INamedTypeSymbol;
+            }
+
+            return invocation.ArgumentList.Arguments.FirstOrDefault()?.Expression switch
+            {
+                TypeOfExpressionSyntax typeOf => semanticModel.GetTypeInfo(typeOf.Type).Type as INamedTypeSymbol,
+                // Ignore("Name") is resolved as a CLR metadata name (Namespace.Type, Outer+Nested); a name that does not
+                // resolve to exactly one type stays unresolved and blocks instead of being matched by simple name.
+                LiteralExpressionSyntax literal when literal.IsKind(SyntaxKind.StringLiteralExpression) =>
+                    semanticModel.Compilation.GetTypeByMetadataName(literal.Token.ValueText),
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// Resolves the entity a call configures from its fluent chain. The chain must start at a ModelBuilder or
+        /// EntityTypeBuilder&lt;T&gt; parameter (OnModelCreating, Configure or an Entity&lt;T&gt; lambda); walking from the call's
+        /// receiver back to the root, relationship builders are skipped and the first other builder must be EntityTypeBuilder&lt;T&gt;.
+        /// Builders stored in locals, non-generic or owned builders resolve to null.
+        /// </summary>
+        private static INamedTypeSymbol? GetChainEntity(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+        {
+            var chain = GetReceiverChain(invocation).ToList();
+            if (chain[chain.Count - 1].Expression is not MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax root } ||
+                semanticModel.GetSymbolInfo(root).Symbol is not IParameterSymbol parameter ||
+                !(IsModelBuilder(parameter.Type) || IsEntityTypeBuilder(parameter.Type)))
+            {
+                return null;
+            }
+
+            var receiverTypes = chain.Skip(1).Select(receiver => semanticModel.GetTypeInfo(receiver).Type).Append(parameter.Type);
+            foreach (var receiverType in receiverTypes)
+            {
+                if (receiverType is INamedTypeSymbol builder && IsEntityTypeBuilder(builder))
+                {
+                    return builder.TypeArguments[0] as INamedTypeSymbol;
+                }
+
+                if (!IsRelationshipBuilder(receiverType))
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Requires a supported expression or Entity&lt;T&gt; lambda path to the method body, with no preceding
+        /// statement that can transfer control past the call.
+        /// </summary>
+        private static bool IsUnconditional(SyntaxNode node, SyntaxNode body, SemanticModel semanticModel)
+        {
+            for (SyntaxNode current = node; current != body; current = current.Parent!)
+            {
+                if (current is StatementSyntax statement && current.Parent is BlockSyntax block)
+                {
+                    int index = block.Statements.IndexOf(statement);
+                    if (index > 0)
+                    {
+                        // Check the prefix of this block, not just the call's ancestors. A return or jump
+                        // in the prefix can bypass a top-level statement or a statement in an Entity<T> lambda.
+                        var flow = semanticModel.AnalyzeControlFlow(block.Statements[0], block.Statements[index - 1]);
+                        if (flow is not { Succeeded: true, EndPointIsReachable: true } || !flow.ExitPoints.IsEmpty)
+                        {
+                            return false;
+                        }
+                    }
+                }
+
+                switch (current.Parent)
+                {
+                    case null:
+                        return false;
+                    case var parent when parent == body:
+                        return true;
+                    case ExpressionStatementSyntax or ArgumentSyntax or ArgumentListSyntax or InvocationExpressionSyntax or
+                        MemberAccessExpressionSyntax or ParenthesizedExpressionSyntax:
+                        break;
+                    case BlockSyntax { Parent: LambdaExpressionSyntax }:
+                        break;
+                    case LambdaExpressionSyntax { Parent: ArgumentSyntax { Parent.Parent: InvocationExpressionSyntax owner } }
+                        when GetInvocationName(owner)?.Identifier.ValueText == "Entity":
+                        break;
+                    default:
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsBaseOnModelCreatingCall(InvocationExpressionSyntax invocation)
+        {
+            return invocation.Expression is MemberAccessExpressionSyntax { Expression: BaseExpressionSyntax, Name.Identifier.ValueText: "OnModelCreating" };
+        }
+
+        private static bool ReceivesBuilder(InvocationExpressionSyntax invocation, IMethodSymbol method, SemanticModel semanticModel)
+        {
+            return (invocation.Expression is MemberAccessExpressionSyntax memberAccess &&
+                    ContainsBuilderType(semanticModel.GetTypeInfo(memberAccess.Expression).Type)) ||
+                (method.ReducedFrom ?? method).Parameters.Any(parameter => ContainsBuilderType(parameter.Type)) ||
+                invocation.ArgumentList.Arguments.Any(argument => ContainsBuilderType(semanticModel.GetTypeInfo(argument.Expression).Type));
+        }
+
+        private static bool ContainsBuilderType(ITypeSymbol? type)
+        {
+            return type switch
+            {
+                INamedTypeSymbol namedType => IsModelBuilder(namedType) ||
+                    IsNamespace(namedType.ContainingNamespace, BuildersNamespace) ||
+                    namedType.TypeArguments.Any(ContainsBuilderType),
+                IArrayTypeSymbol arrayType => ContainsBuilderType(arrayType.ElementType),
+                _ => false
+            };
+        }
+
+        private static bool IsFrameworkType(INamedTypeSymbol type)
+        {
+            return IsNamespace(type.ContainingNamespace, EntityFrameworkNamespace) ||
+                IsNamespace(type.ContainingNamespace, "Microsoft.AspNetCore.Identity.EntityFrameworkCore");
+        }
+
+        private static bool IsModelBuilder(ITypeSymbol? type)
+        {
+            return type is INamedTypeSymbol { Name: "ModelBuilder" } namedType &&
+                namedType.ContainingNamespace?.ToDisplayString() == EntityFrameworkNamespace;
+        }
+
+        private static bool IsEntityTypeBuilder(ITypeSymbol? type)
+        {
+            return type is INamedTypeSymbol { Name: "EntityTypeBuilder", TypeArguments.Length: 1 } namedType &&
+                namedType.ContainingNamespace?.ToDisplayString() == BuildersNamespace;
+        }
+
+        private static bool IsRelationshipBuilder(ITypeSymbol? type)
+        {
+            return type is INamedTypeSymbol
+                {
+                    Name: "ReferenceNavigationBuilder" or "CollectionNavigationBuilder" or "ReferenceCollectionBuilder" or "ReferenceReferenceBuilder"
+                } namedType &&
+                namedType.ContainingNamespace?.ToDisplayString() == BuildersNamespace;
+        }
+
+        private static bool IsEntityTypeConfigurationInterface(INamedTypeSymbol type)
+        {
+            return type is { Name: "IEntityTypeConfiguration", TypeArguments.Length: 1 } &&
+                type.ContainingNamespace?.ToDisplayString() == EntityFrameworkNamespace;
+        }
+
+        private static bool IsNamespace(INamespaceSymbol? namespaceSymbol, string name)
+        {
+            string? displayName = namespaceSymbol?.ToDisplayString();
+            return displayName is not null &&
+                (displayName == name || displayName.StartsWith(name + ".", StringComparison.Ordinal));
+        }
+
+        private static string GetFullMetadataName(INamedTypeSymbol type)
+        {
+            string name = type.MetadataName;
+            for (var containingType = type.ContainingType; containingType is not null; containingType = containingType.ContainingType)
+            {
+                name = $"{containingType.MetadataName}+{name}";
+            }
+
+            return type.ContainingNamespace is null || type.ContainingNamespace.IsGlobalNamespace
+                ? name
+                : $"{type.ContainingNamespace.ToDisplayString()}.{name}";
         }
     }
 

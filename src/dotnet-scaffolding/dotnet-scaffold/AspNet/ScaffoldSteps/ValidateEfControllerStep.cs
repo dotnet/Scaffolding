@@ -256,7 +256,10 @@ internal class ValidateEfControllerStep : ScaffoldStep
 
         //find and set --model class properties
         ModelInfo? modelInfo = null;
-        var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
+        bool isMvc = settings.ControllerType.Equals("MVC", StringComparison.OrdinalIgnoreCase);
+        var (allClasses, compilation) = isMvc
+            ? await projectInfo.CodeService.GetWorkspaceClassSymbolsAsync()
+            : (await projectInfo.CodeService.GetAllClassSymbolsAsync(), (Microsoft.CodeAnalysis.Compilation?)null);
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
         {
@@ -279,13 +282,18 @@ internal class ValidateEfControllerStep : ScaffoldStep
         var dbContextClassName = settings.DataContext;
         DbContextInfo dbContextInfo = new();
         string? pendingGlobalTypeName = null;
+        if (!isMvc)
+        {
+            var documents = await projectInfo.CodeService.GetAllDocumentsAsync();
+            compilation = documents.Count > 0 ? await documents[0].Project.GetCompilationAsync() : null;
+        }
 
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
             var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
             dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider, modelInfo);
             dbContextInfo.EfScenario = true;
-            modelInfo.ForeignKeyNavigations = ClassAnalyzers.GetForeignKeyNavigations(modelInfo, dbContextClassSymbol);
+            modelInfo.ForeignKeyNavigations = ClassAnalyzers.GetForeignKeyNavigations(modelInfo, dbContextClassSymbol, compilation);
             if (dbContextClassSymbol is null && string.IsNullOrEmpty(dbContextInfo.DbContextNamespace))
             {
                 pendingGlobalTypeName = SyntaxFactory.ParseToken(dbContextClassName).ValueText;
@@ -301,8 +309,6 @@ internal class ValidateEfControllerStep : ScaffoldStep
 
         string rootNamespace = properties["RootNamespace"];
         string originalNamespace = GetControllerNamespace(rootNamespace);
-        var documents = await projectInfo.CodeService.GetAllDocumentsAsync();
-        var compilation = documents.Count > 0 ? await documents[0].Project.GetCompilationAsync() : null;
         if (compilation is null)
         {
             _logger.LogError("Unable to check controller namespace conflicts for '{Project}'.", settings.Project);

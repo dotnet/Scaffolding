@@ -28,6 +28,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
     {
         [Theory]
         [InlineData("", "Identity.Application")]
+        [InlineData("services.AddIdentityCore<IdentityUser>().AddSignInManager();", "Identity.Application")]
         [InlineData("services.AddAuthentication(\"Custom\").AddCookie(\"Custom\"); services.AddAuthentication().AddIdentityCookies(); services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppContext>();", "Custom")]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>().AddEntityFrameworkStores<AppContext>();", null)]
         [InlineData("services.AddIdentity<IdentityUser, IdentityRole>();", null)]

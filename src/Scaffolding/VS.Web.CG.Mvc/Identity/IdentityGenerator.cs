@@ -292,25 +292,32 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             return $$"""
                 {
                     var scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), {{services}});
-                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.SignInManager<{{user}}>)))
+                    var hasSignInManager = global::System.Linq.Enumerable.Any({{services}}, service =>
+                        !service.IsKeyedService && service.ServiceType == typeof({{identity}}.SignInManager<{{user}}>));
+                    // Preserve existing authentication configuration. The app owns the Identity cookie schemes in this case.
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service =>
+                        !service.IsKeyedService &&
+                        (service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
+                         service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>))))
                     {
-                        // Preserve existing authentication configuration. The app owns the Identity cookie schemes in this case.
-                        if (!global::System.Linq.Enumerable.Any({{services}}, service =>
-                            service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
-                            service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>)))
+                        {{services}}.AddAuthentication(options =>
                         {
-                            {{services}}.AddAuthentication(options =>
-                            {
-                                options.DefaultScheme = {{identity}}.IdentityConstants.ApplicationScheme;
-                                options.DefaultSignInScheme = {{identity}}.IdentityConstants.ExternalScheme;
-                            }).AddIdentityCookies();
+                            options.DefaultScheme = {{identity}}.IdentityConstants.ApplicationScheme;
+                            options.DefaultSignInScheme = {{identity}}.IdentityConstants.ExternalScheme;
+                        }).AddIdentityCookies();
+
+                        if (!hasSignInManager)
+                        {
                             {{services}}.Configure<{{identity}}.IdentityOptions>(options =>
                             {
                                 options.Stores.MaxLengthForKeys = 128;
                                 options.SignIn.RequireConfirmedAccount = true;
                             });
                         }
+                    }
 
+                    if (!hasSignInManager)
+                    {
                         scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
                         {{identity}}.IdentityBuilderExtensions.AddSignInManager(scaffoldedIdentity);
                     }

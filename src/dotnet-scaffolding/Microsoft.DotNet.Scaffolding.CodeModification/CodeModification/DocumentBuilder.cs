@@ -42,11 +42,11 @@ internal class DocumentBuilder
         if (syntaxRoot is not null && _codeFile.Methods is not null &&
             _codeFile.Methods.Values.Any(method => method.CodeChanges?.Any(change => change.InvocationArguments is not null) is true))
         {
-            var semanticModel = await document.GetSemanticModelAsync();
+            var invocationSemanticModel = await document.GetSemanticModelAsync();
             var scopedChanges = new Dictionary<SyntaxNode, List<CodeSnippet>>();
             foreach (var method in _codeFile.Methods.Values)
             {
-                method.CodeChanges = ExpandInvocationArguments(ProjectModifierHelper.FilterCodeSnippets(method.CodeChanges, _options) ?? [], syntaxRoot, semanticModel, scopedChanges);
+                method.CodeChanges = ExpandInvocationArguments(ProjectModifierHelper.FilterCodeSnippets(method.CodeChanges, _options) ?? [], syntaxRoot, invocationSemanticModel, scopedChanges);
             }
 
             syntaxRoot = syntaxRoot.TrackNodes(scopedChanges.Keys);
@@ -72,6 +72,8 @@ internal class DocumentBuilder
                     }
                 }
             }
+            document = document.WithSyntaxRoot(syntaxRoot);
+            syntaxRoot = await document.GetSyntaxRootAsync() as CompilationUnitSyntax;
         }
         var output = new StringBuilder();
         var semanticModel = _codeFile.FileName == "Program.cs" ? await document.GetSemanticModelAsync() : null;
@@ -357,7 +359,7 @@ internal class DocumentBuilder
                     string.IsNullOrEmpty(change.CheckInvocation) ||
                     !root.DescendantNodes().OfType<InvocationExpressionSyntax>()
                         .Any(invocation => IsInvocation(invocation, change.CheckInvocation))).ToArray();
-                var mainMethod = root?.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                var mainMethod = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                     .FirstOrDefault(n => ProjectModifierHelper.Main.Equals(n.Identifier.ToString(), StringComparison.OrdinalIgnoreCase));
                 if (mainMethod != null
                     && ApplyChangesToMethod(mainMethod.Body, filteredChanges, _codeFile.FileName, output, semanticModel, _dbContextNamespace) is BlockSyntax updatedBody)
@@ -771,6 +773,8 @@ internal class DocumentBuilder
             SymbolEqualityComparer.Default.Equals(method.TypeArguments[0],
                 semanticModel.GetSpeculativeTypeInfo(invocation.SpanStart, targetType,
                     SpeculativeBindingOption.BindAsTypeOrNamespace).Type));
+    }
+
     private static bool ExecutableStatementExists(IEnumerable<SyntaxNode> nodes, string block)
     {
         var statement = SyntaxFactory.ParseStatement(block.TrimEnd(' ', '\r', '\n', ';') + ";");

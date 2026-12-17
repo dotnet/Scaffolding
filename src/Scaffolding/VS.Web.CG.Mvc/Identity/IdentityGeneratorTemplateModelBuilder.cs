@@ -507,7 +507,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
         }
 
-        private async Task<Type> FindExistingType(string type)
+        internal async Task<Type> FindExistingType(string type)
         {
             if (_reflectedTypesProvider == null)
             {
@@ -534,10 +534,37 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 }
 
             }
-            //get all types and return the one with the same name. There should be no duplicates so only one should match.
-            return _reflectedTypesProvider.GetAllTypesInProject().FirstOrDefault(
-                r => r.Name.Equals(type, StringComparison.OrdinalIgnoreCase) ||
-                     r.FullName.Equals(type, StringComparison.OrdinalIgnoreCase));
+            bool MatchesTypeName(Type r) =>
+                r.Name.Equals(type, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(r.FullName, type, StringComparison.OrdinalIgnoreCase);
+
+            var localType = _reflectedTypesProvider.GetAllTypesInProject(throwOnError: true).FirstOrDefault(MatchesTypeName);
+            if (localType != null || _projectContext.ProjectReferenceInformation == null)
+            {
+                return localType;
+            }
+
+            var resolvedAssemblyNames = new HashSet<string>(
+                _projectContext.CompilationAssemblies.Select(reference => Path.GetFileNameWithoutExtension(reference.ResolvedPath)),
+                StringComparer.OrdinalIgnoreCase);
+
+            var matches = _projectContext.ProjectReferenceInformation
+                .Select(reference => reference.AssemblyName)
+                .Where(resolvedAssemblyNames.Contains)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .SelectMany(name => _loader.LoadFromName(new System.Reflection.AssemblyName(name)).GetExportedTypes())
+                .Where(MatchesTypeName)
+                .ToList();
+
+            if (matches.Count > 1)
+            {
+                throw new ArgumentException(string.Format(
+                    MessageStrings.MultipleTypesMatchingName,
+                    type,
+                    string.Join(", ", matches.Select(match => match.FullName).OrderBy(name => name, StringComparer.Ordinal))));
+            }
+
+            return matches.SingleOrDefault();
         }
 
         private void ValidateCommandLine(IdentityGeneratorCommandLineModel model)

@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.DotNet.Scaffolding.Shared;
@@ -20,6 +21,7 @@ using Microsoft.VisualStudio.Web.CodeGeneration;
 using Microsoft.VisualStudio.Web.CodeGeneration.CommandLine;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
 using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore;
+using Formatter = Microsoft.CodeAnalysis.Formatting.Formatter;
 
 namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 {
@@ -204,8 +206,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             var templateModel = await templateModelBuilder.ValidateAndBuild();
             EnsureFolderLayout(IdentityAreaName, templateModel);
             //Identity is not supported in minimal apps.
-            var minimalApp = await ProjectModifierHelper.IsMinimalApp(new ModelTypesLocator(_workspace));
-            if (minimalApp)
+            var modelTypesLocator = new ModelTypesLocator(_workspace);
+            var startupType = await ProjectModifierHelper.FindStartupType(modelTypesLocator);
+            if (startupType == null)
             {
                 //remove IdentityGeneratorFilesConfig.IdentityHostingStartup. This is not super performant but doesn't need to be.
                 int hostingStartupIndex = Array.IndexOf(templateModel.FilesToGenerate, IdentityGeneratorFilesConfig.IdentityHostingStartup);
@@ -216,15 +219,160 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 
                 //edit Program.cs in minimal hosting scenario
                 await EditProgramCsForIdentity(
-                    new ModelTypesLocator(_workspace),
+                    modelTypesLocator,
                     templateModel.DbContextClass,
                     templateModel.UserClass,
+                    templateModel.UserClassNamespace,
                     templateModel.DbContextNamespace,
-                    templateModel.DatabaseProvider);
+                    templateModel.DatabaseProvider,
+                    templateModel.IsUsingExistingDbContext);
+            }
+            else if (templateModel.IsUsingExistingDbContext &&
+                !await EnsureStartupIdentityAsync(_workspace.CurrentSolution, startupType, templateModel, _fileSystem))
+            {
+                _logger.LogMessage("Startup.ConfigureServices was not modified. Verify that the application registers Identity, its cookie schemes, and its stores for the existing DbContext.", LogMessageLevel.Warning);
             }
 
             await AddTemplateFiles(templateModel);
             await AddStaticFiles(templateModel);
+        }
+
+        internal static async Task<bool> EnsureStartupIdentityAsync(Solution solution, ModelType startupType, IdentityGeneratorTemplateModel templateModel, IFileSystem fileSystem)
+        {
+            var method = startupType.TypeSymbol.GetMembers("ConfigureServices").OfType<IMethodSymbol>()
+                .SingleOrDefault(method => method.DeclaredAccessibility == Accessibility.Public && method.ReturnsVoid &&
+                    method.Parameters.Length == 1 &&
+                    method.Parameters[0].Type.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.IServiceCollection");
+            var declaration = method?.DeclaringSyntaxReferences.SingleOrDefault()?.GetSyntax() as MethodDeclarationSyntax;
+            var document = declaration == null ? null : solution.GetDocument(declaration.SyntaxTree);
+            if (document?.FilePath == null || (declaration.Body == null && declaration.ExpressionBody == null))
+            {
+                // Do not edit an inherited method or try to locate where a custom provider is built.
+                return false;
+            }
+
+            var services = declaration.ParameterList.Parameters[0].Identifier.Text;
+            var user = QualifyType(templateModel.UserClassNamespace, templateModel.UserClass);
+            var context = QualifyType(templateModel.DbContextNamespace, templateModel.DbContextClass);
+            var registration = SyntaxFactory.ParseStatement(ExistingContextIdentityRegistration(services, user, context));
+
+            var body = declaration.Body ?? SyntaxFactory.Block(SyntaxFactory.ExpressionStatement(declaration.ExpressionBody.Expression));
+            if (body.Statements.Any(statement => statement.IsEquivalentTo(registration)))
+            {
+                return true;
+            }
+
+            var updated = declaration.WithBody(body.AddStatements(registration.WithAdditionalAnnotations(Formatter.Annotation)))
+                .WithExpressionBody(null).WithSemicolonToken(default);
+            var root = (CompilationUnitSyntax)await document.GetSyntaxRootAsync();
+            root = root.ReplaceNode(declaration, updated);
+            const string dependencyInjection = "Microsoft.Extensions.DependencyInjection";
+            if (!root.Usings.Any(usingDirective => usingDirective.Alias == null &&
+                usingDirective.StaticKeyword.IsKind(SyntaxKind.None) && usingDirective.Name.ToString() == dependencyInjection))
+            {
+                root = root.AddUsings(SyntaxFactory.UsingDirective(SyntaxFactory.ParseName(dependencyInjection))
+                    .WithAdditionalAnnotations(Formatter.Annotation));
+            }
+
+            var formatted = await Formatter.FormatAsync(document.WithSyntaxRoot(root), Formatter.Annotation);
+            fileSystem.WriteAllText(document.FilePath, (await formatted.GetTextAsync()).ToString());
+            return true;
+        }
+
+        private static string QualifyType(string ns, string name) =>
+            string.IsNullOrEmpty(ns) ? $"global::{name}" : $"global::{ns}.{name}";
+
+        private static string ExistingContextIdentityRegistration(string services, string user, string context)
+        {
+            const string extensions = "global::Microsoft.Extensions.DependencyInjection";
+            const string identity = "global::Microsoft.AspNetCore.Identity";
+            const string authenticationOptions = "global::Microsoft.AspNetCore.Authentication.AuthenticationOptions";
+            const string options = "global::Microsoft.Extensions.Options";
+
+            return $$"""
+                {
+                    var scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), {{services}});
+                    var hasSignInManager = global::System.Linq.Enumerable.Any({{services}}, service =>
+                        !service.IsKeyedService && service.ServiceType == typeof({{identity}}.SignInManager<{{user}}>));
+                    // Preserve existing authentication configuration. The app owns the Identity cookie schemes in this case.
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service =>
+                        !service.IsKeyedService &&
+                        (service.ServiceType == typeof({{options}}.IConfigureOptions<{{authenticationOptions}}>) ||
+                         service.ServiceType == typeof({{options}}.IPostConfigureOptions<{{authenticationOptions}}>))))
+                    {
+                        var authentication = {{services}}.AddAuthentication(options =>
+                        {
+                            options.DefaultScheme = {{identity}}.IdentityConstants.ApplicationScheme;
+                            options.DefaultSignInScheme = {{identity}}.IdentityConstants.ExternalScheme;
+                        });
+                        {{identity}}.IdentityCookieAuthenticationBuilderExtensions.AddIdentityCookies(authentication);
+
+                        if (!hasSignInManager)
+                        {
+                            {{services}}.Configure<{{identity}}.IdentityOptions>(options =>
+                            {
+                                options.Stores.MaxLengthForKeys = 128;
+                                options.SignIn.RequireConfirmedAccount = true;
+                            });
+                        }
+                    }
+
+                    if (!hasSignInManager)
+                    {
+                        scaffoldedIdentity = {{services}}.AddIdentityCore<{{user}}>();
+                        {{identity}}.IdentityBuilderExtensions.AddSignInManager(scaffoldedIdentity);
+                    }
+
+                    // Detect the UI conventions, not the email sender, to avoid adding the UI twice.
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service =>
+                        !service.IsKeyedService &&
+                        service.ServiceType == typeof({{options}}.IPostConfigureOptions<global::Microsoft.AspNetCore.Mvc.RazorPages.RazorPagesOptions>) &&
+                        service.ImplementationType?.GenericTypeArguments.Length == 1 &&
+                        service.ImplementationType.GenericTypeArguments[0] == typeof({{user}}) &&
+                        service.ImplementationType?.Assembly == typeof({{identity}}.IdentityBuilderUIExtensions).Assembly))
+                    {
+                        {{identity}}.IdentityBuilderUIExtensions.AddDefaultUI(scaffoldedIdentity);
+                    }
+
+                    {{services}}.AddDataProtection();
+                    void AddMissingTokenProvider<TProvider>(string name) where TProvider : class, {{identity}}.IUserTwoFactorTokenProvider<{{user}}>
+                    {
+                        {{extensions}}.Extensions.ServiceCollectionDescriptorExtensions.TryAddTransient<TProvider>({{services}});
+                        {{services}}.Configure<{{identity}}.IdentityOptions>(options =>
+                        {
+                            if (!options.Tokens.ProviderMap.ContainsKey(name))
+                            {
+                                options.Tokens.ProviderMap.Add(name, new {{identity}}.TokenProviderDescriptor(typeof(TProvider)));
+                            }
+                        });
+                    }
+
+                    AddMissingTokenProvider<{{identity}}.DataProtectorTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultProvider);
+                    AddMissingTokenProvider<{{identity}}.EmailTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultEmailProvider);
+                    AddMissingTokenProvider<{{identity}}.PhoneNumberTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultPhoneProvider);
+                    AddMissingTokenProvider<{{identity}}.AuthenticatorTokenProvider<{{user}}>>({{identity}}.TokenOptions.DefaultAuthenticatorProvider);
+
+                    // The role-aware claims factory associates the role with this user, not another Identity registration.
+                    var claimsFactory = global::System.Linq.Enumerable.LastOrDefault({{services}}, service =>
+                        !service.IsKeyedService && service.ServiceType == typeof({{identity}}.IUserClaimsPrincipalFactory<{{user}}>))?.ImplementationType;
+                    for (; claimsFactory != null; claimsFactory = claimsFactory.BaseType)
+                    {
+                        if (claimsFactory.IsGenericType &&
+                            claimsFactory.GetGenericTypeDefinition() == typeof({{identity}}.UserClaimsPrincipalFactory<,>))
+                        {
+                            scaffoldedIdentity = new {{identity}}.IdentityBuilder(typeof({{user}}), claimsFactory.GenericTypeArguments[1], {{services}});
+                            break;
+                        }
+                    }
+
+                    if (!global::System.Linq.Enumerable.Any({{services}}, service => service.ServiceType == typeof({{identity}}.IUserStore<{{user}}>)) ||
+                        (scaffoldedIdentity.RoleType != null && !global::System.Linq.Enumerable.Any({{services}}, service =>
+                            service.ServiceType == typeof({{identity}}.IRoleStore<>).MakeGenericType(scaffoldedIdentity.RoleType))))
+                    {
+                        {{extensions}}.IdentityEntityFrameworkBuilderExtensions.AddEntityFrameworkStores<{{context}}>(scaffoldedIdentity);
+                    }
+                }
+                """;
         }
 
         /// <summary>
@@ -233,15 +381,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
         /// <param name="modelTypesLocator">To find Program.cs model type and document for editing</param>
         /// <param name="dbContextClassName">For injecting the DbContext class in statements.</param>
         /// <param name="identityUserClassName">For injecting the IdentityUser class in statements.</param>
+        /// <param name="identityUserNamespace">Namespace used to qualify the Identity user type.</param>
         /// <param name="dbContextNamespace">For injecting the namespace for DbContext class in statements.</param>
         /// <param name="databaseProvider">"Database type to use : DbProvider.SqlServer or DbProvider.SQLite"</param>
+        /// <param name="isUsingExistingDbContext">Whether database registration is already the application's responsibility.</param>
         /// <returns></returns>
-        internal async Task EditProgramCsForIdentity(
+        internal static async Task EditProgramCsForIdentity(
             IModelTypesLocator modelTypesLocator,
             string dbContextClassName,
             string identityUserClassName,
+            string identityUserNamespace,
             string dbContextNamespace,
-            DbProvider databaseProvider)
+            DbProvider databaseProvider,
+            bool isUsingExistingDbContext)
         {
             var assembly = Assembly.GetExecutingAssembly();
             var resourceName = "identityMinimalHostingChanges.json";
@@ -252,6 +404,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 var programCsFile = identityProgramFileConfig.Files.FirstOrDefault();
                 //Add the newly generated DbContext's namespace.
                 programCsFile.Usings = programCsFile.Usings.Append(dbContextNamespace).ToArray();
+                if (isUsingExistingDbContext)
+                {
+                    programCsFile.Usings = programCsFile.Usings.Append("Microsoft.Extensions.DependencyInjection").ToArray();
+                }
                 var programType = modelTypesLocator.GetType("<Program>$").FirstOrDefault() ?? modelTypesLocator.GetType("Program").FirstOrDefault();
                 var programDocument = modelTypesLocator.GetAllDocuments().Where(d => d.Name.EndsWith(ProgramCsFileName)).FirstOrDefault();
                 var docEditor = await DocumentEditor.CreateAsync(programDocument);
@@ -265,14 +421,39 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 if (programCsFile.Methods != null && programCsFile.Methods.TryGetValue("Global", out var globalChanges))
                 {
                     var filteredChanges = ProjectModifierHelper.FilterCodeSnippets(globalChanges.CodeChanges, new CodeChangeOptions());
+                    if (isUsingExistingDbContext)
+                    {
+                        filteredChanges = filteredChanges.Where(change =>
+                            !change.Block.Contains(AddDbContext) && !change.Block.Contains(GetConnectionString)).ToArray();
+                    }
+
                     var updatedIdentifer = ProjectModifierHelper.GetBuilderVariableIdentifierTransformation(modifiedRoot.Members);
                     if (updatedIdentifer.HasValue)
                     {
-                        (string oldValue, string newValue) = updatedIdentifer.Value;
-                        filteredChanges = ProjectModifierHelper.UpdateVariables(filteredChanges, oldValue, newValue);
+                        var (_, builderIdentifier) = updatedIdentifer.Value;
+                        filteredChanges = ProjectModifierHelper.UpdateVariables(filteredChanges, "builder.", $"{builderIdentifier}.");
                     }
 
-                    filteredChanges = ApplyIdentityChanges(filteredChanges, dbContextClassName, identityUserClassName, databaseProvider, useTopLevelsStatements);
+                    var identityUserTypeName = string.IsNullOrEmpty(identityUserNamespace)
+                        ? identityUserClassName
+                        : $"global::{identityUserNamespace}.{identityUserClassName}";
+                    var dbContextTypeName = string.IsNullOrEmpty(dbContextNamespace)
+                        ? $"global::{dbContextClassName}"
+                        : $"global::{dbContextNamespace}.{dbContextClassName}";
+                    ApplyIdentityChanges(filteredChanges, dbContextClassName, dbContextTypeName, identityUserTypeName, databaseProvider);
+                    if (isUsingExistingDbContext)
+                    {
+                        var builderIdentifier = updatedIdentifer?.Item2 ?? "builder";
+                        foreach (var change in filteredChanges.Where(change => change.Block.Contains(AddDefaultIdentity)))
+                        {
+                            // An existing context may be registered indirectly, so AddDbContext is not a reliable anchor.
+                            change.InsertAfter = null;
+                            change.InsertBefore = new[] { $"{builderIdentifier}.Build(" };
+                            change.Block = ExistingContextIdentityRegistration($"{builderIdentifier}.Services",
+                                QualifyType(identityUserNamespace, identityUserClassName), dbContextTypeName);
+                            change.CheckBlock = null;
+                        }
+                    }
 
                     if (useTopLevelsStatements)
                     {
@@ -300,18 +481,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
         }
 
-        private CodeSnippet[] ApplyIdentityChanges(CodeSnippet[] filteredChanges, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider, bool useTopLevelsStatements)
+        private static void ApplyIdentityChanges(CodeSnippet[] filteredChanges, string dbContextClassName, string dbContextTypeName, string identityUserClassName, DbProvider databaseProvider)
         {
             foreach (var codeChange in filteredChanges)
             {
                 codeChange.LeadingTrivia = codeChange.LeadingTrivia ?? new Formatting();
-                codeChange.Block = EditIdentityStrings(codeChange.Block, dbContextClassName, identityUserClassName, databaseProvider, codeChange?.LeadingTrivia?.NumberOfSpaces);
+                codeChange.Block = EditIdentityStrings(codeChange.Block, dbContextClassName, dbContextTypeName, identityUserClassName, databaseProvider);
             }
-
-            return filteredChanges;
         }
 
-        internal static string EditIdentityStrings(string stringToModify, string dbContextClassName, string identityUserClassName, DbProvider databaseProvider, int? spaces)
+        internal static string EditIdentityStrings(string stringToModify, string dbContextClassName, string dbContextTypeName, string identityUserClassName, DbProvider databaseProvider)
         {
             if (string.IsNullOrEmpty(stringToModify))
             {
@@ -321,7 +500,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             string modifiedString = stringToModify;
             if (stringToModify.Contains(AddDbContext))
             {
-                modifiedString = modifiedString.Replace("AddDbContext<{0}>", $"{AddDbContext}<{dbContextClassName}>");
+                modifiedString = modifiedString.Replace("AddDbContext<{0}>", $"{AddDbContext}<{dbContextTypeName}>");
             }
             if (stringToModify.Contains(AddDefaultIdentity))
             {
@@ -329,7 +508,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             }
             if (stringToModify.Contains(AddEntityFrameworkStores))
             {
-                modifiedString = modifiedString.Replace("AddEntityFrameworkStores<{0}>", $"{AddEntityFrameworkStores}<{dbContextClassName}>");
+                modifiedString = modifiedString.Replace("AddEntityFrameworkStores<{0}>", $"{AddEntityFrameworkStores}<{dbContextTypeName}>");
             }
             if (stringToModify.Contains(OptionsUseConnectionString))
             {

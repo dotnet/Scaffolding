@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System.Collections.Generic;
 using System.IO;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.BlazorIdentity;
 using Moq;
@@ -12,17 +11,6 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
     public class BlazorIdentityHelperTests
     {
-        [Theory]
-        [InlineData("builder.Services.AddServerSideBlazor(); app.MapBlazorHub();", true)]
-        [InlineData("MapBlazorHub();", true)]
-        [InlineData("// app.MapBlazorHub();\nvar text = \"AddServerSideBlazor()\";", false)]
-        [InlineData("builder.Services.AddRazorComponents(); app.MapRazorComponents<App>();", false)]
-        [InlineData("builder.Services.AddServerSideBlazor(); app.MapRazorComponents<App>();", false)]
-        public void IsClassicBlazorServer_InspectsInvocations(string source, bool expected)
-        {
-            Assert.Equal(expected, BlazorIdentityHelper.IsClassicBlazorServer(CSharpSyntaxTree.ParseText(source).GetRoot()));
-        }
-
         [Theory]
         [MemberData(nameof(BlazorIdentityFiles))]
         public void GetFormattedRelativeIdentityFileTest(string fullFileName, string expected)

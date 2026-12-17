@@ -49,7 +49,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         [Theory]
         [InlineData("Components/Layout", "Blazor.Identity.Components.Layout.MainLayout")]
-        [InlineData("Shared", "Blazor.Identity.Client.Layout.MainLayout")]
+        [InlineData("Shared", "Custom.Layouts.MainLayout")]
         [InlineData(null, "Blazor.Identity.Client.Layout.MainLayout")]
         public async Task ValidateAndBuild_PreservesLayoutSelection(string layoutFolder, string expectedLayout)
         {
@@ -82,10 +82,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [Theory]
         [InlineData("Program.cs", "builder.Services.AddServerSideBlazor();")]
         [InlineData("Startup.cs", "class Startup { void Configure(dynamic app) { app.MapBlazorHub(); } }")]
+        [InlineData("Hosting/HostingExtensions.cs", "static class HostingExtensions { static void Configure(dynamic services) { services.AddServerSideBlazor(); } }")]
         public async Task GenerateCode_RejectsClassicHostingBeforeWritingFiles(string fileName, string source)
         {
             var generator = CreateGenerator();
-            File.WriteAllText(Path.Combine(_projectDirectory, fileName), source);
+            var hostingPath = Path.Combine(_projectDirectory, fileName.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(hostingPath));
+            File.WriteAllText(hostingPath, source);
             File.WriteAllText(Path.Combine(_projectDirectory, "App.razor"), "<Router />");
             var originalFiles = Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories)
                 .ToDictionary(path => path, File.ReadAllText);
@@ -120,10 +123,115 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 "Blazor Identity scaffolding requires a Blazor Web App.", LogMessageLevel.Error), Times.Once);
         }
 
-        [Fact]
-        public async Task ModifyFilesAsync_SkipsMissingRoutesInOlderBlazorServerProject()
+        [Theory]
+        [InlineData("CustomRouter.razor")]
+        [InlineData("CustomRoutes.razor")]
+        [InlineData("obj/Routes.razor")]
+        [InlineData("bin/Routes.razor")]
+        public async Task GenerateCode_RejectsMissingRoutesBeforeWritingFiles(string routerPath)
         {
             var generator = CreateGenerator();
+            var routesPath = Path.Combine(_projectDirectory, "Components", "Routes.razor");
+            var customRouterPath = Path.Combine(_projectDirectory, "Components", routerPath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(customRouterPath));
+            File.Move(routesPath, customRouterPath);
+            var originalFiles = Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories)
+                .ToDictionary(path => path, File.ReadAllText);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => generator.GenerateCode(new BlazorIdentityCommandLineModel
+            {
+                DatabaseProviderString = "sqlite"
+            }));
+
+            Assert.Contains("Unable to locate Routes.razor", error.Message);
+            Assert.Contains("AuthorizeRouteView", error.Message);
+            Assert.Equal(originalFiles.Keys.OrderBy(path => path),
+                Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories).OrderBy(path => path));
+            foreach (var file in originalFiles)
+            {
+                Assert.Equal(file.Value, File.ReadAllText(file.Key));
+            }
+        }
+
+        [Fact]
+        public async Task ValidateAndBuild_AcceptsAlreadyAuthorizedRouterWithoutChangingIt()
+        {
+            var generator = CreateGenerator();
+            var routesPath = Path.Combine(_projectDirectory, "Components", "Routes.razor");
+            const string routes = """
+                @* <RouteView RouteData="routeData" /> *@
+                <Router AppAssembly="typeof(Program).Assembly">
+                    <Found Context="routeData">
+                        <AuthorizeRouteView RouteData="routeData" />
+                        <RouteViewModel />
+                    </Found>
+                </Router>
+                """;
+            File.WriteAllText(routesPath, routes);
+
+            await generator.ValidateAndBuild(new BlazorIdentityCommandLineModel
+            {
+                DatabaseProviderString = "sqlite",
+                Files = "Shared.ManageLayout"
+            });
+
+            Assert.Equal(routes, File.ReadAllText(routesPath));
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("<Router><RouteView RouteData=\"routeData\" /></Router>")]
+        [InlineData("<Router><RouteView RouteData=\"routeData\" DefaultLayout=\"typeof(CustomLayout)\" /></Router>")]
+        [InlineData("@* <AuthorizeRouteView /> *@\n<Router><RouteView RouteData=\"routeData\" /></Router>")]
+        public async Task GenerateCode_RejectsUnmodifiableRouterBeforeWritingFiles(string routes)
+        {
+            var generator = CreateGenerator();
+            var routesPath = Path.Combine(_projectDirectory, "Components", "Routes.razor");
+            File.WriteAllText(routesPath, routes);
+            var originalFiles = Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories)
+                .ToDictionary(path => path, File.ReadAllText);
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => generator.GenerateCode(new BlazorIdentityCommandLineModel
+            {
+                DatabaseProviderString = "sqlite"
+            }));
+
+            Assert.Contains("Unable to configure AuthorizeRouteView", error.Message);
+            Assert.Equal(originalFiles.Keys.OrderBy(path => path),
+                Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories).OrderBy(path => path));
+            foreach (var file in originalFiles)
+            {
+                Assert.Equal(file.Value, File.ReadAllText(file.Key));
+            }
+        }
+
+        [Fact]
+        public async Task GenerateCode_RejectsAmbiguousRoutersBeforeWritingFiles()
+        {
+            var generator = CreateGenerator();
+            var routesPath = Path.Combine(_projectDirectory, "Components", "Routes.razor");
+            var routes = File.ReadAllText(routesPath);
+            var alternatePath = Path.Combine(_projectDirectory, "Alternate", "Routes.razor");
+            Directory.CreateDirectory(Path.GetDirectoryName(alternatePath));
+            File.WriteAllText(alternatePath, routes);
+            var originalFiles = Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories).OrderBy(path => path).ToArray();
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => generator.GenerateCode(new BlazorIdentityCommandLineModel
+            {
+                DatabaseProviderString = "sqlite"
+            }));
+
+            Assert.Contains("Multiple Routes.razor files", error.Message);
+            Assert.Equal(originalFiles, Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories).OrderBy(path => path).ToArray());
+            Assert.Equal(routes, File.ReadAllText(routesPath));
+            Assert.Equal(routes, File.ReadAllText(alternatePath));
+        }
+
+        [Fact]
+        public async Task ModifyFilesAsync_RejectsMissingRoutesBeforeModifyingProgram()
+        {
+            var generator = CreateGenerator();
+            File.Delete(Path.Combine(_projectDirectory, "Components", "Routes.razor"));
             var programPath = Path.Combine(_projectDirectory, "Program.cs");
             const string programText = "class Program { static void Main() { } }";
             File.WriteAllText(programPath, programText);
@@ -131,27 +239,34 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var document = project.AddDocument("Program.cs", SourceText.From(programText), filePath: programPath);
             Assert.True(_workspace.TryApplyChanges(document.Project.Solution));
 
-            await generator.ModifyFilesAsync(new BlazorIdentityModel
+            await Assert.ThrowsAsync<InvalidOperationException>(() => generator.ModifyFilesAsync(new BlazorIdentityModel
             {
                 DbContextNamespace = "Blazor.Identity.Data",
                 BlazorIdentityNamespace = "Blazor.Identity.Components.Account"
-            });
+            }));
 
             Assert.False(File.Exists(Path.Combine(_projectDirectory, "Components", "Routes.razor")));
-            Assert.Contains("class Program", File.ReadAllText(programPath));
+            Assert.Equal(programText, File.ReadAllText(programPath));
         }
 
         [Theory]
-        [InlineData(null)]
-        [InlineData("Generated")]
-        [InlineData("Generated.Identity")]
-        public async Task GenerateCode_KeepsIdentityFilesInsideOutputDirectory(string relativeFolderPath)
+        [InlineData(null, false)]
+        [InlineData("Generated", false)]
+        [InlineData("Generated.Identity", false)]
+        [InlineData("Generated", true)]
+        [InlineData("Components", false)]
+        [InlineData("Components/Generated", false)]
+        public async Task GenerateCode_KeepsIdentityFilesInsideOutputDirectory(string relativeFolderPath, bool hasExistingImports)
         {
+            relativeFolderPath = relativeFolderPath?.Replace('/', Path.DirectorySeparatorChar);
             var generator = CreateGenerator();
             var templateFolder = Path.Combine(_projectDirectory, "Templates", "BlazorIdentity");
             Directory.CreateDirectory(Path.Combine(templateFolder, "Shared"));
             File.WriteAllText(Path.Combine(templateFolder, "Shared", "ManageLayout.tt"), string.Empty);
             File.WriteAllText(Path.Combine(templateFolder, "IdentityRedirectManager.tt"), string.Empty);
+            Directory.CreateDirectory(Path.Combine(templateFolder, "Pages", "Manage"));
+            File.WriteAllText(Path.Combine(templateFolder, "Pages", "_Imports.tt"), string.Empty);
+            File.WriteAllText(Path.Combine(templateFolder, "Pages", "Manage", "_Imports.tt"), string.Empty);
             File.WriteAllText(Path.Combine(templateFolder, "Shared", "ManageLayout.razor.js"), "export {}; ");
             var programPath = Path.Combine(_projectDirectory, "Program.cs");
             const string programText = "class Program { static void Main() { } }";
@@ -159,20 +274,56 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var project = _workspace.CurrentSolution.Projects.Single();
             var document = project.AddDocument("Program.cs", SourceText.From(programText), filePath: programPath);
             Assert.True(_workspace.TryApplyChanges(document.Project.Solution));
+            var outputDirectory = Path.Combine(_projectDirectory, relativeFolderPath ?? string.Empty);
+            var outputImportsPath = Path.Combine(outputDirectory, "Components", "_Imports.razor");
+            const string existingImports = "@using System.Globalization\n";
+            if (hasExistingImports)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(outputImportsPath));
+                File.WriteAllText(outputImportsPath, existingImports);
+            }
 
             await generator.GenerateCode(new BlazorIdentityCommandLineModel
             {
                 DatabaseProviderString = "sqlite",
                 RelativeFolderPath = relativeFolderPath,
-                Files = "Shared.ManageLayout;IdentityRedirectManager"
+                Files = "Shared.ManageLayout;IdentityRedirectManager;Pages._Imports;Pages.Manage._Imports"
             });
 
-            var outputDirectory = Path.Combine(_projectDirectory, relativeFolderPath ?? string.Empty);
             var accountDirectory = Path.Combine(outputDirectory, "Components", "Account");
             Assert.True(File.Exists(Path.Combine(accountDirectory, "Shared", "ManageLayout.razor")));
             Assert.True(File.Exists(Path.Combine(accountDirectory, "IdentityRedirectManager.cs")));
             Assert.True(File.Exists(Path.Combine(accountDirectory, "Shared", "ManageLayout.razor.js")));
             Assert.True(File.Exists(Path.Combine(outputDirectory, "Scaffolding-README.md")));
+            var inheritsComponentImports = relativeFolderPath == "Components" ||
+                relativeFolderPath == Path.Combine("Components", "Generated");
+            var componentImports = File.ReadAllText(inheritsComponentImports
+                ? Path.Combine(_projectDirectory, "Components", "_Imports.razor")
+                : outputImportsPath);
+            if (inheritsComponentImports)
+            {
+                Assert.False(File.Exists(outputImportsPath));
+            }
+            if (hasExistingImports)
+            {
+                Assert.Equal(existingImports, componentImports);
+            }
+            else
+            {
+                Assert.Contains("@using Microsoft.AspNetCore.Components.Forms", componentImports);
+                Assert.Contains("@using Microsoft.AspNetCore.Components.Authorization", componentImports);
+            }
+            Assert.StartsWith("@namespace Blazor.Identity.Components.Account.Shared" + Environment.NewLine,
+                File.ReadAllText(Path.Combine(accountDirectory, "Shared", "ManageLayout.razor")));
+            Assert.Contains("namespace Blazor.Identity.Components.Account;",
+                File.ReadAllText(Path.Combine(accountDirectory, "IdentityRedirectManager.cs")));
+            Assert.StartsWith("@namespace Blazor.Identity.Components.Account.Pages" + Environment.NewLine,
+                File.ReadAllText(Path.Combine(accountDirectory, "Pages", "_Imports.razor")));
+            Assert.StartsWith("@namespace Blazor.Identity.Components.Account.Pages.Manage" + Environment.NewLine,
+                File.ReadAllText(Path.Combine(accountDirectory, "Pages", "Manage", "_Imports.razor")));
+            var routes = File.ReadAllText(Path.Combine(_projectDirectory, "Components", "Routes.razor"));
+            Assert.Contains("<AuthorizeRouteView", routes);
+            Assert.DoesNotContain("<RouteView ", routes);
         }
 
         private BlazorIdentityGenerator CreateGenerator()
@@ -180,6 +331,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var generalTemplates = Path.Combine(_projectDirectory, "Templates", "General");
             Directory.CreateDirectory(generalTemplates);
             File.WriteAllText(Path.Combine(generalTemplates, "IdentityDbContext.tt"), string.Empty);
+            var componentsDirectory = Directory.CreateDirectory(Path.Combine(_projectDirectory, "Components")).FullName;
+            File.WriteAllText(Path.Combine(componentsDirectory, "_Imports.razor"),
+                "@using Microsoft.AspNetCore.Components.Forms\n");
+            File.WriteAllText(Path.Combine(componentsDirectory, "Routes.razor"), """
+                <Router AppAssembly="typeof(Program).Assembly">
+                    <Found Context="routeData">
+                        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+                    </Found>
+                </Router>
+                """);
 
             _workspace.AddProject(ProjectInfo.Create(
                 ProjectId.CreateNewId(), VersionStamp.Default, "Blazor.Identity", "Blazor.Identity", LanguageNames.CSharp,

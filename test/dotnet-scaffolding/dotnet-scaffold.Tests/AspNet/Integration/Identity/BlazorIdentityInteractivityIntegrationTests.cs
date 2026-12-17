@@ -96,8 +96,10 @@ public class BlazorIdentityInteractivityIntegrationTests
         Assert.True(postExitCode == 0, $"Project should build after scaffolding.\nOutput: {postOutput}\nError: {postError}");
     }
 
-    [Fact]
-    public async Task Scaffold_BlazorIdentity_PerPageInteractiveAutoBuilds()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scaffold_BlazorIdentity_PerPageInteractiveAutoBuilds(bool sharedOnlyLayout)
     {
         using var project = new BlazorTestProject("net11.0");
         project.AddWebAssemblyClient("11.0.*-*", usesInteractiveServer: true, clientNamespace: "Custom.Client.Root");
@@ -115,6 +117,14 @@ public class BlazorIdentityInteractivityIntegrationTests
         File.WriteAllText(routesPath, File.ReadAllText(routesPath).Replace(
             """<RouteView RouteData="routeData" />""",
             """<RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />"""));
+        if (sharedOnlyLayout)
+        {
+            File.Delete(Path.Combine(project.ProjectDirectory, "Components", "Layout", "MainLayout.razor"));
+            var sharedDirectory = Directory.CreateDirectory(Path.Combine(project.ProjectDirectory, "Shared")).FullName;
+            File.WriteAllText(Path.Combine(sharedDirectory, "MainLayout.razor"),
+                "@namespace Custom.Server.Layouts\n@using Microsoft.AspNetCore.Components\n" + ScaffoldCliHelper.GetMainLayoutRazor());
+            File.WriteAllText(routesPath, "@using Layout = Custom.Server.Layouts\n" + File.ReadAllText(routesPath));
+        }
 
         Assert.False(File.Exists(Path.Combine(project.ProjectDirectory, "obj", "project.assets.json")));
         var (exitCode, output, error) = await ScaffoldCliHelper.RunScaffoldAsync(
@@ -127,6 +137,9 @@ public class BlazorIdentityInteractivityIntegrationTests
 
         Assert.True(exitCode == 0, $"CLI scaffold should succeed.\nOutput: {output}\nError: {error}");
         Assert.Contains("<RedirectToLogin />", File.ReadAllText(routesPath));
+        var expectedLayout = sharedOnlyLayout ? "Custom.Server.Layouts.MainLayout" : "TestProject.Components.Layout.MainLayout";
+        Assert.Contains($"@layout {expectedLayout}", File.ReadAllText(Path.Combine(
+            project.ProjectDirectory, "Components", "Account", "Shared", "ManageLayout.razor")));
         Assert.True(File.Exists(Path.Combine(project.ClientDirectory, "RedirectToLogin.razor")));
 
         var clientProgramContent = File.ReadAllText(clientProgramPath);

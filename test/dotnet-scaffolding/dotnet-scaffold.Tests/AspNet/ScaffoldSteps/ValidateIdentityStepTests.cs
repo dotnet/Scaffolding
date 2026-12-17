@@ -17,15 +17,16 @@ public class ValidateIdentityStepTests
     [Theory]
     [InlineData("Program.cs", "builder.Services.AddServerSideBlazor();")]
     [InlineData("Startup.cs", "class Startup { void Configure(dynamic app) { app.MapBlazorHub(); } }")]
+    [InlineData("Hosting/HostingExtensions.cs", "static class HostingExtensions { static void Configure(dynamic services) { services.AddServerSideBlazor(); } }")]
     public async Task ExecuteAsync_RejectsClassicHostingBeforeProjectInitialization(string fileName, string source)
     {
         var project = Path.GetFullPath(Path.Combine("Blazor.Identity", "Blazor.Identity.csproj"));
         var projectDirectory = Path.GetDirectoryName(project)!;
         var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
         fileSystem.Setup(fs => fs.FileExists(project)).Returns(true);
-        fileSystem.Setup(fs => fs.FileExists(Path.Combine(projectDirectory, "Program.cs"))).Returns(fileName == "Program.cs");
-        fileSystem.Setup(fs => fs.FileExists(Path.Combine(projectDirectory, fileName))).Returns(true);
-        fileSystem.Setup(fs => fs.ReadAllText(Path.Combine(projectDirectory, fileName))).Returns(source);
+        var sourcePath = Path.Combine(projectDirectory, fileName.Replace('/', Path.DirectorySeparatorChar));
+        fileSystem.Setup(fs => fs.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories)).Returns(new[] { sourcePath });
+        fileSystem.Setup(fs => fs.ReadAllText(sourcePath)).Returns(source);
         var logger = new Mock<ILogger<ValidateIdentityStep>>();
         var step = new ValidateIdentityStep(fileSystem.Object, logger.Object, Mock.Of<ITelemetryService>())
         {

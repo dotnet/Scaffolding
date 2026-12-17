@@ -51,7 +51,7 @@
             {
                 if (property.IsForeignKey)
                 {
-                    var emptyOption = property is PropertyMetadata { IsNullable: true } ? "<option value=\"\">None</option>" : string.Empty;
+                    var emptyOption = property is PropertyMetadata { AllowsEmptyValue: true } ? "<option value=\"\">None</option>" : string.Empty;
             @:<div class="form-group">
                 @:<label asp-for="@(Model.ModelTypeName).@property.PropertyName" class="control-label"></label>
                 @:<select asp-for="@(Model.ModelTypeName).@property.PropertyName" class ="form-control" asp-items="ViewBag.@property.PropertyName">@emptyOption</select>

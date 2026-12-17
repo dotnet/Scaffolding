@@ -59,9 +59,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         public bool IsForeignKey { get; set; }
 
         /// <summary>
-        /// Gets or sets whether the property is nullable in the Entity Framework model.
+        /// Gets whether a foreign-key dropdown can offer an empty choice based on EF nullability
+        /// and the CLR property's required validation.
         /// </summary>
-        public bool IsNullable { get; set; }
+        public bool AllowsEmptyValue { get; internal set; }
 
         public bool IsPrimaryKey { get; set; }
 

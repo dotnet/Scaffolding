@@ -45,7 +45,7 @@
     @:<div class="col-md-4">
         @:<form method="post">
             @:<div asp-validation-summary="ModelOnly" class="text-danger"></div>
-        foreach (PropertyMetadata property in Model.ModelMetadata.Properties)
+        foreach (IPropertyMetadata property in Model.ModelMetadata.Properties)
         {
             var propertyRequiredText = property.IsRequired ? "\r\n<span class=\"text-danger\">*</span>" : string.Empty;
             var ariaRequiredAttributeHtml = property.IsRequired ? "aria-required=\"true\"" : string.Empty;
@@ -64,7 +64,7 @@
 
                 if (property.IsForeignKey)
                 {
-                    var emptyOption = property.IsNullable ? "<option value=\"\">None</option>" : string.Empty;
+                    var emptyOption = property is PropertyMetadata { AllowsEmptyValue: true } ? "<option value=\"\">None</option>" : string.Empty;
             @:<div class="form-group">@propertyRequiredText
                 @:<label asp-for="@(Model.ModelTypeName).@property.PropertyName" class="control-label"></label>
                 @:<select asp-for="@(Model.ModelTypeName).@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName" @ariaRequiredAttributeHtml>@emptyOption</select>

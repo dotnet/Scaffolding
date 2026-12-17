@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Dynamic;
 using System.IO;
 using System.Linq;
@@ -24,19 +25,26 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
     {
         public static IEnumerable<object[]> FormTemplates()
         {
-            foreach (var razorPages in new[] { false, true })
+            var templates = Path.Combine("src", "Scaffolding", "VS.Web.CG.Mvc", "Templates");
             foreach (var bootstrap in new[] { "Bootstrap4", "Bootstrap5" })
             foreach (var form in new[] { "Create", "Edit" })
             {
-                var folder = Path.Combine("src", "Scaffolding", "VS.Web.CG.Mvc", "Templates",
-                    razorPages ? "RazorPageGenerator" : "ViewGenerator");
-                yield return new object[] { Path.Combine(folder, bootstrap, form + ".cshtml"), razorPages, form };
+                yield return new object[]
+                {
+                    Path.Combine(templates, "RazorPageGenerator", bootstrap, form + ".cshtml"), true, form
+                };
+            }
+
+            var mvcTemplate = Path.Combine(templates, "ViewGenerator", "Shared", "_FormFields.cshtml");
+            foreach (var form in new[] { "Create", "Edit", "Shared" })
+            {
+                yield return new object[] { mvcTemplate, false, form };
             }
         }
 
         [Theory]
         [MemberData(nameof(FormTemplates))]
-        public async Task ForeignKeyDropdowns_OfferEmptyOptionOnlyForNullableProperties(
+        public async Task ForeignKeyDropdowns_OfferEmptyOptionOnlyWhenEfAndMvcAllowIt(
             string templatePath, bool razorPages, string form)
         {
             var builder = new ModelBuilder();
@@ -52,16 +60,18 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                 .HasPrincipalKey(c => c.Code).IsRequired(false);
             builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.RequiredCode)
                 .HasPrincipalKey(c => c.Code).IsRequired();
-            IModelMetadata metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Product)), typeof(FormContext));
-            if (form == "Create")
-            {
-                var customMetadata = new Mock<IModelMetadata>();
-                customMetadata.SetupGet(m => m.Properties)
-                    .Returns(metadata.Properties.Concat(new[] { new CustomPropertyMetadata() }).ToArray());
-                metadata = customMetadata.Object;
-            }
+            builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.OptionalAnnotatedCode)
+                .HasPrincipalKey(c => c.Code).IsRequired(false);
+            builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.MvcRequiredCode)
+                .HasPrincipalKey(c => c.Code).IsRequired(false);
+            builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.ExplicitlyRequiredCode)
+                .HasPrincipalKey(c => c.Code).IsRequired(false);
+            var metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Product)), typeof(FormContext));
+            var customMetadata = new Mock<IModelMetadata>();
+            customMetadata.SetupGet(m => m.Properties)
+                .Returns(metadata.Properties.Concat(new[] { new CustomPropertyMetadata() }).ToArray());
             dynamic model = new ExpandoObject();
-            model.ModelMetadata = metadata;
+            model.ModelMetadata = customMetadata.Object;
             model.IsPartialView = true;
             model.IsLayoutPageSelected = false;
             model.ViewDataTypeName = typeof(Product).FullName;
@@ -72,6 +82,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             model.NamespaceName = "TestApp.Pages";
             model.PageModelClassName = form + "Model";
             model.ReferenceScriptLibraries = false;
+            model.IsEditForm = form == "Shared" ? (bool?)null : form == "Edit";
 
             var compiler = new Mock<ICompilationService>();
             compiler.Setup(c => c.Compile(It.IsAny<string>())).Returns((string source) =>
@@ -108,12 +119,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             var result = await new RazorTemplating(compiler.Object).RunTemplateAsync(template, (object)model);
             Assert.Null(result.ProcessingException);
 
-            var properties = new List<string> { "CategoryId", "RequiredValueCategoryId", "RequiredCategoryId", "OptionalCode", "RequiredCode" };
-            if (form == "Create")
+            var optionalProperties = new[] { nameof(Product.CategoryId), nameof(Product.OptionalCode), nameof(Product.OptionalAnnotatedCode) };
+            var propertiesWithoutEmptyOption = new[]
             {
-                properties.Add("CustomCategoryId");
-            }
-            foreach (var property in properties)
+                nameof(Product.RequiredValueCategoryId), nameof(Product.RequiredCategoryId), nameof(Product.RequiredCode),
+                nameof(Product.MvcRequiredCode), nameof(Product.ExplicitlyRequiredCode), "CustomCategoryId"
+            };
+            foreach (var property in optionalProperties.Concat(propertiesWithoutEmptyOption))
             {
                 var name = razorPages ? "Product." + property : property;
                 var select = Regex.Match(result.GeneratedText,
@@ -121,7 +133,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                     RegexOptions.Singleline);
                 Assert.True(select.Success, $"Missing dropdown for {name} in {templatePath}");
                 Assert.Contains("asp-items=\"ViewBag." + property + "\"", select.Value);
-                if (property.StartsWith("Required", StringComparison.Ordinal) || property == "CustomCategoryId")
+                if (propertiesWithoutEmptyOption.Contains(property))
                 {
                     Assert.DoesNotContain("<option", select.Value);
                 }
@@ -158,6 +170,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             public int? RequiredCategoryId { get; set; }
             public string OptionalCode { get; set; }
             public string RequiredCode { get; set; }
+#nullable enable
+            public string? OptionalAnnotatedCode { get; set; }
+            public string MvcRequiredCode { get; set; } = null!;
+            [Required]
+            public string? ExplicitlyRequiredCode { get; set; }
+#nullable restore
         }
 
         public class Category

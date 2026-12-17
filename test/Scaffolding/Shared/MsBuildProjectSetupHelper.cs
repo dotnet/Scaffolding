@@ -192,14 +192,31 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             var libraryProject = MsBuildProjectStrings.LibraryProjectTxt;
             if (contextInReferencedProject)
             {
-                libraryProject = libraryProject
-                    .Replace("<TargetFramework>netstandard2.0</TargetFramework>", "<TargetFramework>netcoreapp3.0</TargetFramework>")
-                    .Replace("</Project>", """
-                  <ItemGroup>
-                    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="3.0.0-preview5-19227-01" />
-                  </ItemGroup>
-                </Project>
-                """);
+                File.WriteAllText(Path.Combine(fileProvider.Root, "Root", MsBuildProjectStrings.RootProjectName), """
+                    <Project Sdk="Microsoft.NET.Sdk.Web">
+                      <Import Project="TestCodeGeneration.targets" />
+                      <PropertyGroup>
+                        <TargetFramework>net10.0</TargetFramework>
+                      </PropertyGroup>
+                      <ItemGroup>
+                        <ProjectReference Include="..\Library1\Library1.csproj" />
+                        <PackageReference Include="Microsoft.AspNetCore.Identity.UI" Version="10.0.0" />
+                        <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0" />
+                        <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.0" />
+                        <PackageReference Include="Microsoft.VisualStudio.Web.CodeGeneration.Design" Version="10.0.0" />
+                      </ItemGroup>
+                    </Project>
+                    """);
+                libraryProject = """
+                    <Project Sdk="Microsoft.NET.Sdk">
+                      <PropertyGroup>
+                        <TargetFramework>net10.0</TargetFramework>
+                      </PropertyGroup>
+                      <ItemGroup>
+                        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.0" />
+                      </ItemGroup>
+                    </Project>
+                    """;
             }
             fileProvider.Add($"Library1/{MsBuildProjectStrings.LibraryProjectName}", libraryProject);
             RestoreAndBuild(Path.Combine(fileProvider.Root, "Root"), output);

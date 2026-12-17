@@ -186,6 +186,14 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                 var startup = File.ReadAllText(Path.Combine(TestProjectPath, "Startup.cs"));
                 Assert.Contains("AddIdentityCore<", startup);
                 Assert.Contains("AddEntityFrameworkStores<global::Test.Data.MyApplicationDbContext>", startup);
+
+                var result = Command.CreateDotNet("build", new[] { "-c", Configuration })
+                    .WithEnvironmentVariable("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "true")
+                    .InWorkingDirectory(TestProjectPath)
+                    .OnErrorLine(l => Output.WriteLine(l))
+                    .OnOutputLine(l => Output.WriteLine(l))
+                    .Execute();
+                Assert.True(result.ExitCode == 0, $"Build failed with exit code: {result.ExitCode}");
             }
         }
 

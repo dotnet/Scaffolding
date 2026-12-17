@@ -8,6 +8,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.EntityFrameworkCore;
@@ -38,23 +39,26 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             foreach (var legacy in new[] { true, false })
             {
                 var controller = legacy ? "ControllerGenerator" : "EfController";
-                yield return new object[] { legacy, Path.Combine(controller, "MvcControllerWithContext.cshtml"), "Property" };
+                yield return new object[] { legacy, Path.Combine(controller, "MvcControllerWithContext.cshtml"), "Property", null };
 
                 var pages = legacy ? "RazorPageGenerator" : "RazorPages";
                 foreach (var page in new[] { "List", "Details", "Edit", "Delete" })
                 {
-                    yield return new object[] { legacy, Path.Combine(pages, "Bootstrap4", page + "PageModel.cshtml"), "Property" };
+                    yield return new object[] { legacy, Path.Combine(pages, "Bootstrap4", page + "PageModel.cshtml"), "Property", null };
                 }
 
-                yield return new object[] { legacy, Path.Combine(pages, "Bootstrap5", "ListPageModel.cshtml"), "Property" };
+                yield return new object[] { legacy, Path.Combine(pages, "Bootstrap5", "ListPageModel.cshtml"), "Property", null };
             }
 
-            yield return new object[] { true, Path.Combine("RazorPageGenerator", "Bootstrap5", "ListPageModel.cshtml"), "Listing" };
+            yield return new object[] { true, Path.Combine("RazorPageGenerator", "Bootstrap5", "ListPageModel.cshtml"), "Listing", null };
         }
 
         [Theory]
         [MemberData(nameof(IncludeTemplates))]
-        public async Task TemplatesGenerateCompilableNavigationIncludes(bool legacy, string templatePath, string modelName)
+        [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", "view")]
+        [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", "table")]
+        [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", null)]
+        public async Task TemplatesGenerateCompilableCode(bool legacy, string templatePath, string modelName, string keylessMapping)
         {
             var repo = new DirectoryInfo(AppContext.BaseDirectory);
             while (!File.Exists(Path.Combine(repo.FullName, "All.sln")))
@@ -65,15 +69,28 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var root = legacy
                 ? Path.Combine(repo.FullName, "src", "Scaffolding", "VS.Web.CG.Mvc", "Templates")
                 : Path.Combine(repo.FullName, "src", "dotnet-scaffolding", "dotnet-scaffold", "AspNet", "Templates", "net8.0");
-            var isController = Path.GetFileName(templatePath) == "MvcControllerWithContext.cshtml";
+            var isApi = Path.GetFileName(templatePath) == "ApiControllerWithContext.cshtml";
+            var isController = isApi || Path.GetFileName(templatePath) == "MvcControllerWithContext.cshtml";
 
             var builder = new ModelBuilder(new ConventionSet());
             builder.Entity<City>().HasKey(city => city.Id);
             builder.Entity<City>().Property(city => city.Name);
-            builder.Entity<Property>().HasKey(property => property.Id);
+            if (keylessMapping == null)
+            {
+                builder.Entity<Property>().HasKey(property => property.Id);
+            }
+            else if (keylessMapping == "view")
+            {
+                builder.Entity<Property>().HasNoKey().ToView("Properties");
+            }
+            else
+            {
+                builder.Entity<Property>().HasNoKey().ToTable("Properties");
+            }
             builder.Entity<Property>().HasOne(property => property.City).WithMany()
                 .HasForeignKey(property => property.CityId);
-            var metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Property)), typeof(CityBreaksContext));
+            var contextType = keylessMapping == "table" ? typeof(KeylessContext) : typeof(CityBreaksContext);
+            var metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Property)), contextType);
             var modelType = new ModelType { Name = modelName, FullName = "Example." + modelName, Namespace = "Example" };
             object model = isController
                 ? new ControllerWithContextTemplateModel(modelType, "Example.CityBreaksContext")
@@ -129,6 +146,21 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.Empty(GeneratedCodeCompilation.AddSyntaxTrees(fixture, generated).GetDiagnostics()
                 .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
 
+            if (isApi)
+            {
+                Assert.Contains("[HttpGet]", result.GeneratedText);
+                var query = keylessMapping == "table" ? "Set<Property>()" : "Properties";
+                Assert.Contains($"return await _context.{query}.ToListAsync();", result.GeneratedText);
+                var attributes = generated.GetRoot().DescendantNodes()
+                    .OfType<AttributeSyntax>()
+                    .Select(attribute => attribute.ToString())
+                    .Where(attribute => attribute.StartsWith("Http", StringComparison.Ordinal));
+                Assert.Equal(keylessMapping == null
+                    ? new[] { "HttpGet", "HttpGet(\"{id}\")", "HttpPut(\"{id}\")", "HttpPost", "HttpDelete(\"{id}\")" }
+                    : new[] { "HttpGet" }, attributes);
+                return;
+            }
+
             var parameter = modelName == "Property" ? "p" : "l";
             var include = $".Include({parameter} => {parameter}.City)";
             Assert.Equal(isController ? 3 : 1, result.GeneratedText.Split(include, StringSplitOptions.None).Length - 1);
@@ -151,6 +183,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         {
             public DbSet<Property> Properties { get; set; }
             public DbSet<City> Cities { get; set; }
+        }
+
+        private class KeylessContext : DbContext
+        {
         }
     }
 }

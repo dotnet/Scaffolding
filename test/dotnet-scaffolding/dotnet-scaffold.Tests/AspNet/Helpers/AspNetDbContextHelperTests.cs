@@ -11,6 +11,23 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Helpers;
 public class AspNetDbContextHelperTests
 {
     [Fact]
+    public void GetDbContextCodeModifierProperties_QualifiedRegistrationKeepsSimpleConnectionStringKey()
+    {
+        var result = AspNetDbContextHelper.GetDbContextCodeModifierProperties(new DbContextInfo
+        {
+            EfScenario = true,
+            DbContextClassName = "Context",
+            DbContextNamespace = "Library",
+            RegistrationTypeName = "global::Library.Context"
+        });
+
+        Assert.Equal("global::Library.Context",
+            result[Microsoft.DotNet.Scaffolding.Internal.Constants.CodeModifierPropertyConstants.DbContextName]);
+        Assert.Equal("Context",
+            result[Microsoft.DotNet.Scaffolding.Internal.Constants.CodeModifierPropertyConstants.ConnectionStringName]);
+    }
+
+    [Fact]
     public void GetDbContextCodeModifierProperties_WithEfScenarioAndSqlServer_ReturnsExpectedProperties()
     {
         // Arrange

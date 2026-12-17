@@ -5,10 +5,11 @@
 <#@  import namespace="System.Linq" #>
 <#
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelInfo.ModelTypeReference ?? modelName;
     string modelNameLowerVariant = modelName.ToLowerInvariant();
     string pluralModel = Model.ModelInfo.ModelTypePluralName.ToUpperInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
-    string dbContextName = Model.DbContextInfo.DbContextClassName;
+    string dbContextName = Model.DbContextInfo.RegistrationTypeName ?? Model.DbContextInfo.DbContextClassName;
     string entitySetName = Model.DbContextInfo.EntitySetVariableName ?? modelName;
     string modelNamespace = Model.ModelInfo.ModelNamespace;
     string primaryKeyName = Model.ModelInfo.PrimaryKeyName;
@@ -43,14 +44,14 @@ public class <#= Model.ControllerName #> : ControllerBase
 
     // GET: api/<#= modelName #>
     [HttpGet]
-    public async Task<ActionResult<IEnumerable<<#= modelName #>>>> Get<#= modelName #>()
+    public async Task<ActionResult<IEnumerable<<#= modelTypeName #>>>> Get<#= modelName #>()
     {
         return await _context.<#= entitySetName #>.ToListAsync();
     }
 
     // GET: api/<#= modelName #>/5
     [HttpGet("{<#= primaryKeyNameLowerInv #>}")]
-    public async Task<ActionResult<<#= modelName #>>> Get<#= modelName #>(<#= primaryKeyTypeName #> <#= primaryKeyNameLowerInv #>)
+    public async Task<ActionResult<<#= modelTypeName #>>> Get<#= modelName #>(<#= primaryKeyTypeName #> <#= primaryKeyNameLowerInv #>)
     {
         var <#= modelNameLowerVariant #> = await _context.<#= entitySetName #>.FindAsync(<#= primaryKeyNameLowerInv #>);
 
@@ -65,7 +66,7 @@ public class <#= Model.ControllerName #> : ControllerBase
     // PUT: api/<#= modelName #>/5
     // To protect from overposting attacks, see https://go.microsoft.com/fwlink/?linkid=2123754
     [HttpPut("{<#= primaryKeyNameLowerInv #>}")]
-    public async Task<IActionResult> Put<#= modelName #>(<#= primaryKeyTypeName #>? <#= primaryKeyNameLowerInv #>, <#= modelName #> <#= modelNameLowerVariant #>)
+    public async Task<IActionResult> Put<#= modelName #>(<#= primaryKeyTypeName #>? <#= primaryKeyNameLowerInv #>, <#= modelTypeName #> <#= modelNameLowerVariant #>)
     {
         if (<#= primaryKeyNameLowerInv #> != <#= modelNameLowerVariant #>.<#= primaryKeyName #>)
         {
@@ -96,7 +97,7 @@ public class <#= Model.ControllerName #> : ControllerBase
     // POST: api/<#= modelName #>
     // To protect from overposting attacks, see https://go.microsoft.com/fwlink/?linkid=2123754
     [HttpPost]
-    public async Task<ActionResult<<#= modelName #>>> Post<#= modelName #>(<#= modelName #> <#= modelNameLowerVariant #>)
+    public async Task<ActionResult<<#= modelTypeName #>>> Post<#= modelName #>(<#= modelTypeName #> <#= modelNameLowerVariant #>)
     {
         _context.<#= entitySetName #>.Add(<#= modelNameLowerVariant #>);
         await _context.SaveChangesAsync();

@@ -31,9 +31,9 @@ public class IdentityNavigationStepTests
         string opening = $"<div class=\"navbar-collapse{(reversed ? " flex-sm-row-reverse" : "")}\">";
         const string navigation = "    <ul class=\"navbar-nav flex-grow-1\"></ul>";
         const string partialTag = "    <partial name=\"_LoginPartial\" />";
-        string layout = string.Join(newline, opening, navigation, "</div>");
-        string expected = string.Join(newline, opening,
-            reversed ? partialTag : navigation, reversed ? navigation : partialTag, "</div>");
+        string layout = string.Join(newline, "<p>It's our site.</p>", opening, navigation, "</div>", "<footer>Here's the footer.</footer>");
+        string expected = string.Join(newline, "<p>It's our site.</p>", opening,
+            reversed ? partialTag : navigation, reversed ? navigation : partialTag, "</div>", "<footer>Here's the footer.</footer>");
         string? partial = null;
         var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
         fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(true);
@@ -43,8 +43,14 @@ public class IdentityNavigationStepTests
             .Callback<string, string>((_, content) => partial = content);
         fileSystem.Setup(f => f.WriteAllText(layoutPath, expected))
             .Callback<string, string>((_, content) => layout = content);
-        var step = new IdentityNavigationStep(fileSystem.Object, NullLogger<IdentityNavigationStep>.Instance);
+        var step = new IdentityNavigationStep(fileSystem.Object, NullLogger<IdentityNavigationStep>.Instance)
+        {
+            ValidateOnly = true
+        };
 
+        Assert.True(await step.ExecuteAsync(context));
+        fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        step.ValidateOnly = false;
         Assert.True(await step.ExecuteAsync(context));
         model.Overwrite = false;
         Assert.True(await step.ExecuteAsync(context));
@@ -63,17 +69,27 @@ public class IdentityNavigationStepTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ExecuteAsync_PreservesExistingPartialAndRenderedNavigation(bool overwrite)
+    [InlineData(false, "<partial name=\"_LoginPartial\" />")]
+    [InlineData(true, "<partial name=\"_LoginPartial\" />")]
+    [InlineData(false, "@(await Html.PartialAsync(\"_LoginPartial\"))")]
+    [InlineData(true, "@(await Html.PartialAsync(\"_LoginPartial\"))")]
+    [InlineData(false, "@if (result.Success) { await Html.RenderPartialAsync(\"_LoginPartial\"); }")]
+    [InlineData(true, "@if (result.Success) { await Html.RenderPartialAsync(\"_LoginPartial\"); }")]
+    public async Task ExecuteAsync_PreservesExistingPartialAndRenderedNavigation(bool overwrite, string reference)
     {
         var (context, _, layoutPath, partialPath) = CreateContext(razorPages: true, overwrite);
         var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
         fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(true);
-        fileSystem.Setup(f => f.ReadAllText(layoutPath)).Returns("<partial name=\"_LoginPartial\" />");
+        fileSystem.Setup(f => f.ReadAllText(layoutPath)).Returns(
+            "<p>It's our site.</p>\n" + reference + "\n<footer>Here's the footer.</footer>");
         fileSystem.Setup(f => f.FileExists(partialPath)).Returns(true);
-        var step = new IdentityNavigationStep(fileSystem.Object, NullLogger<IdentityNavigationStep>.Instance);
+        var step = new IdentityNavigationStep(fileSystem.Object, NullLogger<IdentityNavigationStep>.Instance)
+        {
+            ValidateOnly = true
+        };
 
+        Assert.True(await step.ExecuteAsync(context));
+        step.ValidateOnly = false;
         Assert.True(await step.ExecuteAsync(context));
 
         fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);

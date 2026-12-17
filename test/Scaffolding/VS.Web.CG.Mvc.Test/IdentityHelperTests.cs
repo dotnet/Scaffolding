@@ -95,6 +95,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [InlineData("<div><partial name=\"_LoginPartial\" /></div>")]
         [InlineData("@await Html.PartialAsync(\"_LoginPartial\")")]
         [InlineData("@await Html.PartialAsync(\"/Views/Shared/_LoginPartial.cshtml\")")]
+        [InlineData("@(await Html.PartialAsync(\"_LoginPartial\"))")]
+        [InlineData("@(Html.Partial(\"_LoginPartial\", Model))")]
+        [InlineData("@((await Html.PartialAsync (\"~/Views/Shared/_LoginPartial.cshtml\", Model)))")]
+        [InlineData("@if (result.Success) { await Html.RenderPartialAsync(\"_LoginPartial\"); }")]
+        [InlineData("@if (result.Success)\n{\n    await Html.RenderPartialAsync(\"_LoginPartial\");\n}\nelse\n{\n    throw new InvalidOperationException(\"Missing partial\");\n}")]
+        [InlineData("@if (result.Success) { Html.RenderPartial(\"_LoginPartial\"); }")]
+        [InlineData("@if (result.Success) { var values = new List<string>(); await Html.RenderPartialAsync (\"_LoginPartial\"); }")]
+        [InlineData("@if (!result.Success) { <span>No user</span> } /* fallback */ else { await Html.RenderPartialAsync(\"_LoginPartial\"); }")]
+        [InlineData("@if (result.Success) { <div>@if (User != null) { await Html.RenderPartialAsync(\"_LoginPartial\"); }</div> }")]
         [InlineData("@{ await Html.RenderPartialAsync(\"_LoginPartial\"); }")]
         [InlineData("@Html.Partial(\"_LoginPartial\", Model)")]
         [InlineData("@{ Html.RenderPartial(\"_LoginPartial\"); }")]
@@ -107,7 +116,43 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 "<div class=\"navbar-collapse collapse\">\n" + reference + "\n</div>");
 
             Assert.Null(IdentityHelper.GetLayoutWithLoginPartial(fileSystem.Object, layoutPath, force: false));
+            Assert.Null(IdentityHelper.GetLayoutWithLoginPartial(fileSystem.Object, layoutPath, force: true));
 
+            fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Theory]
+        [InlineData("<p>It's our site.</p>", "<footer>Here's the footer.</footer>", false)]
+        [InlineData("<p>It's our site.</p>", "<footer>Here's the footer.</footer>", true)]
+        [InlineData("<p>Our \"site</p>", "<footer>footer\" text.</footer>", false)]
+        [InlineData("<p>Our \"site</p>", "<footer>footer\" text.</footer>", true)]
+        [InlineData("@using System\n@if (true) {\n<p>It's our site.</p>", "<footer>Here's the footer.</footer>\n}", false)]
+        [InlineData("@using System\n@if (true) {\n<p>It's our site.</p>", "<footer>Here's the footer.</footer>\n}", true)]
+        public void GetLayoutWithLoginPartial_PreservesQuotedMarkupAroundNavbar(
+            string before, string after, bool existingPartial)
+        {
+            const string partial = "    <partial name=\"_LoginPartial\" />\n";
+            string layout = before + "\n<div class=\"navbar-collapse\">\n" +
+                (existingPartial ? partial : "") + "</div>\n" + after;
+            string expected = before + "\n<div class=\"navbar-collapse\">\n" + partial + "</div>\n" + after;
+            var fileSystem = new Mock<IFileSystem>(MockBehavior.Strict);
+            const string layoutPath = "layout.cshtml";
+            fileSystem.Setup(f => f.FileExists(layoutPath)).Returns(true);
+            fileSystem.Setup(f => f.ReadAllText(layoutPath)).Returns(() => layout);
+
+            string updatedLayout = IdentityHelper.GetLayoutWithLoginPartial(fileSystem.Object, layoutPath, force: true);
+
+            if (existingPartial)
+            {
+                Assert.Null(updatedLayout);
+            }
+            else
+            {
+                Assert.Equal(expected, updatedLayout);
+                layout = updatedLayout;
+            }
+
+            Assert.Null(IdentityHelper.GetLayoutWithLoginPartial(fileSystem.Object, layoutPath, force: false));
             fileSystem.Verify(f => f.WriteAllText(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
@@ -157,6 +202,18 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [InlineData("<partial name=\"_LoginPartialOther\" />")]
         [InlineData("<partial data-name=\"_LoginPartial\" name=\"Other\" />")]
         [InlineData("@{ var example = \"@await Html.PartialAsync(\\\"_LoginPartial\\\")\"; }")]
+        [InlineData("@{ var example = \"@(await Html.PartialAsync(\\\"_LoginPartial\\\"))\"; }")]
+        [InlineData("@* @(await Html.PartialAsync(\"_LoginPartial\")) *@")]
+        [InlineData("@if (true) { /* await Html.RenderPartialAsync(\"_LoginPartial\"); */ }")]
+        [InlineData("@if (true) { var example = \"await Html.RenderPartialAsync(\\\"_LoginPartial\\\");\"; }")]
+        [InlineData("@if (true) { <div>@if (true) { <span>It's ours.</span> }</div> var example = \"<partial name='_LoginPartial' />\"; }")]
+        [InlineData("@if (true) { } /* fallback */ else { var example = \"<partial name='_LoginPartial' />\"; }")]
+        [InlineData("@if (true) { } // fallback\nelse { var example = \"<partial name='_LoginPartial' />\"; }")]
+        [InlineData("@Html.Raw(\"<partial name='_LoginPartial' />\")")]
+        [InlineData("@await ExampleAsync(\"<partial name='_LoginPartial' />\")")]
+        [InlineData("@functions { private string Example() => \"<partial name='_LoginPartial' />\"; }")]
+        [InlineData("@{ var example = @\"await Html.RenderPartialAsync(\"\"_LoginPartial\"\");\"; }")]
+        [InlineData("@{ var example = \"\"\"\n@if (true) { await Html.RenderPartialAsync(\"_LoginPartial\"); }\n\"\"\"; }")]
         [InlineData("@{ await Html.PartialAsync(\"_LoginPartial\"); }")]
         [InlineData("@@await Html.PartialAsync(\"_LoginPartial\")")]
         [InlineData("@{ var example = \"<partial name='_LoginPartial' />\"; }")]

@@ -17,6 +17,10 @@ If the layout does not already render it, `--overwrite` is required to insert
 `<partial name="_LoginPartial" />` inside the standard collapsible navigation bar.
 Login links follow the navigation list for normal flex rows and precede it for
 `flex-sm-row-reverse` layouts, keeping them inside the mobile menu.
+Existing partial tags and Razor HTML-helper renders, including explicit
+expressions and render calls inside control blocks, are preserved without
+requiring a layout overwrite. Quotes and apostrophes in ordinary HTML text do
+not prevent navigation integration.
 
 Missing layouts skip navigation integration with a diagnostic; Identity scaffolding
 continues. Unsupported layouts and required layout edits without `--overwrite` fail

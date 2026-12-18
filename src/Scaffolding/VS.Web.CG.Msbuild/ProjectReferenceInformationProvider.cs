@@ -14,8 +14,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
     {
         public static IEnumerable<ProjectReferenceInformation> GetProjectReferenceInformation(
             string rootProjectPath,
-            IEnumerable<string> projectReferences)
+            IEnumerable<string> projectReferences,
+            IDictionary<string, string> globalProperties = null,
+            string targetFramework = null)
         {
+            globalProperties = globalProperties ?? new Dictionary<string, string>();
             var projectReferenceInformation = new List<ProjectReferenceInformation>();
             if (projectReferences == null)
             {
@@ -39,9 +42,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 }
 
                 addedProjects.Add(currentProjectPath);
-                // If the project is already loaded, it just returns the loaded project.
-                // If it is not already loaded, it will load using global properties, toolsets etc. and return.
-                var currentProject = ProjectCollection.GlobalProjectCollection.LoadProject(currentProjectPath);
+                var currentProject = LoadProject(currentProjectPath, globalProperties, targetFramework);
                 if (currentProject == null)
                 {
                     continue;
@@ -60,6 +61,36 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             return projectReferenceInformation;
         }
 
+        private static Project LoadProject(
+            string projectPath,
+            IDictionary<string, string> globalProperties,
+            string targetFramework)
+        {
+            // Returns the already loaded project when one exists with the same global properties.
+            var project = ProjectCollection.GlobalProjectCollection.LoadProject(projectPath, globalProperties, toolsVersion: null);
+            if (project == null
+                || string.IsNullOrEmpty(targetFramework)
+                || !string.IsNullOrEmpty(project.GetPropertyValue("TargetFramework")))
+            {
+                return project;
+            }
+
+            // Multi-targeted references are evaluated for the target's framework only when they explicitly target it.
+            var targetFrameworks = project.GetPropertyValue("TargetFrameworks")
+                .Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(framework => framework.Trim());
+            if (!targetFrameworks.Contains(targetFramework, StringComparer.OrdinalIgnoreCase))
+            {
+                return project;
+            }
+
+            var frameworkProperties = new Dictionary<string, string>(globalProperties, StringComparer.OrdinalIgnoreCase)
+            {
+                ["TargetFramework"] = targetFramework
+            };
+            return ProjectCollection.GlobalProjectCollection.LoadProject(projectPath, frameworkProperties, toolsVersion: null);
+        }
+
         private static string EnsurePathRooted(string targetPath, string basePath)
         {
             if (string.IsNullOrEmpty(targetPath))
@@ -74,13 +105,19 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
         private static IEnumerable<string> GetProjectReferences(Project project)
         {
             return project.GetItems("ProjectReference")
-                .Select(i => i.EvaluatedInclude)
-                .Select(path => EnsurePathRooted(path, project.DirectoryPath));
+                .Select(item => item.GetMetadataValue("FullPath"))
+                .Where(path => !string.IsNullOrEmpty(path))
+                .Select(Path.GetFullPath);
         }
 
         private static ProjectReferenceInformation GetProjectInformation(Project project)
         {
             var compileItems = project.GetItems("Compile").Select(i => i.EvaluatedInclude);
+            var isRazorProject = string.Equals(
+                project.GetPropertyValue("UsingMicrosoftNETSdkRazor"),
+                "true",
+                StringComparison.OrdinalIgnoreCase);
+            var razorComponentItems = GetRazorComponentItems(project);
             var fullPath = project.FullPath;
             var name = project.GetProperty("ProjectName")
                 ?.EvaluatedValue
@@ -92,14 +129,37 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             var assemblyName = string.IsNullOrEmpty(assemblyPath)
                 ? name
                 : Path.GetFileNameWithoutExtension(assemblyPath);
+            var rootNamespace = project.GetPropertyValue("RootNamespace");
 
             return new ProjectReferenceInformation()
             {
                 ProjectName = name,
                 AssemblyName = assemblyName,
+                RootNamespace = string.IsNullOrEmpty(rootNamespace) ? name : rootNamespace,
+                IsRazorProject = isRazorProject,
+                RazorComponentItems = razorComponentItems.ToList(),
                 CompilationItems = compileItems.ToList(),
                 FullPath = fullPath
             };
+        }
+
+        private static IEnumerable<string> GetRazorComponentItems(Project project)
+        {
+            var razorComponentItems = project.GetItems("RazorComponent")
+                .Select(item => item.EvaluatedInclude);
+            var defaultRazorComponentItemsEnabled = !string.Equals(
+                project.GetPropertyValue("EnableDefaultRazorComponentItems"),
+                "false",
+                StringComparison.OrdinalIgnoreCase);
+            if (!defaultRazorComponentItemsEnabled)
+            {
+                return razorComponentItems;
+            }
+
+            var defaultRazorComponentItems = project.GetItems("Content")
+                .Select(item => item.EvaluatedInclude)
+                .Where(path => string.Equals(Path.GetExtension(path), ".razor", StringComparison.OrdinalIgnoreCase));
+            return razorComponentItems.Concat(defaultRazorComponentItems);
         }
     }
 }

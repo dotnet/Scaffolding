@@ -132,9 +132,22 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             IEnumerable<string> projectReferences,
             string rootProjectFullpath)
         {
+            var globalProperties = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(Configuration))
+            {
+                globalProperties["Configuration"] = Configuration;
+            }
+
+            if (!string.IsNullOrEmpty(Platform))
+            {
+                globalProperties["Platform"] = Platform;
+            }
+
             return ProjectReferenceInformationProvider.GetProjectReferenceInformation(
                 rootProjectFullpath,
-                projectReferences);
+                projectReferences,
+                globalProperties,
+                TargetFramework);
         }
 
         private IEnumerable<ResolvedReference> GetCompilationAssemblies(ITaskItem[] resolvedReferences)

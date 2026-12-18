@@ -38,6 +38,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
             var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies).ToList();
             var compilationList = projectInformation.CompilationAssemblies.ToList();
             compilationList.AddRange(additionalCompilation);
+            var commonProjectContext = projectInformation as CommonProjectContext;
             var newProjectContext = new CommonProjectContext()
             {
                 AssemblyFullPath = projectInformation.AssemblyFullPath,
@@ -49,6 +50,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
                 Configuration = projectInformation.Configuration,
                 DepsFile = projectInformation.DepsFile,
                 EmbededItems = projectInformation.EmbededItems,
+                RazorComponentItems = commonProjectContext?.RazorComponentItems,
+                ScopedCssItems = commonProjectContext?.ScopedCssItems,
                 IsClassLibrary = projectInformation.IsClassLibrary,
                 Platform = projectInformation.Platform,
                 ProjectFullPath = projectInformation.ProjectFullPath,

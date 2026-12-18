@@ -22,6 +22,7 @@ internal class StartupFlowStep : IFlowStep
     private readonly ILogger _logger;
     private readonly IFirstTimeUseNoticeSentinel _firstTimeUseNoticeSentinel;
     private readonly bool _initializeMsbuild;
+    private readonly Func<ConsoleKeyInfo> _readKey;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StartupFlowStep"/> class.
@@ -32,7 +33,8 @@ internal class StartupFlowStep : IFlowStep
         IFileSystem fileSystem,
         ILogger logger,
         IFirstTimeUseNoticeSentinel firstTimeUseNoticeSentinel,
-        bool initializeMsbuild = true)
+        bool initializeMsbuild = true,
+        Func<ConsoleKeyInfo>? readKey = null)
     {
         _dotnetToolService = dotnetToolService;
         _environmentService = environmentService;
@@ -40,6 +42,7 @@ internal class StartupFlowStep : IFlowStep
         _logger = logger;
         _firstTimeUseNoticeSentinel = firstTimeUseNoticeSentinel;
         _initializeMsbuild = initializeMsbuild;
+        _readKey = readKey ?? (() => Console.ReadKey());
     }
 
     /// <inheritdoc/>
@@ -62,12 +65,12 @@ internal class StartupFlowStep : IFlowStep
     /// <inheritdoc/>
     public ValueTask<FlowStepResult> ValidateUserInputAsync(IFlowContext context, CancellationToken cancellationToken)
     {
+        var envVars = InitializeFirstTimeTelemetry();
         AnsiConsole.Status()
             .WithSpinner()
             .Start("Initializing dotnet-scaffold", statusContext =>
             {
                 statusContext.Refresh();
-                var envVars = InitializeFirstTimeTelemetry();
                 SelectTelemetryEnvironmentVariables(context, envVars);
                 // Parse args passed
                 statusContext.Status = "Parsing args.";
@@ -120,7 +123,7 @@ internal class StartupFlowStep : IFlowStep
             AnsiConsole.WriteLine(_firstTimeUseNoticeSentinel.DisclosureText);
             AnsiConsole.WriteLine();
             AnsiConsole.WriteLine("Press any key to continue...");
-            Console.ReadKey();
+            _readKey();
             _firstTimeUseNoticeSentinel.CreateIfNotExists();
             telemetryEnvironmentVariables.Add(TelemetryConstants.DOTNET_SCAFFOLD_TELEMETRY_STATE, TelemetryConstants.TELEMETRY_STATE_DISABLED);
         }

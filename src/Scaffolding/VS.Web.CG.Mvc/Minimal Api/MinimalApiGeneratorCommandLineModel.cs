@@ -29,6 +29,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
 
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options (without quotes) include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'. Example: -dbProvider sqlite")]
         public string DatabaseProviderString { get; set; }
+
         public DbProvider DatabaseProvider { get; set; }
 
         [Option(Name = "noTypedResults", ShortName = "ntr", Description = "Flag to not use TypedResults for minimal apis.")]
@@ -46,6 +47,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
             OpenApi = copyFrom.OpenApi;
             EndpointsNamespace = copyFrom.EndpointsNamespace;
             DatabaseProvider = copyFrom.DatabaseProvider;
+            DatabaseProviderString = copyFrom.DatabaseProviderString;
             NoTypedResults = copyFrom.NoTypedResults;
         }
 
@@ -63,6 +65,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.MinimalApi
             {
                 throw new ArgumentNullException(nameof(model));
             }
+
+            model.DatabaseProviderString = ModelMetadataUtilities.ResolveDatabaseProviderOptions(model.DatabaseProviderString, useSqlite: false);
 
             if (!string.IsNullOrEmpty(model.DatabaseProviderString) && EfConstants.AllDbProviders.TryGetValue(model.DatabaseProviderString, out var dbProvider))
             {

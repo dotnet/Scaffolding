@@ -92,6 +92,40 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
         }
 
         [Fact]
+        public void TestProjectContextWithMismatchedToolAssetFramework()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                var dir = new DirectoryInfo(AppContext.BaseDirectory);
+                while (dir != null && !File.Exists(Path.Combine(dir.FullName, "global.json")))
+                {
+                    dir = dir.Parent;
+                }
+                var repoRoot = dir?.FullName ?? throw new DirectoryNotFoundException("Could not locate repository root containing global.json.");
+                var prodTargetsPath = Path.Combine(repoRoot, "src", "Scaffolding", "VS.Web.CG.Msbuild", "Target", "build", "Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets");
+                var msbuildTaskDllPath = Path.Combine(Path.GetDirectoryName(typeof(MsBuildProjectSetupHelper).Assembly.Location), "Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll");
+
+                Directory.CreateDirectory(Path.Combine(fileProvider.Root, "build"));
+                Directory.CreateDirectory(Path.Combine(fileProvider.Root, "toolassets"));
+                fileProvider.Copy(prodTargetsPath, "build/microsoft.visualstudio.web.codegeneration.tools.targets");
+                fileProvider.Copy(msbuildTaskDllPath, "toolassets/Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll");
+
+                var csproj = MsBuildProjectStrings.Net6NullableDisabled.Replace("TestCodeGeneration.targets", "build\\microsoft.visualstudio.web.codegeneration.tools.targets");
+                fileProvider.Add(MsBuildProjectStrings.RootProjectName2, csproj);
+                fileProvider.Add("Startup.cs", MsBuildProjectStrings.EmptyTestStartupText);
+                fileProvider.Add(MsBuildProjectStrings.DbContextInheritanceProgramName, MsBuildProjectStrings.DbContextInheritanceProjectProgramText);
+                fileProvider.Add(MsBuildProjectStrings.AppSettingsFileName, MsBuildProjectStrings.AppSettingsFileTxt);
+
+                var path = Path.Combine(fileProvider.Root, MsBuildProjectStrings.RootProjectName2);
+
+                var projectContext = GetProjectContext(path, true);
+                Assert.Equal("net6.0", projectContext.TargetFramework);
+                Assert.NotNull(projectContext.Nullable);
+                Assert.Equal("disable", projectContext.Nullable);
+            }
+        }
+
+        [Fact]
         public void TestProjectContextNullableMissing()
         {
             using (var fileProvider = new TemporaryFileProvider())

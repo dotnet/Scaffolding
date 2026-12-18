@@ -31,6 +31,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         [Option(Name = "databaseProvider", ShortName = "dbProvider", Description = "Database provider to use. Options include 'sqlserver' (default), 'sqlite', 'cosmos', 'postgres'.")]
         public string DatabaseProviderString { get; set; }
+
+        [Option(Name = "useSqlite", ShortName = "sqlite", Alias = "useSqLite", Description = "Obsolete option. Use --databaseProvider sqlite instead.")]
+        public bool UseSqlite { get; set; }
+
         public DbProvider DatabaseProvider { get; set; }
 
         public BlazorWebCRUDGeneratorCommandLineModel()
@@ -46,6 +50,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             Namespace = copyFrom.Namespace;
             DatabaseProviderString = copyFrom.DatabaseProviderString;
             DatabaseProvider = copyFrom.DatabaseProvider;
+            UseSqlite = copyFrom.UseSqlite;
         }
 
         public BlazorWebCRUDGeneratorCommandLineModel Clone()
@@ -80,6 +85,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             {
                 throw new InvalidOperationException(string.Join("\n", errorList.ToArray()));
             }
+
+            model.DatabaseProviderString = ModelMetadataUtilities.ResolveDatabaseProviderOptions(model.DatabaseProviderString, model.UseSqlite);
 
             if (!string.IsNullOrEmpty(model.DatabaseProviderString) && EfConstants.AllDbProviders.TryGetValue(model.DatabaseProviderString, out var dbProvider))
             {

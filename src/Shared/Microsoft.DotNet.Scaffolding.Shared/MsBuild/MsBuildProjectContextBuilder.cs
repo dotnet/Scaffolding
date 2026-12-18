@@ -60,6 +60,7 @@ namespace Microsoft.Extensions.ProjectModel
 
             if (result.ExitCode != 0)
             {
+                errors.AddRange(output);
                 throw CreateProjectContextCreationFailedException(_projectPath, errors);
             }
             try

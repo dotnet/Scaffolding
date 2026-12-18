@@ -21,7 +21,7 @@ public class ScaffoldingModelStatusTests
     [InlineData(true, true, true)]
     public async Task InitializationUsesLiveStatusOnlyWhenTheConsoleSupportsIt(bool interactive, bool ansi, bool redirected)
     {
-        const string message = "Initializing scaffolding model...";
+        const string message = "Initializing Ignite UI for Blazor scaffolding model...";
         using var buffer = new StringWriter();
         using var output = TextWriter.Synchronized(buffer);
         var console = AnsiConsole.Create(new AnsiConsoleSettings { Out = new AnsiConsoleOutput(output) });
@@ -36,7 +36,7 @@ public class ScaffoldingModelStatusTests
             calls++;
             initializationLogger.LogWarning(diagnostic);
             return completion.Task;
-        });
+        }, message);
 
         var live = interactive && ansi && !redirected;
         try

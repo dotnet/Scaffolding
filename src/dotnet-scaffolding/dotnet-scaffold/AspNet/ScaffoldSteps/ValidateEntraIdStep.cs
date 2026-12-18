@@ -6,6 +6,7 @@ using Microsoft.DotNet.Scaffolding.Core.Steps;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps.Settings;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Telemetry;
@@ -86,8 +87,9 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps
                 context.Properties.Add(nameof(EntraIdSettings), entraIdSettings);
             }
 
-            _logger.LogInformation("Initializing Entra ID scaffolding model...");
-            var entraIdModel = await GetEntraIdModelAsync(context, entraIdSettings);
+            var entraIdModel = await ScaffoldingModelStatus.RunAsync(_logger,
+                logger => GetEntraIdModelAsync(context, entraIdSettings, logger),
+                "Initializing Entra ID scaffolding model...");
 
             if (entraIdModel is null)
             {
@@ -245,15 +247,15 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps
         /// <summary>
         /// Initializes and returns the EntraIdModel for scaffolding.
         /// </summary>
-        private async Task<EntraIdModel?> GetEntraIdModelAsync(ScaffolderContext context, EntraIdSettings settings)
+        private async Task<EntraIdModel?> GetEntraIdModelAsync(ScaffolderContext context, EntraIdSettings settings, ILogger logger)
         {
             if (string.IsNullOrEmpty(settings.Project))
             {
-                _logger.LogError("Project path is null or empty.");
+                logger.LogError("Project path is null or empty.");
                 return null;
             }
 
-            ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+            ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, logger);
             context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
             var projectDirectory = Path.GetDirectoryName(projectInfo?.ProjectPath);
 

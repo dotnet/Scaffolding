@@ -8,12 +8,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 
 internal static class ScaffoldingModelStatus
 {
-    public static Task<T> RunAsync<T>(ILogger logger, Func<ILogger, Task<T>> initialize)
-        => RunAsync(AnsiConsole.Console, Console.IsOutputRedirected, logger, initialize);
+    public static Task<T> RunAsync<T>(ILogger logger, Func<ILogger, Task<T>> initialize, string message = DefaultMessage)
+        => RunAsync(AnsiConsole.Console, Console.IsOutputRedirected, logger, initialize, message);
 
-    internal static async Task<T> RunAsync<T>(IAnsiConsole console, bool isOutputRedirected, ILogger logger, Func<ILogger, Task<T>> initialize)
+    private const string DefaultMessage = "Initializing scaffolding model...";
+
+    internal static async Task<T> RunAsync<T>(IAnsiConsole console, bool isOutputRedirected, ILogger logger, Func<ILogger, Task<T>> initialize, string message = DefaultMessage)
     {
-        const string message = "Initializing scaffolding model...";
         var capabilities = console.Profile.Capabilities;
         if (isOutputRedirected || !capabilities.Interactive || !capabilities.Ansi)
         {

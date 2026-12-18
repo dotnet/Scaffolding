@@ -292,7 +292,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                     CodeGenerationTargetsLocation,
                     configuration,
                     workingDirectory)
-                    .Build();
+                    .Build(Logger);
             }
 
             throw new InvalidOperationException(string.Format(Resources.InvalidMsBuildProjectFile, projectFileFinder.ProjectFilePath));

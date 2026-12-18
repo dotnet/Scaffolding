@@ -57,7 +57,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                 _reader = new BinaryReader(stream);
 
                 // Read incoming messages on the background thread
-                ReadMessages();
+                ReadMessages(_reader);
             })
             { IsBackground = true };
 
@@ -122,13 +122,23 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             _readerThread.Join(timeout.Milliseconds);
         }
 
-        private void ReadMessages()
+        internal void ReadMessages(BinaryReader reader)
         {
             while (true)
             {
                 try
                 {
-                    var rawMessage = _reader.ReadString();
+                    string rawMessage;
+                    try
+                    {
+                        rawMessage = reader.ReadString();
+                    }
+                    catch (EndOfStreamException ex)
+                    {
+                        _logger.LogMessage(ex.Message, LogMessageLevel.Warning);
+                        return;
+                    }
+
                     var message = JsonConvert.DeserializeObject<Message>(rawMessage);
                     if (ShouldStopListening(message))
                     {

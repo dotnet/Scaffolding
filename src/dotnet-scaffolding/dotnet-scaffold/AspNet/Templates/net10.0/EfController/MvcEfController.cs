@@ -40,8 +40,16 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
     string routeParameterName = "id";
     string primaryKeyTypeName = Model.ModelInfo.PrimaryKeyTypeName;
     string bindProperties = string.Join(",", Model.ModelInfo.ModelProperties?.Select(p => p.Name) ?? Enumerable.Empty<string>());
+    var foreignKeyNavigations = Model.ModelInfo.ForeignKeyNavigations;
 
             this.Write("\r\n\r\nusing global::Microsoft.EntityFrameworkCore;\r\n");
+
+    if (foreignKeyNavigations.Count > 0)
+    {
+        
+            this.Write("using global::Microsoft.AspNetCore.Mvc.Rendering;\r\n");
+  }
+
 
     if (!string.IsNullOrEmpty(modelNamespace))
     {
@@ -103,8 +111,24 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
-            this.Write("/Create\r\n    public global::Microsoft.AspNetCore.Mvc.IActionResult Create()\r\n    {\r\n        return View();\r\n    }\r" +
-                    "\n\r\n    // POST: ");
+            this.Write("/Create\r\n    public global::Microsoft.AspNetCore.Mvc.IActionResult Create()\r\n    {\r\n");
+
+    foreach (var navigation in foreignKeyNavigations)
+    {
+
+            this.Write("        ViewData[\"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write("\"] = new SelectList(_context.");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
+            this.Write(", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
+            this.Write("\", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.DisplayPropertyName));
+            this.Write("\");\r\n");
+
+    }
+
+            this.Write("        return View();\r\n    }\r\n\r\n    // POST: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
             this.Write(@"/Create
     // To protect from overposting attacks, enable the specific properties you want to bind to.
@@ -120,7 +144,28 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(")\r\n    {\r\n        if (ModelState.IsValid)\r\n        {\r\n            _context.Add(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n            await _context.SaveChangesAsync();\r\n            return RedirectTo" +
-                    "Action(nameof(Index));\r\n        }\r\n        return View(");
+                    "Action(nameof(Index));\r\n        }\r\n");
+
+    foreach (var navigation in foreignKeyNavigations)
+    {
+
+            this.Write("        ViewData[\"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write("\"] = new SelectList(_context.");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
+            this.Write(", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
+            this.Write("\", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.DisplayPropertyName));
+            this.Write("\", ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
+            this.Write(".");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write(");\r\n");
+
+    }
+
+            this.Write("        return View(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
@@ -138,8 +183,28 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(routeParameterName));
             this.Write(");\r\n        if (");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
-            this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n        return V" +
-                    "iew(");
+            this.Write(" == null)\r\n        {\r\n            return NotFound();\r\n        }\r\n");
+
+    foreach (var navigation in foreignKeyNavigations)
+    {
+
+            this.Write("        ViewData[\"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write("\"] = new SelectList(_context.");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
+            this.Write(", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
+            this.Write("\", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.DisplayPropertyName));
+            this.Write("\", ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
+            this.Write(".");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write(");\r\n");
+
+    }
+
+            this.Write("        return View(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // POST: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));
@@ -175,18 +240,31 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(".");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyName));
-            this.Write(@"))
-                {
-                    return NotFound();
-                }
-                else
-                {
-                    throw;
-                }
-            }
-            return RedirectToAction(nameof(Index));
-        }
-        return View(");
+            this.Write("))\r\n                {\r\n                    return NotFound();\r\n                }\r" +
+                    "\n                else\r\n                {\r\n                    throw;\r\n          " +
+                    "      }\r\n            }\r\n            return RedirectToAction(nameof(Index));\r\n   " +
+                    "     }\r\n");
+
+    foreach (var navigation in foreignKeyNavigations)
+    {
+
+            this.Write("        ViewData[\"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write("\"] = new SelectList(_context.");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
+            this.Write(", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
+            this.Write("\", \"");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.DisplayPropertyName));
+            this.Write("\", ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
+            this.Write(".");
+            this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
+            this.Write(");\r\n");
+
+    }
+
+            this.Write("        return View(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerInv));
             this.Write(");\r\n    }\r\n\r\n    // GET: ");
             this.Write(this.ToStringHelper.ToStringWithCulture(pluralModel));

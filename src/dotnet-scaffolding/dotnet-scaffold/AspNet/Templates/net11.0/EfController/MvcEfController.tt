@@ -18,9 +18,17 @@
     string routeParameterName = "id";
     string primaryKeyTypeName = Model.ModelInfo.PrimaryKeyTypeName;
     string bindProperties = string.Join(",", Model.ModelInfo.ModelProperties?.Select(p => p.Name) ?? Enumerable.Empty<string>());
+    var foreignKeyNavigations = Model.ModelInfo.ForeignKeyNavigations;
 #>
 
+
 using global::Microsoft.EntityFrameworkCore;
+<#
+    if (foreignKeyNavigations.Count > 0)
+    {
+        #>using global::Microsoft.AspNetCore.Mvc.Rendering;
+<#  }
+#>
 <#
     if (!string.IsNullOrEmpty(modelNamespace))
     {
@@ -29,16 +37,16 @@ using global::Microsoft.EntityFrameworkCore;
 #>
 <#
     if (!string.IsNullOrEmpty(dbContextNamespace) &&
-        !string.Equals(dbContextNamespace, modelNamespace, System.StringComparison.Ordinal))
+        !string.Equals(dbContextNamespace, modelNamespace, global::System.StringComparison.Ordinal))
     {
         #>using <#= dbContextNamespace #>;
 <#  }
 #>
 
-<# if (!string.IsNullOrEmpty(Model.ControllerNamespace)) { #>
+<# if (!string.IsNullOrEmpty(Model.ControllerNamespace)) {#>
 namespace <#= Model.ControllerNamespace #>;
 
-<# } #>
+<# }#>
 public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Controller
 {
     private readonly <#= dbContextTypeName #> _context;
@@ -75,6 +83,14 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     // GET: <#= pluralModel #>/Create
     public global::Microsoft.AspNetCore.Mvc.IActionResult Create()
     {
+<#
+    foreach (var navigation in foreignKeyNavigations)
+    {
+#>
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>");
+<#
+    }
+#>
         return View();
     }
 
@@ -91,6 +107,14 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
             await _context.SaveChangesAsync();
             return RedirectToAction(nameof(Index));
         }
+<#
+    foreach (var navigation in foreignKeyNavigations)
+    {
+#>
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
+<#
+    }
+#>
         return View(<#= modelNameLowerInv #>);
     }
 
@@ -107,6 +131,14 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
         {
             return NotFound();
         }
+<#
+    foreach (var navigation in foreignKeyNavigations)
+    {
+#>
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
+<#
+    }
+#>
         return View(<#= modelNameLowerInv #>);
     }
 
@@ -142,6 +174,14 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
             }
             return RedirectToAction(nameof(Index));
         }
+<#
+    foreach (var navigation in foreignKeyNavigations)
+    {
+#>
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
+<#
+    }
+#>
         return View(<#= modelNameLowerInv #>);
     }
 

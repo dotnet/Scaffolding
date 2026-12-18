@@ -18,6 +18,9 @@ Outputs the Project Information needed for CodeGeneration to a file.
       $(EvaluateProjectInfoForCodeGenerationDependsOn);
       ResolveReferences;
       ResolveProjectReferences;
+      BeforeCompile;
+      _GetCoreCompileInputsTargetsForCodeGeneration;
+      _CollectCoreCompileInputsForCodeGeneration;
     </EvaluateProjectInfoForCodeGenerationDependsOn>
   </PropertyGroup>
 
@@ -27,6 +30,18 @@ Outputs the Project Information needed for CodeGeneration to a file.
 
   <UsingTask TaskName="ProjectContextWriter"
              AssemblyFile="$(EvaluateProjectInfoForCodeGenerationAssemblyPath)" />
+
+  <UsingTask TaskName="GetCoreCompileInputsTargets"
+             AssemblyFile="$(EvaluateProjectInfoForCodeGenerationAssemblyPath)" />
+
+  <Target Name="_GetCoreCompileInputsTargetsForCodeGeneration">
+    <GetCoreCompileInputsTargets ProjectPath="$(MSBuildProjectFullPath)">
+      <Output TaskParameter="Targets" ItemName="_CoreCompileInputsTargetsForCodeGeneration" />
+    </GetCoreCompileInputsTargets>
+  </Target>
+
+  <Target Name="_CollectCoreCompileInputsForCodeGeneration"
+          DependsOnTargets="@(_CoreCompileInputsTargetsForCodeGeneration)" />
 
   <Target Name="EvaluateProjectInfoForCodeGeneration" DependsOnTargets="$(EvaluateProjectInfoForCodeGenerationDependsOn)">
 
@@ -51,6 +66,11 @@ Outputs the Project Information needed for CodeGeneration to a file.
                           ProjectAssetsFile="$(ProjectAssetsFile)"
                           GeneratedImplicitNamespaceImportFile = "$(GeneratedImplicitNamespaceImportFile)"
                           Nullable = "$(Nullable)"
+                          Analyzers = "@(Analyzer)"
+                          AdditionalFiles = "@(AdditionalFiles)"
+                          AnalyzerConfigFiles = "@(EditorConfigFiles)"
+                          DefineConstants = "$(DefineConstants)"
+                          LangVersion = "$(LangVersion)"
     />
  </Target>
 </Project>

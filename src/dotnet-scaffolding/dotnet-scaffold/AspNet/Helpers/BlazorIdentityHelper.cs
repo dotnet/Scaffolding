@@ -91,6 +91,22 @@ internal static class BlazorIdentityHelper
     internal static string GetIdentityComponentsPath(string projectDirectory)
         => Path.Combine(projectDirectory, "Components", "Account");
 
+    internal static IEnumerable<TextTemplatingProperty> GetRequiredTextTemplatingProperties(
+        IEnumerable<string> templatePaths, string? applicationUserTemplate, IdentityModel model)
+    {
+        var properties = GetTextTemplatingProperties(templatePaths, model);
+        if (!properties.Any(property => Path.GetFileName(property.TemplatePath).Equals("Login.tt", StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException(
+                "Unable to generate Blazor Identity UI: the required Login.tt template is unavailable. Reinstall dotnet scaffold from a complete package and retry.");
+        }
+
+        var applicationUserProperty = GetApplicationUserTextTemplatingProperty(applicationUserTemplate, model)
+            ?? throw new InvalidOperationException(
+                "Unable to generate Blazor Identity ApplicationUser: the required ApplicationUser.tt template is unavailable. Reinstall dotnet scaffold from a complete package and retry.");
+        return properties.Append(applicationUserProperty);
+    }
+
     /// <summary>
     /// Retrieves the formatted relative identity file path from the full file name.
     /// </summary>

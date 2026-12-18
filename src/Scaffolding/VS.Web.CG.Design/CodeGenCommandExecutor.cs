@@ -54,7 +54,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
 
             try
             {
-                codeGenCommand.Execute(_codeGenArguments);
+                var exitCode = codeGenCommand.Execute(_codeGenArguments);
+                if (exitCode != 0)
+                {
+                    return exitCode;
+                }
 
                 if (_isSimulationMode && simModeAction != null)
                 {
@@ -65,6 +69,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
             {
                 _logger.LogMessage(ioe.Message, LogMessageLevel.Error);
                 _logger.LogMessage(ioe.StackTrace, LogMessageLevel.Trace);
+                return 1;
             }
 
             return 0;

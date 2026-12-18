@@ -56,6 +56,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                 }
                 _logger.LogMessage(ex.Message, LogMessageLevel.Error);
                 _logger.LogMessage(ex.StackTrace);
+                return 1;
             }
             return 0;
         }

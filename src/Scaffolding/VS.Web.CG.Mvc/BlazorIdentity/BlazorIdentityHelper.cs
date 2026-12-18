@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Microsoft.CodeAnalysis;
 using System.Collections.Generic;
 using Microsoft.DotNet.Scaffolding.Shared;
 using System.Linq;
@@ -21,6 +20,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.BlazorIdentity
         internal const string UseSqlServer = nameof(UseSqlServer);
 
         private static readonly HashSet<string> _staticFileExtensions = [".js"];
+
+        internal static string GetIdentityComponentsPath(string outputDirectory)
+            => Path.Combine(outputDirectory, "Components", "Account");
 
         internal static string GetFormattedRelativeIdentityFile(string fullFileName)
         {

@@ -20,7 +20,7 @@ internal static class GlobalToolFileFinder
 
         // Use provided target framework folder or default to net11.0
         var tfmFolder = targetFrameworkFolder ?? "net11.0";
-        
+
         // Search in Aspnet folder first
         var aspnetConfigFolder = Path.Combine(toolsFolderPath, "Aspnet", "CodeModificationConfigs", tfmFolder);
         var result = SearchForConfigFile(aspnetConfigFolder, fileName);

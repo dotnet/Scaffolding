@@ -148,6 +148,30 @@ public class ProjectModifierHelperTests
             ],
             "original<link />", "Page.razor");
 
+    [Theory]
+    [InlineData("Page.html", "<!-- Theme -->\n<link />", false)]
+    [InlineData("Page.html", "<!-- Theme -->", false)]
+    [InlineData("Page.razor", "@* Theme *@\n<link />", true)]
+    [InlineData("Page.razor", "@* Theme *@", true)]
+    public Task Replacements_CommentContainingBlocksAreIdempotent(string fileName, string block, bool prepend) =>
+        AssertBothReplacementPathsAsync("original",
+            new CodeSnippet { Block = block, Prepend = prepend },
+            prepend ? block + "original" : "original" + block, fileName);
+
+    [Theory]
+    [InlineData("<script>const marker = \"<!--\";</script>")]
+    [InlineData("<style>p::after { content: '<!--'; }</style>")]
+    [InlineData("<div data-marker=\"<!--\"></div>")]
+    [InlineData("<div data-marker='<!--'></div>")]
+    public async Task Replacements_LiteralCommentMarkersDoNotHideActiveGuards(string prefix)
+    {
+        var input = $"{prefix}\n<link />\n<!-- unrelated -->\noriginal";
+        await AssertBothReplacementPathsAsync(input,
+            new CodeSnippet { ReplaceSnippet = ["original"], Block = "<link />" }, input, "Page.html");
+        await AssertBothReplacementPathsAsync(input,
+            new CodeSnippet { ReplaceSnippet = ["original"], Block = "updated", CheckBlock = "<link />" }, input, "Page.html");
+    }
+
     private static Task AssertBothReplacementPathsAsync(string input, CodeSnippet snippet, string expected, string fileName = "Program.cs") =>
         AssertBothReplacementPathsAsync(input, [snippet], expected, fileName);
 

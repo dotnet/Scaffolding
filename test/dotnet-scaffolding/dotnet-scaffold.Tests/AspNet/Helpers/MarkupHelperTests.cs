@@ -22,6 +22,31 @@ public class MarkupHelperTests
     }
 
     [Theory]
+    [InlineData("<script>const marker = '<!--';</script>")]
+    [InlineData("<SCRIPT type=\"text/javascript\">const marker = '<!--';</SCRIPT>")]
+    [InlineData("<style>p::after { content: '<!--'; }</style>")]
+    [InlineData("<textarea><!-- text --></textarea>")]
+    [InlineData("<title><!-- text --></title>")]
+    [InlineData("<div data-marker=\"<!--\"></div>")]
+    [InlineData("<div data-marker='<!--'></div>")]
+    public void MaskComments_PreservesLiteralHtmlMarkersAndStillMasksFollowingComments(string prefix)
+    {
+        var content = prefix + "<link /><!-- x -->";
+        var masked = MarkupHelper.MaskComments(content, htmlComments: true, razorComments: true);
+
+        Assert.Equal(prefix + "<link />          ", masked);
+        Assert.Equal(content.Length, masked.Length);
+    }
+
+    [Fact]
+    public void MaskComments_RazorCommentsStillApplyInsideScriptAndAttributes()
+    {
+        const string content = "<script>@* x *@</script><div title=\"@* y *@\"></div>";
+        Assert.Equal("<script>       </script><div title=\"       \"></div>",
+            MarkupHelper.MaskComments(content, htmlComments: true, razorComments: true));
+    }
+
+    [Theory]
     [InlineData("a <!-- b")]
     [InlineData("a @* b")]
     public void MaskComments_LeavesUnclosedCommentsAsIs(string content)

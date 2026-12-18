@@ -13,6 +13,7 @@ internal static class MarkupHelper
     private const string HtmlCommentEnd = "-->";
     private const string RazorCommentStart = "@*";
     private const string RazorCommentEnd = "*@";
+    private static readonly string[] RawTextTags = ["script", "style", "textarea", "title"];
 
     /// <summary>
     /// Returns true when <paramref name="path"/> is a Razor file (.razor or .cshtml), in which <c>@* ... *@</c> is a comment.
@@ -24,7 +25,8 @@ internal static class MarkupHelper
     /// <summary>
     /// Returns <paramref name="content"/> with the text of every comment replaced by spaces, so that code inside comments is
     /// not mistaken for active code. Line breaks are kept and the length is unchanged, so an index into the result is the
-    /// same index into <paramref name="content"/>. A comment that is never closed is left as is.
+    /// same index into <paramref name="content"/>. HTML comment markers in quoted attributes and script, style,
+    /// textarea, or title content are preserved. A comment that is never closed is left as is.
     /// </summary>
     /// <param name="content">The markup to mask.</param>
     /// <param name="htmlComments">Mask HTML comments (<c>&lt;!-- ... --&gt;</c>).</param>
@@ -38,17 +40,62 @@ internal static class MarkupHelper
 
         var masked = new StringBuilder(content);
         var index = 0;
+        var inTag = false;
+        var quote = '\0';
+        string? rawTextTag = null;
         while (index < content.Length)
         {
-            var htmlStart = htmlComments ? content.IndexOf(HtmlCommentStart, index, StringComparison.Ordinal) : -1;
-            var razorStart = razorComments ? content.IndexOf(RazorCommentStart, index, StringComparison.Ordinal) : -1;
-            var isRazor = razorStart >= 0 && (htmlStart < 0 || razorStart < htmlStart);
-            var start = isRazor ? razorStart : htmlStart;
-            if (start < 0)
+            var remaining = content.AsSpan(index);
+            var isRazor = razorComments && remaining.StartsWith(RazorCommentStart, StringComparison.Ordinal);
+            var isHtml = htmlComments && !inTag && rawTextTag is null &&
+                remaining.StartsWith(HtmlCommentStart, StringComparison.Ordinal);
+            if (!isRazor && !isHtml)
             {
-                break;
+                if (inTag)
+                {
+                    if (quote != '\0')
+                    {
+                        if (content[index] == quote)
+                        {
+                            quote = '\0';
+                        }
+                    }
+                    else if (content[index] is '"' or '\'')
+                    {
+                        quote = content[index];
+                    }
+                    else if (content[index] == '>')
+                    {
+                        inTag = false;
+                    }
+                }
+                else if (rawTextTag is not null)
+                {
+                    if (remaining.StartsWith("</", StringComparison.Ordinal) && IsTag(remaining, "/" + rawTextTag))
+                    {
+                        rawTextTag = null;
+                        inTag = true;
+                    }
+                }
+                else if (content[index] == '<' && remaining.Length > 1 &&
+                    (char.IsAsciiLetter(remaining[1]) || remaining[1] == '/'))
+                {
+                    foreach (var tag in RawTextTags)
+                    {
+                        if (IsTag(remaining, tag))
+                        {
+                            rawTextTag = tag;
+                            break;
+                        }
+                    }
+                    inTag = true;
+                }
+
+                index++;
+                continue;
             }
 
+            var start = index;
             var (opening, closing) = isRazor ? (RazorCommentStart, RazorCommentEnd) : (HtmlCommentStart, HtmlCommentEnd);
             var closingIndex = content.IndexOf(closing, start + opening.Length, StringComparison.Ordinal);
             if (closingIndex < 0)
@@ -70,6 +117,12 @@ internal static class MarkupHelper
 
         return masked.ToString();
     }
+
+    private static bool IsTag(ReadOnlySpan<char> content, string name)
+        => content.Length > name.Length + 1 &&
+           content[0] == '<' &&
+           content.Slice(1, name.Length).Equals(name, StringComparison.OrdinalIgnoreCase) &&
+           (char.IsWhiteSpace(content[name.Length + 1]) || content[name.Length + 1] is '>' or '/');
 
     /// <summary>
     /// Masks the comments that apply to the file at <paramref name="path"/>: HTML comments, and Razor comments in a

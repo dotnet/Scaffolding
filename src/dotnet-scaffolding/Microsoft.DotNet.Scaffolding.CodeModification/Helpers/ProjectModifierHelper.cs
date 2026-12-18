@@ -528,7 +528,12 @@ internal static class ProjectModifierHelper
         {
             var activeSource = isMarkup ? MarkupHelper.MaskComments(filePath, source) : source;
             var sourceToCheck = isMarkup ? TrimStatement(activeSource) : trimmedSource;
-            if (sourceToCheck.Contains(TrimStatement(change.Block)) ||
+            var blockToCheck = TrimStatement(isMarkup ? MarkupHelper.MaskComments(filePath, change.Block) : change.Block);
+            // Comment-only blocks still need to be inserted once.
+            var blockExists = isMarkup && blockToCheck.Length == 0
+                ? TrimStatement(source).Contains(TrimStatement(change.Block))
+                : sourceToCheck.Contains(blockToCheck);
+            if (blockExists ||
                 (!string.IsNullOrEmpty(change.CheckBlock) && activeSource.Contains(change.CheckBlock, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;

@@ -44,6 +44,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Controller
 
         public IModelMetadata ModelMetadata { get; set; }
 
+        public bool IsKeyless => ModelMetadata is ModelMetadata efMetadata && efMetadata.EntityType.FindPrimaryKey() == null;
+
         public ModelType ModelType { get; private set; }
 
         public string ControllerRootName => GetControllerRootName(ControllerName);

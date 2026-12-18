@@ -83,4 +83,8 @@ When scaffolding an MVC controller with Entity Framework and views, `dotnet scaf
 2) run `scripts\download-artifacts.ps1`
 optionally, specify the branch for example: `powershell.exe -File c:\Scaffolding\scripts\download-artifacts.ps1 -Branch release/10.0`, branch defaults to main
 
-3) Ensure that the correct versions are installed. The installed packages should be Microsoft.dotnet-msidenity, dotnet-aspnet-codegenerator, and Microsoft.dotnet-scaffold. 
+3) Ensure that the correct versions are installed. The installed packages should be Microsoft.dotnet-msidenity, dotnet-aspnet-codegenerator, and Microsoft.dotnet-scaffold.
+
+## Scaffolding an API controller for a keyless entity
+
+When `dotnet aspnet-codegenerator controller` scaffolds an EF Core API controller (`--restWithNoViews`) for a keyless entity, such as a database view or a table without a primary key, it generates only a collection `GET` action. It does not generate a lookup by ID or write actions. Entities with primary keys still get the standard CRUD actions.

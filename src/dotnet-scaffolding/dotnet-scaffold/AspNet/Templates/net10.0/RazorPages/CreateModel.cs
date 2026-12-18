@@ -27,6 +27,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.RazorPages
         {
 
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelTypeFullName ?? modelName;
     string modelNameCapitalized = Model.ModelInfo.ModelTypeNameCapitalized;
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
     string dbContextName = Model.DbContextInfo.DbContextClassName;
@@ -71,7 +72,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.RazorPages
             this.Write(" context)\r\n    {\r\n        _context = context;\r\n    }\r\n\r\n    public IActionResult " +
                     "OnGet()\r\n    {\r\n        return Page();\r\n    }\r\n\r\n    [BindProperty]\r\n    public " +
                     "");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameCapitalized));
             this.Write(@" { get; set; } = default!;

@@ -53,6 +53,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="AspNet\Templates\Shared\_LoginPartial.cshtml" LogicalName="IdentityLoginPartial.cshtml" />
     <None Pack="true" Include="$(RepoRoot)src\dotnet-scaffolding\Microsoft.DotNet.Scaffolding.TextTemplating\DbContext\net8.0\*.cshtml" PackagePath="AspNet\Templates\net8.0\DbContext\" />
     <None Pack="true" Include="$(RepoRoot)src\dotnet-scaffolding\Microsoft.DotNet.Scaffolding.TextTemplating\DbContext\net9.0\*.tt" PackagePath="AspNet\Templates\net9.0\DbContext\" />
     <None Pack="true" Include="$(RepoRoot)src\dotnet-scaffolding\Microsoft.DotNet.Scaffolding.TextTemplating\DbContext\net10.0\*.tt" PackagePath="AspNet\Templates\net10.0\DbContext\" />

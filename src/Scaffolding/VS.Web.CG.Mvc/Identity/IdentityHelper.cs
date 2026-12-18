@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.DotNet.Scaffolding.Shared;
 
 namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
 {
@@ -13,6 +14,30 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
     /// </summary>
     internal static class IdentityHelper
     {
+        internal static string GetLayoutWithLoginPartial(IFileSystem fileSystem, string layoutPath, bool force)
+        {
+            if (fileSystem.FileExists(layoutPath))
+            {
+                string layout = fileSystem.ReadAllText(layoutPath);
+                if (IdentityLayoutHelper.TryAddLoginPartial(layout, out string updatedLayout))
+                {
+                    if (string.Equals(layout, updatedLayout, StringComparison.Ordinal))
+                    {
+                        return null;
+                    }
+
+                    if (!force)
+                    {
+                        throw new InvalidOperationException(string.Format(MessageStrings.UseForceOption, layoutPath));
+                    }
+
+                    return updatedLayout;
+                }
+            }
+
+            throw new InvalidOperationException(string.Format(MessageStrings.AddLoginPartialToLayout, layoutPath));
+        }
+
         internal static bool IsTypeDerivedFromIdentityUser(Type type)
         {
             var parentType = type.BaseType;

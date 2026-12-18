@@ -13,7 +13,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.CommandLine;
 public class ScaffoldExitCodeTests
 {
     [Fact]
-    public async Task BlazorIdentity_MissingRequiredRecipeFailsBeforeChangingProject()
+    public async Task BlazorIdentity_RequiresServerRecipeButNotClientRecipeForServerOnlyApp()
     {
         const string framework = "net10.0";
         const string serverRecipe = "blazorIdentityChanges.json";
@@ -31,11 +31,15 @@ public class ScaffoldExitCodeTests
 
             Directory.CreateDirectory(Path.Combine(tool, "tools"));
             string templateRoot = Path.Combine(buildOutput, "AspNet", "Templates", framework);
-            foreach (string file in Directory.EnumerateFiles(templateRoot, "*", SearchOption.AllDirectories))
+            CopyTree(templateRoot, Path.Combine(tool, "AspNet", "Templates", framework));
+            CopyTree(Path.Combine(buildOutput, "Aspnet", "Shared"), Path.Combine(tool, "AspNet", "Shared"));
+            foreach (string directory in Directory.EnumerateDirectories(buildOutput))
             {
-                string destination = Path.Combine(tool, Path.GetRelativePath(buildOutput, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Copy(file, destination);
+                string name = Path.GetFileName(directory);
+                if (name.StartsWith("BuildHost-", StringComparison.Ordinal) || name == "runtimes")
+                {
+                    CopyTree(directory, Path.Combine(tool, name));
+                }
             }
 
             string recipes = Path.Combine(tool, "AspNet", "CodeModificationConfigs", framework);
@@ -72,22 +76,41 @@ public class ScaffoldExitCodeTests
                 startInfo.ArgumentList.Add(argument);
             }
 
-            using var process = Process.Start(startInfo)!;
-            var outputTask = process.StandardOutput.ReadToEndAsync();
-            var errorTask = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            string output = (await outputTask) + (await errorTask);
-
-            Assert.True(process.ExitCode == 1, output);
-            Assert.Contains($"recipe '{serverRecipe}' for target framework '{framework}'", output);
+            var (exitCode, output) = await RunAsync();
+            Assert.True(exitCode == 1, output);
+            Assert.True(output.Contains($"recipe '{serverRecipe}' for target framework '{framework}'", StringComparison.Ordinal), output);
             Assert.Contains(Path.Combine("AspNet", "CodeModificationConfigs", framework), output, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(originalProject, File.ReadAllText(projectFile));
             Assert.Equal(originalProgram, File.ReadAllText(program));
             Assert.False(Directory.Exists(Path.Combine(project, "Components", "Account")));
+
+            File.Copy(Path.Combine(templateRoot, "CodeModificationConfigs", serverRecipe), Path.Combine(recipes, serverRecipe));
+            (exitCode, output) = await RunAsync();
+            Assert.True(exitCode == 0, output);
+            Assert.Contains("AddIdentityCore", File.ReadAllText(program));
+
+            async Task<(int ExitCode, string Output)> RunAsync()
+            {
+                using var process = Process.Start(startInfo)!;
+                var outputTask = process.StandardOutput.ReadToEndAsync();
+                var errorTask = process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync();
+                return (process.ExitCode, (await outputTask) + (await errorTask));
+            }
         }
         finally
         {
             temporaryDirectory.Delete(recursive: true);
+        }
+
+        static void CopyTree(string source, string target)
+        {
+            foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string destination = Path.Combine(target, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination);
+            }
         }
     }
 

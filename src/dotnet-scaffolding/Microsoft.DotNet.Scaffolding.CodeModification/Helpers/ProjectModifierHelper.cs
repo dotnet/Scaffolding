@@ -474,7 +474,7 @@ internal static class ProjectModifierHelper
             return;
         }
 
-        var updatedSource = ApplyTextReplacements(source, codeChanges);
+        var updatedSource = ApplyTextReplacements(source, codeChanges, filePath);
         if (updatedSource != source)
         {
             File.WriteAllText(filePath, updatedSource);
@@ -496,7 +496,7 @@ internal static class ProjectModifierHelper
         }
 
         var source = (await fileDoc.GetTextAsync()).ToString();
-        var updatedSource = ApplyTextReplacements(source, codeChanges);
+        var updatedSource = ApplyTextReplacements(source, codeChanges, fileDoc.FilePath ?? fileDoc.Name);
         if (updatedSource == source)
         {
             return null;
@@ -520,12 +520,16 @@ internal static class ProjectModifierHelper
         return null;
     }
 
-    private static string ApplyTextReplacements(string source, IEnumerable<CodeSnippet> codeChanges)
+    private static string ApplyTextReplacements(string source, IEnumerable<CodeSnippet> codeChanges, string filePath)
     {
+        var isMarkup = MarkupHelper.IsRazorFile(filePath) || filePath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
         var trimmedSource = TrimStatement(source);
-        foreach (var change in codeChanges.Where(c => !trimmedSource.Contains(TrimStatement(c.Block))))
+        foreach (var change in codeChanges)
         {
-            if (!string.IsNullOrEmpty(change.CheckBlock) && source.Contains(change.CheckBlock, StringComparison.OrdinalIgnoreCase))
+            var activeSource = isMarkup ? MarkupHelper.MaskComments(filePath, source) : source;
+            var sourceToCheck = isMarkup ? TrimStatement(activeSource) : trimmedSource;
+            if (sourceToCheck.Contains(TrimStatement(change.Block)) ||
+                (!string.IsNullOrEmpty(change.CheckBlock) && activeSource.Contains(change.CheckBlock, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }

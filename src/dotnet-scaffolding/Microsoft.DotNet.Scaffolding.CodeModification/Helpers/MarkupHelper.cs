@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System.Text;
 
-namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
+namespace Microsoft.DotNet.Scaffolding.CodeModification.Helpers;
 
 /// <summary>
 /// Text helpers for the markup files that scaffolders edit as plain text (host pages, _Imports.razor).

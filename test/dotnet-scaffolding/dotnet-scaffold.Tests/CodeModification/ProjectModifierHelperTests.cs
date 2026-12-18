@@ -87,27 +87,92 @@ public class ProjectModifierHelperTests
         Assert.Same(document, await ProjectModifier.ApplyTextReplacements(file, document, []));
     }
 
-    private static async Task AssertBothReplacementPathsAsync(string input, CodeSnippet snippet, string expected)
+    [Theory]
+    [InlineData("Page.html", "<!--", "-->")]
+    [InlineData("Page.razor", "<!--", "-->")]
+    [InlineData("Page.cshtml", "<!--", "-->")]
+    [InlineData("Page.razor", "@*", "*@")]
+    [InlineData("Page.cshtml", "@*", "*@")]
+    [InlineData("Page.RAZOR", "@*", "*@")]
+    [InlineData("Page.CSHTML", "@*", "*@")]
+    [InlineData("Page.HTML", "<!--", "-->")]
+    public async Task Replacements_IgnoreCommentedOutHtmlMarkup(string fileName, string opening, string closing)
+    {
+        const string oldTheme = "<link href=\"_content/IgniteUI.Blazor/themes/light/bootstrap.css\" rel=\"stylesheet\" />";
+        const string newTheme = "<link href=\"_content/IgniteUI.Blazor/themes/dark/material.css\" rel=\"stylesheet\" />";
+
+        var input = $"{opening}\r\n{newTheme}\r\n{closing}\n{oldTheme}";
+        var expected = $"{opening}\r\n{newTheme}\r\n{closing}\n{newTheme}";
+
+        var snippet = new CodeSnippet
+        {
+            ReplaceSnippet = [oldTheme],
+            Block = newTheme
+        };
+
+        await AssertBothReplacementPathsAsync(input, snippet, expected, fileName);
+
+        snippet.CheckBlock = "theme already configured";
+        input = $"{opening} {snippet.CheckBlock} {closing}\n{oldTheme}";
+        expected = $"{opening} {snippet.CheckBlock} {closing}\n{newTheme}";
+        await AssertBothReplacementPathsAsync(input, snippet, expected, fileName);
+
+        var alreadyApplied = $"{newTheme}\n{oldTheme}";
+        await AssertBothReplacementPathsAsync(alreadyApplied, snippet, alreadyApplied, fileName);
+
+        var activeGuard = $"{snippet.CheckBlock}\n{oldTheme}";
+        await AssertBothReplacementPathsAsync(activeGuard, snippet, activeGuard, fileName);
+    }
+
+    [Theory]
+    [InlineData("Program.cs", "<!-- replacement -->")]
+    [InlineData("Notes.txt", "<!-- replacement -->")]
+    [InlineData("Program.cs", "@* replacement *@")]
+    [InlineData("Page.html", "@* replacement *@")]
+    public async Task Replacements_PreserveChecksOutsideSupportedComments(string fileName, string comment)
+    {
+        var input = $"{comment}\noriginal";
+        await AssertBothReplacementPathsAsync(input,
+            new CodeSnippet { ReplaceSnippet = ["original"], Block = "replacement" }, input, fileName);
+        await AssertBothReplacementPathsAsync(input,
+            new CodeSnippet { ReplaceSnippet = ["original"], Block = "updated", CheckBlock = "replacement" }, input, fileName);
+    }
+
+    [Fact]
+    public Task Replacements_MarkupChecksSeeEarlierChanges() =>
+        AssertBothReplacementPathsAsync("original",
+            [
+                new CodeSnippet { Block = "<link />" },
+                new CodeSnippet { Block = "<link />" },
+                new CodeSnippet { Block = "unexpected", CheckBlock = "<link />" }
+            ],
+            "original<link />", "Page.razor");
+
+    private static Task AssertBothReplacementPathsAsync(string input, CodeSnippet snippet, string expected, string fileName = "Program.cs") =>
+        AssertBothReplacementPathsAsync(input, [snippet], expected, fileName);
+
+    private static async Task AssertBothReplacementPathsAsync(string input, CodeSnippet[] snippets, string expected, string fileName)
     {
         using var workspace = new AdhocWorkspace();
         var project = workspace.AddProject("TestProject", LanguageNames.CSharp);
-        var document = workspace.AddDocument(project.Id, "Program.cs", SourceText.From(input));
-        var updated = await ProjectModifierHelper.ModifyDocumentTextAsync(document, [snippet]) ?? document;
+        var document = workspace.AddDocument(project.Id, fileName, SourceText.From(input));
+        var updated = await ProjectModifierHelper.ModifyDocumentTextAsync(document, snippets) ?? document;
         Assert.Equal(expected, (await updated.GetTextAsync()).ToString());
-        var rerun = await ProjectModifierHelper.ModifyDocumentTextAsync(updated, [snippet]);
+        var rerun = await ProjectModifierHelper.ModifyDocumentTextAsync(updated, snippets);
         Assert.Null(rerun);
 
-        var additionalDocument = document.Project.AddAdditionalDocument("Page.razor", SourceText.From(input));
-        var updatedAdditional = await ProjectModifierHelper.ModifyDocumentTextAsync(additionalDocument, [snippet]) ?? additionalDocument;
+        var additionalDocument = document.Project.AddAdditionalDocument(fileName, SourceText.From(input));
+        var updatedAdditional = await ProjectModifierHelper.ModifyDocumentTextAsync(additionalDocument, snippets) ?? additionalDocument;
         Assert.Equal(expected, (await updatedAdditional.GetTextAsync()).ToString());
+        Assert.Null(await ProjectModifierHelper.ModifyDocumentTextAsync(updatedAdditional, snippets));
 
-        var path = Path.Combine(Path.GetTempPath(), $"{nameof(ProjectModifierHelperTests)}-{Guid.NewGuid():N}.txt");
+        var path = Path.Combine(Path.GetTempPath(), $"{nameof(ProjectModifierHelperTests)}-{Guid.NewGuid():N}{Path.GetExtension(fileName)}");
         try
         {
             File.WriteAllText(path, input);
-            ProjectModifierHelper.ApplyReplacementsOnFileOnDisk(path, [snippet]);
+            ProjectModifierHelper.ApplyReplacementsOnFileOnDisk(path, snippets);
             Assert.Equal(expected, File.ReadAllText(path));
-            ProjectModifierHelper.ApplyReplacementsOnFileOnDisk(path, [snippet]);
+            ProjectModifierHelper.ApplyReplacementsOnFileOnDisk(path, snippets);
             Assert.Equal(expected, File.ReadAllText(path));
         }
         finally

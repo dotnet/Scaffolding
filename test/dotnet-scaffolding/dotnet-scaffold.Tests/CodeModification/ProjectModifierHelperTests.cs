@@ -5,6 +5,8 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 using Microsoft.DotNet.Scaffolding.CodeModification;
 using Microsoft.DotNet.Scaffolding.CodeModification.CodeChange;
@@ -15,6 +17,113 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.CodeModification;
 
 public class ProjectModifierHelperTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(true, false)]
+    public void IdentityRecipe_PreservesIdentityAndOnlyAddsConnectionLookupWhenNeeded(bool useAspire, bool importContextNamespace = true)
+    {
+        var existing = useAspire ? "builder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");" : "";
+        var (root, model) = CreateAspireProgram(existing, importContextNamespace);
+        var updated = DocumentBuilder.ApplyChangesToMethod(root,
+        [
+            new CodeSnippet
+            {
+                InsertAfter = "WebApplication.CreateBuilder",
+                CheckBlock = "builder.Configuration.GetConnectionString",
+                Block = "var connectionString = builder.Configuration.GetConnectionString(\"AppDbContext\") ?? throw new InvalidOperationException()"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "builder.Configuration.GetConnectionString",
+                Block = "builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString))"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "builder.Services.AddDbContext",
+                Block = "builder.Services.AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()"
+            }
+        ], semanticModel: model, dbContextNamespace: "Data")!.ToFullString();
+
+        Assert.Contains("AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()", updated);
+        Assert.Equal(!useAspire, updated.Contains("GetConnectionString("));
+        Assert.Equal(!useAspire, updated.Contains(".AddDbContext<"));
+    }
+
+    [Theory]
+    [InlineData("builder.AddSqlServerDbContext<AppDbContext>(\"db\");", true)]
+    [InlineData("builder.AddNpgsqlDbContext<AppDbContext>(\"db\");", true)]
+    [InlineData("builder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");", true)]
+    [InlineData("builder.AddNpgsqlDbContext<ContextAlias>(\"db\");", true)]
+    [InlineData("builder.AddNpgsqlDbContext<Other.AppDbContext>(\"db\");", false)]
+    [InlineData("builder.AddNpgsqlDbContext<AppDbContext>(42);", false)]
+    [InlineData("builder.AddNpgsqlDbContext<OtherDbContext>(\"db\");", false)]
+    [InlineData("// builder.AddNpgsqlDbContext<AppDbContext>(\"db\");", false)]
+    public void DbContextRegistration_PreservesAspireRegistrationForSameContext(string registration, bool alreadyRegistered)
+    {
+        var (root, model) = CreateAspireProgram(registration);
+        const string efRegistration = "builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(\"db\"))";
+        var updated = DocumentBuilder.ApplyChangesToMethod(root, [new CodeSnippet
+        {
+            Block = efRegistration,
+            CheckBlock = "builder.Services.AddDbContext"
+        }], semanticModel: model)!;
+
+        if (alreadyRegistered)
+        {
+            Assert.Same(root, updated);
+        }
+            else
+            {
+                Assert.Contains(efRegistration, updated.ToFullString());
+            }
+        }
+
+        private static (CompilationUnitSyntax Root, SemanticModel Model) CreateAspireProgram(string registration, bool importContextNamespace = true)
+        {
+            var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+            var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+            MetadataReference CreateProvider(string assembly, string method)
+            {
+                var source = $$"""
+                    namespace Microsoft.Extensions.Hosting;
+                    public static class Provider
+                    {
+                        public static void {{method}}<T>(this object builder, string connectionName) {}
+                    }
+                    """;
+                using var stream = new MemoryStream();
+                var result = CSharpCompilation.Create(assembly, [CSharpSyntaxTree.ParseText(source)], [core], options).Emit(stream);
+                Assert.True(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+                return MetadataReference.CreateFromImage(stream.ToArray());
+            }
+
+            var tree = CSharpSyntaxTree.ParseText($$"""
+                using Microsoft.Extensions.Hosting;
+                {{(importContextNamespace ? "using Data;" : "")}}
+                using ContextAlias = Data.AppDbContext;
+                var builder = WebApplication.CreateBuilder(args);
+                {{registration}}
+                var app = builder.Build();
+                class WebApplication
+                {
+                    public static WebApplication CreateBuilder(string[] args) => new();
+                    public object Build() => new();
+                }
+                static class CustomExtensions
+                {
+                    public static void AddNpgsqlDbContext<T>(this WebApplication builder, int unrelated) {}
+                }
+                namespace Data { class AppDbContext {} class OtherDbContext {} }
+                namespace Other { class AppDbContext {} }
+                """);
+            var compilation = CSharpCompilation.Create("App", [tree],
+                [core,
+                    CreateProvider("Aspire.Npgsql.EntityFrameworkCore.PostgreSQL", "AddNpgsqlDbContext"),
+                    CreateProvider("Aspire.Microsoft.EntityFrameworkCore.SqlServer", "AddSqlServerDbContext")],
+                new CSharpCompilationOptions(OutputKind.ConsoleApplication));
+            return (tree.GetCompilationUnitRoot(), compilation.GetSemanticModel(tree));
+        }
     [Theory]
     [InlineData("\n", "\n")]
     [InlineData("\r\n", "\r\n")]

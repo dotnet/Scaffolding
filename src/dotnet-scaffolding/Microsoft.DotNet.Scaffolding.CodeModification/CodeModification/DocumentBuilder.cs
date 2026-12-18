@@ -19,17 +19,20 @@ internal class DocumentBuilder
     private readonly ILogger _consoleLogger;
     private readonly Document _document;
     private readonly IList<string> _options;
+    private readonly string? _dbContextNamespace;
 
     public DocumentBuilder(
         Document document,
         CodeFile codeFile,
         IList<string> options,
-        ILogger consoleLogger)
+        ILogger consoleLogger,
+        string? dbContextNamespace = null)
     {
         _document = document ?? throw new ArgumentNullException(nameof(document));
         _codeFile = codeFile ?? throw new ArgumentNullException(nameof(codeFile));
         _options = options ?? [];
         _consoleLogger = consoleLogger ?? throw new ArgumentNullException(nameof(consoleLogger));
+        _dbContextNamespace = dbContextNamespace;
     }
 
     public async Task<Document> RunAsync()
@@ -39,11 +42,11 @@ internal class DocumentBuilder
         if (syntaxRoot is not null && _codeFile.Methods is not null &&
             _codeFile.Methods.Values.Any(method => method.CodeChanges?.Any(change => change.InvocationArguments is not null) is true))
         {
-            var semanticModel = await document.GetSemanticModelAsync();
+            var invocationSemanticModel = await document.GetSemanticModelAsync();
             var scopedChanges = new Dictionary<SyntaxNode, List<CodeSnippet>>();
             foreach (var method in _codeFile.Methods.Values)
             {
-                method.CodeChanges = ExpandInvocationArguments(ProjectModifierHelper.FilterCodeSnippets(method.CodeChanges, _options) ?? [], syntaxRoot, semanticModel, scopedChanges);
+                method.CodeChanges = ExpandInvocationArguments(ProjectModifierHelper.FilterCodeSnippets(method.CodeChanges, _options) ?? [], syntaxRoot, invocationSemanticModel, scopedChanges);
             }
 
             syntaxRoot = syntaxRoot.TrackNodes(scopedChanges.Keys);
@@ -69,9 +72,12 @@ internal class DocumentBuilder
                     }
                 }
             }
+            document = document.WithSyntaxRoot(syntaxRoot);
+            syntaxRoot = await document.GetSyntaxRootAsync() as CompilationUnitSyntax;
         }
         var output = new StringBuilder();
-        var modifiedRoot = ModifyRoot(syntaxRoot, _options, output);
+        var semanticModel = _codeFile.FileName == "Program.cs" ? await document.GetSemanticModelAsync() : null;
+        var modifiedRoot = ModifyRoot(syntaxRoot, _options, output, semanticModel);
         if (output.Length > 0)
         {
             _consoleLogger.LogInformation(output.ToString());
@@ -328,14 +334,13 @@ internal class DocumentBuilder
         return method;
     }
 
-    public CompilationUnitSyntax? ModifyRoot(CompilationUnitSyntax? root, IList<string> options, StringBuilder output)
+    public CompilationUnitSyntax? ModifyRoot(CompilationUnitSyntax? root, IList<string> options, StringBuilder output, SemanticModel? semanticModel = null)
     {
         if (root is null)
         {
             return null;
         }
 
-        root = AddUsings(root, options);
         if (!string.IsNullOrEmpty(_codeFile.FileName) && _codeFile.FileName.Equals("Program.cs") &&
             _codeFile.Methods != null && _codeFile.Methods.TryGetValue("Global", out var globalChanges))
         {
@@ -354,22 +359,26 @@ internal class DocumentBuilder
                     string.IsNullOrEmpty(change.CheckInvocation) ||
                     !root.DescendantNodes().OfType<InvocationExpressionSyntax>()
                         .Any(invocation => IsInvocation(invocation, change.CheckInvocation))).ToArray();
-                var mainMethod = root?.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                var mainMethod = root.DescendantNodes().OfType<MethodDeclarationSyntax>()
                     .FirstOrDefault(n => ProjectModifierHelper.Main.Equals(n.Identifier.ToString(), StringComparison.OrdinalIgnoreCase));
                 if (mainMethod != null
-                    && ApplyChangesToMethod(mainMethod.Body, filteredChanges, _codeFile.FileName, output) is BlockSyntax updatedBody)
+                    && ApplyChangesToMethod(mainMethod.Body, filteredChanges, _codeFile.FileName, output, semanticModel, _dbContextNamespace) is BlockSyntax updatedBody)
                 {
                     var updatedMethod = mainMethod.WithBody(updatedBody);
-                    return root?.ReplaceNode(mainMethod, updatedMethod);
+                    return AddUsings(root.ReplaceNode(mainMethod, updatedMethod), options);
                 }
             }
             else if (root.Members.Any(node => node.IsKind(SyntaxKind.GlobalStatement)))
             {
-                return ApplyChangesToMethod(root, filteredChanges, _codeFile.FileName, output) as CompilationUnitSyntax;
+                var updatedRoot = ApplyChangesToMethod(root, filteredChanges, _codeFile.FileName, output, semanticModel, _dbContextNamespace) as CompilationUnitSyntax;
+                return AddUsings(updatedRoot ?? root, options);
             }
+
+            return AddUsings(root, options);
         }
         else if (!string.IsNullOrEmpty(_codeFile.FileName))
         {
+            root = AddUsings(root, options);
             var namespaceNode = root?.Members.OfType<BaseNamespaceDeclarationSyntax>()?.FirstOrDefault();
             string className = ProjectModifierHelper.GetClassName(_codeFile.FileName);
             // get classNode. All class changes are done on the ClassDeclarationSyntax and then that node is replaced using documentEditor.
@@ -558,7 +567,7 @@ internal class DocumentBuilder
         return originalMethod;
     }
 
-    internal static SyntaxNode? ApplyChangesToMethod(SyntaxNode? root, CodeSnippet[]? filteredChanges, string? fileName = null, StringBuilder? output = null)
+    internal static SyntaxNode? ApplyChangesToMethod(SyntaxNode? root, CodeSnippet[]? filteredChanges, string? fileName = null, StringBuilder? output = null, SemanticModel? semanticModel = null, string? dbContextNamespace = null)
     {
         if (root is null)
         {
@@ -571,9 +580,30 @@ internal class DocumentBuilder
             return root;
         }
 
+        var statements = GetDescendantNodes(root);
+        var registrations = new Dictionary<CodeSnippet, SyntaxNode>();
+        if (statements is not null && semanticModel is not null)
+        {
+            foreach (var change in filteredChanges)
+            {
+                if (FindAspireDbContextRegistration(statements, change.Block, semanticModel, dbContextNamespace) is { } registration)
+                {
+                    registrations[change] = registration;
+                }
+            }
+        }
+
+        var aspireRegistration = registrations.Values.FirstOrDefault();
+
         foreach (var change in filteredChanges)
         {
-            var update = ModifyMethod(root, change, output);
+            if (registrations.ContainsKey(change) ||
+                aspireRegistration is not null && change.CheckBlock == "builder.Configuration.GetConnectionString")
+            {
+                continue;
+            }
+
+            var update = ModifyMethod(root, change, output, aspireRegistration);
             if (update != null)
             {
                 changesMade = true;
@@ -631,7 +661,7 @@ internal class DocumentBuilder
         return snippets;
     }
 
-    internal static SyntaxNode ModifyMethod(SyntaxNode originalMethod, CodeSnippet codeChange, StringBuilder? output = null)
+    internal static SyntaxNode ModifyMethod(SyntaxNode originalMethod, CodeSnippet codeChange, StringBuilder? output = null, SyntaxNode? aspireRegistration = null)
     {
         SyntaxNode? modifiedMethod = null;
         try
@@ -650,7 +680,7 @@ internal class DocumentBuilder
                     }
                 default:
                     {
-                        modifiedMethod = UpdateMethod(originalMethod, codeChange);
+                        modifiedMethod = UpdateMethod(originalMethod, codeChange, aspireRegistration);
                         break;
                     }
             }
@@ -665,7 +695,7 @@ internal class DocumentBuilder
             : null!;
     }
 
-    internal static SyntaxNode UpdateMethod(SyntaxNode originalMethod, CodeSnippet codeChange)
+    internal static SyntaxNode UpdateMethod(SyntaxNode originalMethod, CodeSnippet codeChange, SyntaxNode? aspireRegistration = null)
     {
         var children = GetDescendantNodes(originalMethod);
         if (children is null)
@@ -692,7 +722,7 @@ internal class DocumentBuilder
         }
         else if (!string.IsNullOrEmpty(codeChange.InsertAfter))
         {
-            updatedMethod = InsertAfter(codeChange, children, originalMethod);
+            updatedMethod = InsertAfter(codeChange, children, originalMethod, aspireRegistration);
         }
         else
         {
@@ -700,6 +730,49 @@ internal class DocumentBuilder
         }
 
         return updatedMethod ?? originalMethod;
+    }
+
+    private static SyntaxNode? FindAspireDbContextRegistration(IEnumerable<SyntaxNode> statements, string? block, SemanticModel semanticModel, string? dbContextNamespace)
+    {
+        if (string.IsNullOrEmpty(block) || SyntaxFactory.ParseExpression(block) is not InvocationExpressionSyntax
+            {
+                Expression: MemberAccessExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Services" } services,
+                    Name: GenericNameSyntax { Identifier.ValueText: "AddDbContext" } registration
+                }
+            } || registration.TypeArgumentList.Arguments.Count != 1)
+        {
+            return null;
+        }
+
+        var targetType = registration.TypeArgumentList.Arguments[0];
+        if (!string.IsNullOrEmpty(dbContextNamespace) && targetType is IdentifierNameSyntax)
+        {
+            targetType = SyntaxFactory.ParseTypeName($"global::{dbContextNamespace}.{targetType}");
+        }
+
+        return statements.FirstOrDefault(node =>
+            (node is GlobalStatementSyntax global ? global.Statement : node) is ExpressionStatementSyntax
+            {
+                Expression: InvocationExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax
+                    {
+                        Name: GenericNameSyntax { Identifier.ValueText: "AddSqlServerDbContext" or "AddNpgsqlDbContext" }
+                    } memberAccess
+                } invocation
+            } &&
+            memberAccess.Expression.IsEquivalentTo(services.Expression) &&
+            semanticModel.GetSymbolInfo(invocation).Symbol is IMethodSymbol { ReducedFrom: { } extension, TypeArguments.Length: 1 } method &&
+            extension.ContainingNamespace.ToDisplayString() == "Microsoft.Extensions.Hosting" &&
+            (extension.Name, extension.ContainingAssembly.Name) is
+                ("AddNpgsqlDbContext", "Aspire.Npgsql.EntityFrameworkCore.PostgreSQL") or
+                ("AddSqlServerDbContext", "Aspire.Microsoft.EntityFrameworkCore.SqlServer") &&
+            method.TypeArguments[0].TypeKind != TypeKind.Error &&
+            SymbolEqualityComparer.Default.Equals(method.TypeArguments[0],
+                semanticModel.GetSpeculativeTypeInfo(invocation.SpanStart, targetType,
+                    SpeculativeBindingOption.BindAsTypeOrNamespace).Type));
     }
 
     private static bool ExecutableStatementExists(IEnumerable<SyntaxNode> nodes, string block)
@@ -733,9 +806,14 @@ internal class DocumentBuilder
     }
 
 
-    private static SyntaxNode InsertAfter(CodeSnippet codeChange, IEnumerable<SyntaxNode> children, SyntaxNode originalMethod)
+    private static SyntaxNode InsertAfter(CodeSnippet codeChange, IEnumerable<SyntaxNode> children, SyntaxNode originalMethod, SyntaxNode? aspireRegistration)
     {
         var precedingNode = GetSpecifiedNode(codeChange.InsertAfter, children);
+        if (precedingNode is null && aspireRegistration is not null &&
+            codeChange.InsertAfter is "builder.Services.AddDbContext" or "WebApplication.CreateBuilder.Services.AddDbContext")
+        {
+            precedingNode = children.FirstOrDefault(node => node.IsEquivalentTo(aspireRegistration));
+        }
         if (precedingNode is null)
         {
             return originalMethod;

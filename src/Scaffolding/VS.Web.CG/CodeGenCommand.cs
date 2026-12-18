@@ -63,12 +63,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                     {
                         _logger.LogMessage(MessageStrings.EnableTracingMessage);
                     }
-                    _logger.LogMessage(ex.ToString(), LogMessageLevel.Trace);
                 }
                 else
                 {
-                    _logger.LogMessage(ex.ToString());
+                    _logger.LogMessage(summaryException.StackTrace);
                 }
+                _logger.LogMessage(ex.ToString(), LogMessageLevel.Trace);
             }
             return 0;
         }

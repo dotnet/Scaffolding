@@ -47,7 +47,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Fact]
-        public void Execute_LogsStackTraceWithoutTracingWhenGeneratorActionFails()
+        public void Execute_LogsStackTraceAndTracesFullExceptionChainWhenGeneratorActionFails()
         {
             using var services = new ServiceCollection().BuildServiceProvider();
             var descriptor = new CodeGeneratorDescriptor(typeof(ThrowingActionGenerator).GetTypeInfo(), services);
@@ -59,9 +59,19 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             command.Execute(new[] { descriptor.Name });
 
             logger.Verify(x => x.LogMessage(ExecutionMessage, LogMessageLevel.Error), Times.Once);
+            var executionFrame = nameof(ThrowingActionGenerator) + ".GenerateCode";
+            logger.Verify(x => x.LogMessage(It.Is<string>(message =>
+                message.Contains(nameof(ActionInvoker)) &&
+                !message.Contains(ExecutionMessage) &&
+                !message.Contains(RootCauseMessage))), Times.Once);
+            Assert.DoesNotContain(logger.Invocations, call =>
+                (call.Arguments.Count == 1 || !Equals(call.Arguments[1], LogMessageLevel.Trace)) &&
+                ((string)call.Arguments[0]).Contains(RootCauseMessage));
             logger.Verify(x => x.LogMessage(It.Is<string>(message =>
                 message.Contains(ExecutionMessage) &&
-                message.Contains(nameof(ThrowingActionGenerator) + ".GenerateCode"))), Times.Once);
+                message.Contains(RootCauseMessage) &&
+                message.Contains(executionFrame)), LogMessageLevel.Trace), Times.Once);
+            logger.Verify(x => x.LogMessage(It.Is<string>(message => message.Contains(ExecutionMessage))), Times.Never);
             logger.Verify(x => x.LogMessage(It.Is<string>(message => message.Contains("codegen_trace"))), Times.Never);
         }
 
@@ -92,7 +102,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         {
             public void GenerateCode(GeneratorModel model)
             {
-                throw new InvalidOperationException(ExecutionMessage);
+                throw new InvalidOperationException(ExecutionMessage, new FormatException(RootCauseMessage));
             }
         }
 

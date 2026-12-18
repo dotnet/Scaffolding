@@ -20,7 +20,6 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
         private const string TOOL_NAME = "dotnet-aspnet-codegenerator";
         private const string DESIGN_TOOL_NAME = "dotnet-aspnet-codegenerator-design";
         private const string PROJECT_JSON_SUPPORT_VERSION = "1.0.0-preview4-final";
-        private static ScaffoldingServer server;
 
         // Wait time after the 'inside_man' process has exited to process any messages.
         private static readonly int ServerWaitTimeForExit = 3;
@@ -185,7 +184,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             }
 
             // Start server
-            var server = StartServer(logger, context);
+            using var server = StartServer(logger, context);
             try
             {
                 var command = CreateDipatchCommand(
@@ -341,7 +340,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         private ScaffoldingServer StartServer(ILogger logger, IProjectContext projectInformation)
         {
-            server = ScaffoldingServer.Listen(logger);
+            var server = ScaffoldingServer.Listen(logger);
             server.AddHandler(new ProjectInformationMessageHandler(projectInformation, logger));
             server.AddHandler(new FileSystemChangeMessageHandler(logger));
             server.Accept();

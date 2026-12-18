@@ -30,11 +30,12 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.DbContextNamespace));
             this.Write(";\r\n");
 }
+ if (Model.ImportUserClassNamespace) { 
             this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\nusing Microsoft.AspNetCore.Components.Authorization;\r\nusing Microsoft.AspNetCo" +
-                    "re.Components.Server;\r\nusing Microsoft.AspNetCore.Identity;\r\nusing Microsoft.Ext" +
-                    "ensions.Options;\r\nusing System.Security.Claims;\r\n\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("using Microsoft.AspNetCore.Components.Authorization;\r\nusing Microsoft.AspNetCore.Components.Server;\r\nusing Microsoft.AspNetCore.Identity;\r\nusing Microsoft.Extensions.Options;\r\nusing System.Security.Claims;\r\n\r\nnamespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(@"
 {

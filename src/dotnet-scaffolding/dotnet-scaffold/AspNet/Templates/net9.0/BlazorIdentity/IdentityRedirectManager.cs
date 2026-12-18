@@ -22,10 +22,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.BlazorIdentity
         /// </summary>
         public virtual string TransformText()
         {
-            this.Write("using Microsoft.AspNetCore.Components;\r\nusing System.Diagnostics.CodeAnalysis;\r\nu" +
-                    "sing ");
+            this.Write("using Microsoft.AspNetCore.Components;\r\nusing System.Diagnostics.CodeAnalysis;\r\n");
+ if (Model.HasUserClassNamespace) { 
+            this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\n\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("\r\nnamespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write("\r\n{\r\n    internal sealed class IdentityRedirectManager(NavigationManager navigati" +
                     "onManager)\r\n    {\r\n        public const string StatusCookieName = \"Identity.Stat" +

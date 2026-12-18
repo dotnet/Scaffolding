@@ -3,7 +3,9 @@
 <#@  import namespace="System.Collections.Generic" #>
 <#@  import namespace="System.Text" #>
 <#@  import namespace="System.Linq" #>
+<# if (Model.HasUserClassNamespace) { #>
 @using <#= Model.UserClassNamespace #>
+<# } #>
 @inherits LayoutComponentBase
 @layout <#= Model.IdentityLayoutNamespace #>
 

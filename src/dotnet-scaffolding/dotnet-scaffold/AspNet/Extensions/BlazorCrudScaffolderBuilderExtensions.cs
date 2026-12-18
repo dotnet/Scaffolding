@@ -107,16 +107,14 @@ internal static class BlazorCrudScaffolderBuilderExtensions
             //get needed properties and cast them as needed
             config.Context.Properties.TryGetValue(nameof(CrudSettings), out var blazorCrudSettingsObj);
             var blazorCrudSettings = blazorCrudSettingsObj as CrudSettings;
-            string targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(blazorCrudSettings?.Project);
-            string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("blazorWebCrudChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
+            string codeModificationFilePath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "blazorWebCrudChanges.json");
             config.Context.Properties.TryGetValue(nameof(BlazorCrudModel), out var blazorCrudModelObj);
             config.Context.Properties.TryGetValue(Constants.StepConstants.CodeModifierProperties, out var codeModifierPropertiesObj);
             var codeModifierProperties = codeModifierPropertiesObj as Dictionary<string, string>;
             var blazorCrudModel = blazorCrudModelObj as BlazorCrudModel;
 
             //initialize CodeModificationStep's properties
-            if (!string.IsNullOrEmpty(codeModificationFilePath) &&
-                blazorCrudSettings is not null &&
+            if (blazorCrudSettings is not null &&
                 codeModifierProperties is not null &&
                 blazorCrudModel is not null)
             {

@@ -5,8 +5,13 @@ namespace Microsoft.DotNet.Scaffolding.Internal;
 internal static class GlobalToolFileFinder
 {
     internal static string? FindCodeModificationConfigFile(string fileName, Assembly executingAssembly, string? targetFrameworkFolder = null)
+        => FindCodeModificationConfigFile(fileName, executingAssembly, targetFrameworkFolder ?? "net11.0", null, out _);
+
+    internal static string? FindCodeModificationConfigFile(
+        string fileName, Assembly executingAssembly, string targetFrameworkFolder, string? aspireFolder, out string lookupLocation)
     {
-        var assemblyDirectory = Path.GetDirectoryName(executingAssembly?.Location);
+        var assemblyDirectory = Path.GetDirectoryName(executingAssembly.Location);
+        lookupLocation = $"tool layout above '{assemblyDirectory ?? executingAssembly.Location}'";
         if (string.IsNullOrEmpty(fileName) || string.IsNullOrEmpty(assemblyDirectory))
         {
             return null;
@@ -18,28 +23,30 @@ internal static class GlobalToolFileFinder
             return null;
         }
 
-        // Use provided target framework folder or default to net11.0
-        var tfmFolder = targetFrameworkFolder ?? "net11.0";
-        
-        // Search in Aspnet folder first
-        var aspnetConfigFolder = Path.Combine(toolsFolderPath, "Aspnet", "CodeModificationConfigs", tfmFolder);
-        var result = SearchForConfigFile(aspnetConfigFolder, fileName);
-        if (result != null)
+        string[] configFolders = aspireFolder is null
+            ?
+            [
+                Path.Combine(toolsFolderPath, "Aspnet", "CodeModificationConfigs", targetFrameworkFolder),
+                Path.Combine(toolsFolderPath, "AspNet", "CodeModificationConfigs", targetFrameworkFolder),
+                Path.Combine(toolsFolderPath, "Aspire", targetFrameworkFolder, "CodeModificationConfigs"),
+                Path.Combine(toolsFolderPath, "Templates", targetFrameworkFolder, "CodeModificationConfigs")
+            ]
+            :
+            [
+                Path.Combine(toolsFolderPath, "Aspire", targetFrameworkFolder, "CodeModificationConfigs", aspireFolder),
+                Path.Combine(toolsFolderPath, "Aspire", "CodeModificationConfigs", targetFrameworkFolder, aspireFolder)
+            ];
+        lookupLocation = string.Join(", ", configFolders);
+        foreach (var folder in configFolders)
         {
-            return result;
+            var result = SearchForConfigFile(folder, fileName);
+            if (result is not null)
+            {
+                return result;
+            }
         }
 
-        // Search in Aspire folder
-        var aspireConfigFolder = Path.Combine(toolsFolderPath, "Aspire", tfmFolder, "CodeModificationConfigs");
-        result = SearchForConfigFile(aspireConfigFolder, fileName);
-        if (result != null)
-        {
-            return result;
-        }
-
-        // Fallback: Search in old Templates folder for backward compatibility
-        var templatesConfigFolder = Path.Combine(toolsFolderPath, "Templates", tfmFolder, "CodeModificationConfigs");
-        return SearchForConfigFile(templatesConfigFolder, fileName);
+        return null;
     }
 
     private static string? SearchForConfigFile(string configFolder, string fileName)

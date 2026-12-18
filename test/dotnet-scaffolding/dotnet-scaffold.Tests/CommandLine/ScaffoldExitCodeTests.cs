@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Tools.Scaffold.Tests.Helpers;
@@ -11,6 +12,85 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.CommandLine;
 
 public class ScaffoldExitCodeTests
 {
+    [Fact]
+    public async Task BlazorIdentity_MissingRequiredRecipeFailsBeforeChangingProject()
+    {
+        const string framework = "net10.0";
+        const string serverRecipe = "blazorIdentityChanges.json";
+        var temporaryDirectory = Directory.CreateTempSubdirectory("scaffold-recipes-");
+        try
+        {
+            string tool = Path.Combine(temporaryDirectory.FullName, "tool");
+            string buildOutput = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..",
+                "dotnet-scaffold", ScaffoldCliHelper.GetBuildConfiguration(), "net11.0"));
+            Directory.CreateDirectory(tool);
+            foreach (string file in Directory.EnumerateFiles(buildOutput))
+            {
+                File.Copy(file, Path.Combine(tool, Path.GetFileName(file)));
+            }
+
+            Directory.CreateDirectory(Path.Combine(tool, "tools"));
+            string templateRoot = Path.Combine(buildOutput, "AspNet", "Templates", framework);
+            foreach (string file in Directory.EnumerateFiles(templateRoot, "*", SearchOption.AllDirectories))
+            {
+                string destination = Path.Combine(tool, Path.GetRelativePath(buildOutput, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file, destination);
+            }
+
+            string recipes = Path.Combine(tool, "AspNet", "CodeModificationConfigs", framework);
+            Directory.CreateDirectory(recipes);
+
+            string project = ScaffoldCliHelper.SetupTestProject(temporaryDirectory.FullName, framework);
+            ScaffoldCliHelper.SetupBlazorProjectStructure(project);
+            string projectFile = Path.Combine(project, "TestProject.csproj");
+            string originalProject = File.ReadAllText(projectFile);
+            string program = Path.Combine(project, "Program.cs");
+            string originalProgram = """
+                using TestProject.Components;
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+                var app = builder.Build();
+                app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+                app.Run();
+                """;
+            File.WriteAllText(program, originalProgram);
+
+            var startInfo = new ProcessStartInfo
+            {
+                WorkingDirectory = project,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false
+            };
+            ScaffoldCliHelper.ConfigureDotNetEnvironment(startInfo);
+            startInfo.Environment["DOTNET_SCAFFOLD_TELEMETRY_OPTOUT"] = "1";
+            string[] arguments = [Path.Combine(tool, "dotnet-scaffold.dll"), "aspnet", "blazor-identity",
+                "--project", projectFile, "--dataContext", "AppDbContext", "--dbProvider", "sqlite-efcore"];
+            foreach (string argument in arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(startInfo)!;
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            string output = (await outputTask) + (await errorTask);
+
+            Assert.True(process.ExitCode == 1, output);
+            Assert.Contains($"recipe '{serverRecipe}' for target framework '{framework}'", output);
+            Assert.Contains(Path.Combine("AspNet", "CodeModificationConfigs", framework), output, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(originalProject, File.ReadAllText(projectFile));
+            Assert.Equal(originalProgram, File.ReadAllText(program));
+            Assert.False(Directory.Exists(Path.Combine(project, "Components", "Account")));
+        }
+        finally
+        {
+            temporaryDirectory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task EntraValidationFailure_ReturnsNonzeroProcessExitCode()
     {

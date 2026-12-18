@@ -79,6 +79,7 @@ static void ConfigureSharedSteps(IServiceCollection services)
     services.AddTransient<CodeModificationStep>();
     services.AddTransient<AddPackagesStep>();
     services.AddTransient<TextTemplatingStep>();
+    services.AddTransient<ValidateCodeModificationRecipesStep>();
 }
 
 static void ConfigureCommandSteps(IServiceCollection services, ICommandService commandService)

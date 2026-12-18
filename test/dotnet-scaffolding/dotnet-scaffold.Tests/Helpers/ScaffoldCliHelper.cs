@@ -106,7 +106,7 @@ internal static class ScaffoldCliHelper
     /// MSBUILD_EXE_PATH to prevent the test host's MSBuild context from leaking
     /// into the child build process.
     /// </summary>
-    private static void ConfigureDotNetEnvironment(ProcessStartInfo startInfo)
+    internal static void ConfigureDotNetEnvironment(ProcessStartInfo startInfo)
     {
         var dotnetPath = GetDotNetPath();
         startInfo.FileName = dotnetPath;

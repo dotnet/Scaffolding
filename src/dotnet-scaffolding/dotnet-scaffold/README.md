@@ -50,6 +50,12 @@ Interactive ASP.NET and Aspire failures include logged errors along with the
 command exit code. A failed operation may have already modified the project;
 review those changes before retrying.
 
+If a required code-modification recipe is missing, scaffolding stops before
+applying changes and reports the recipe, target framework, and tool directories
+searched. These JSON files belong to the `dotnet-scaffold` installation, not the
+project. Check that the tool version supports the target framework and that the
+installation is complete.
+
 ### Empty MVC Razor views
 
 For .NET 8, 9, 10 and 11 projects, `razorview-empty` can place a view under a

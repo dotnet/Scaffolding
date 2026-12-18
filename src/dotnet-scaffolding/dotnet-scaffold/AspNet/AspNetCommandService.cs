@@ -169,6 +169,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.ControllerType = AspnetStrings.Catagories.API;
                     step.ControllerName = context.GetOptionResult(options.ControllerName);
                 })
+                .WithRequiredCodeModificationRecipes(context => [new("efControllerChanges.json", context.GetOptionResult(options.Project))])
                 .WithEfControllerAddPackagesStep()
                 .WithDbContextStep()
                 .WithAddDbSetStep()
@@ -195,6 +196,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.ControllerType = AspnetStrings.Catagories.MVC;
                     step.ControllerName = context.GetOptionResult(options.ControllerName);
                 })
+                .WithRequiredCodeModificationRecipes(context => [new("efControllerChanges.json", context.GetOptionResult(options.Project))])
                 .WithEfControllerAddPackagesStep()
                 .WithDbContextStep()
                 .WithAddDbSetStep()
@@ -221,6 +223,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Page = context.GetOptionResult(options.PageType);
                 })
+                .WithRequiredCodeModificationRecipes(context => [new("blazorWebCrudChanges.json", context.GetOptionResult(options.Project))])
                 .WithBlazorCrudAddPackagesStep()
                 .WithDbContextStep()
                 .WithAddDbSetStep()
@@ -268,6 +271,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Page = context.GetOptionResult(options.PageType);
                 })
+                .WithRequiredCodeModificationRecipes(context => [new("razorPagesChanges.json", context.GetOptionResult(options.Project))])
                 .WithRazorPagesAddPackagesStep()
                 .WithDbContextStep()
                 .WithAddDbSetStep()
@@ -313,6 +317,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.TypedResults = context.GetOptionResult(options.TypedResults);
                     step.Endpoints = context.GetOptionResult(options.EndpointsClass);
                 })
+                .WithRequiredCodeModificationRecipes(context => [new("minimalApiChanges.json", context.GetOptionResult(options.Project))])
                 .WithMinimalApiAddPackagesStep()
                 .WithDbContextStep()
                 .WithAddDbSetStep()
@@ -352,6 +357,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
                     step.BlazorScenario = true;
                 })
+                .WithBlazorIdentityRecipeChecks()
                 .WithBlazorIdentityAddPackagesStep()
                 .WithBlazorIdentityClientAddPackagesStep()
                 .WithIdentityDbContextStep()
@@ -378,6 +384,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
                 })
+                .WithRequiredCodeModificationRecipes(context => [new("identityChanges.json", context.GetOptionResult(options.Project))])
                 .WithIdentityAddPackagesStep()
                 .WithIdentityDbContextStep()
                 .WithAspNetConnectionStringStep()
@@ -402,8 +409,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                         step.UseExistingApplication = context.GetOptionResult(options.UseExistingApplication);
                         step.Overwrite = context.GetOptionResult(options.Overwrite);
                     })
+                    .WithEntraServerRecipeCheck()
                     .WithValidateAzureCliIdentityStep()
                     .WithDetectBlazorWasmStep()
+                    .WithEntraClientRecipeCheck()
                     .WithRegisterAppStep()
                     .WithUpdateAppAuthorizationStep()
                     .WithUpdateAppSettingsStep()

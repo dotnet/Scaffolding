@@ -31,16 +31,14 @@ internal static class MinimalApiScaffolderBuilderExtensions
             //get needed properties and cast them as needed
             config.Context.Properties.TryGetValue(nameof(MinimalApiSettings), out var minimalApiSettingsObj);
             var minimalApiSettings = minimalApiSettingsObj as MinimalApiSettings;
-            string targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(minimalApiSettings?.Project);
-            string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("minimalApiChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
+            string codeModificationFilePath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "minimalApiChanges.json");
             config.Context.Properties.TryGetValue(nameof(MinimalApiModel), out var minimalApiModelObj);
             config.Context.Properties.TryGetValue(Constants.StepConstants.CodeModifierProperties, out var codeModifierPropertiesObj);
             var codeModifierProperties = codeModifierPropertiesObj as Dictionary<string, string>;
             var minimalApiModel = minimalApiModelObj as MinimalApiModel;
 
             //initialize CodeModificationStep's properties
-            if (!string.IsNullOrEmpty(codeModificationFilePath) &&
-                minimalApiSettings is not null &&
+            if (minimalApiSettings is not null &&
                 codeModifierProperties is not null &&
                 minimalApiModel is not null)
             {

@@ -101,22 +101,15 @@ internal static class DatabaseScaffolderBuilderExtensions
             if (config.Context.Properties.TryGetValue(nameof(CommandSettings), out var commandSettingsObj) &&
                 commandSettingsObj is CommandSettings commandSettings)
             {
-                // Find the code modification config file for AppHost database
-                var codeModificationFilePath = AspireCodeModificationHelper.FindCodeModificationConfigFile("Database", "db-apphost.json", System.Reflection.Assembly.GetExecutingAssembly(), commandSettings.AppHostProject);
-                if (!string.IsNullOrEmpty(codeModificationFilePath))
+                var step = config.Step;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "db-apphost.json");
+                foreach (var kvp in GetAppHostProperties(commandSettings))
                 {
-                    var step = config.Step;
-                    // Get code modifier properties for AppHost
-                    var codeModifierProperties = GetAppHostProperties(commandSettings);
-                    step.CodeModifierConfigPath = codeModificationFilePath;
-                    foreach (var kvp in codeModifierProperties)
-                    {
-                        step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
-                    }
-
-                    step.ProjectPath = commandSettings.AppHostProject;
-                    step.CodeChangeOptions = [];
+                    step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
                 }
+
+                step.ProjectPath = commandSettings.AppHostProject;
+                step.CodeChangeOptions = [];
             }
         });
 
@@ -127,31 +120,18 @@ internal static class DatabaseScaffolderBuilderExtensions
             if (config.Context.Properties.TryGetValue(nameof(CommandSettings), out var commandSettingsObj) &&
                 commandSettingsObj is CommandSettings commandSettings)
             {
-                // Find the code modification config file for API database
-                var codeModificationFilePath = AspireCodeModificationHelper.FindCodeModificationConfigFile("Database", "db-webapi.json", System.Reflection.Assembly.GetExecutingAssembly(), commandSettings.Project);
-                if (!string.IsNullOrEmpty(codeModificationFilePath))
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "db-webapi.json");
+                foreach (var kvp in GetApiProjectProperties(commandSettings))
                 {
-                    // Set code modification details for the API project
-                    step.CodeModifierConfigPath = codeModificationFilePath;
-                    var codeModifierProperties = GetApiProjectProperties(commandSettings);
-                    foreach (var kvp in codeModifierProperties)
-                    {
-                        step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
-                    }
+                    step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
+                }
 
-                    step.ProjectPath = commandSettings.Project;
-                    step.CodeChangeOptions = [];
-                }
-                else
-                {
-                    // Skip step if config file not found
-                    step.SkipStep = true;
-                    return;
-                }
+                step.ProjectPath = commandSettings.Project;
+                step.CodeChangeOptions = [];
             }
             else
             {
-                // Skip step if CommandSettings or config file not found
+                // Skip step if CommandSettings not found
                 step.SkipStep = true;
                 return;
             }

@@ -20,6 +20,27 @@ namespace Microsoft.DotNet.Scaffolding.Core.Hosting;
 /// </summary>
 internal static class BlazorIdentityScaffolderBuilderExtensions
 {
+    private const string ServerRecipe = "blazorIdentityChanges.json";
+    private const string ClientRecipe = "blazorIdentityClientChanges.json";
+
+    internal static IScaffoldBuilder WithBlazorIdentityRecipeChecks(this IScaffoldBuilder builder) =>
+        builder.WithRequiredCodeModificationRecipes(context =>
+        {
+            var settings = (IdentitySettings)context.Properties[nameof(IdentitySettings)]!;
+            var clientProject = GetIdentityClientRecipeProject(context);
+            return clientProject is null
+                ? [new(ServerRecipe, settings.Project)]
+                : [new(ServerRecipe, settings.Project), new(ClientRecipe, clientProject)];
+        });
+
+    private static string? GetIdentityClientRecipeProject(ScaffolderContext context) =>
+        context.Properties.TryGetValue(nameof(IdentityModel), out var value) &&
+        value is IdentityModel identityModel &&
+        identityModel.ProjectInfo.LowestSupportedTargetFramework.IsNetVersionOrLater(9) &&
+        !string.IsNullOrEmpty(identityModel.BlazorWebAssemblyClientProjectPath)
+            ? identityModel.BlazorWebAssemblyClientProjectPath
+            : null;
+
     /// <summary>
     /// Adds a code change step for Blazor Identity scaffolding.
     /// </summary>
@@ -33,18 +54,15 @@ internal static class BlazorIdentityScaffolderBuilderExtensions
             config.Context.Properties.TryGetValue(nameof(IdentityModel), out var blazorIdentityModelObj);
             config.Context.Properties.TryGetValue(Internal.Constants.StepConstants.CodeModifierProperties, out var codeModifierPropertiesObj);
             var blazorIdentitySettings = blazorSettingsObj as IdentitySettings;
-            string targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(blazorIdentitySettings?.Project);
-            string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("blazorIdentityChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
             var codeModifierProperties = codeModifierPropertiesObj as Dictionary<string, string>;
             var blazorIdentityModel = blazorIdentityModelObj as IdentityModel;
 
             //initialize CodeModificationStep's properties
-            if (!string.IsNullOrEmpty(codeModificationFilePath) &&
-                blazorIdentitySettings is not null &&
+            if (blazorIdentitySettings is not null &&
                 codeModifierProperties is not null &&
                 blazorIdentityModel is not null)
             {
-                step.CodeModifierConfigPath = codeModificationFilePath;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, ServerRecipe);
                 foreach (var kvp in codeModifierProperties)
                 {
                     step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
@@ -71,27 +89,14 @@ internal static class BlazorIdentityScaffolderBuilderExtensions
         builder = builder.WithStep<WrappedCodeModificationStep>(config =>
         {
             var step = config.Step;
-            if (!config.Context.Properties.TryGetValue(nameof(IdentityModel), out var identityModelObj) ||
-                identityModelObj is not IdentityModel identityModel ||
-                !identityModel.ProjectInfo.LowestSupportedTargetFramework.IsNetVersionOrLater(9) ||
-                string.IsNullOrEmpty(identityModel.BlazorWebAssemblyClientProjectPath))
+            var clientProjectPath = GetIdentityClientRecipeProject(config.Context);
+            if (clientProjectPath is null)
             {
                 step.SkipStep = true;
                 return;
             }
 
-            var clientProjectPath = identityModel.BlazorWebAssemblyClientProjectPath;
-            var codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile(
-                "blazorIdentityClientChanges.json",
-                System.Reflection.Assembly.GetExecutingAssembly(),
-                TargetFrameworkHelpers.GetTargetFrameworkFolder(clientProjectPath));
-            if (string.IsNullOrEmpty(codeModificationFilePath))
-            {
-                step.SkipStep = true;
-                return;
-            }
-
-            step.CodeModifierConfigPath = codeModificationFilePath;
+            step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, ClientRecipe);
             step.ProjectPath = clientProjectPath;
             step.CodeChangeOptions = [];
         });

@@ -19,6 +19,7 @@ namespace @Model.ControllerNamespace
     string routePrefix = "api/" + Model.ControllerRootName;
     var entitySetName = Model.ModelMetadata.EntitySetName;
     var collectionActionName = Model.IsKeyless ? Model.ModelTypeName : entitySetName;
+    var collectionQuery = Model.IsKeyless ? $"Set<{Model.ModelTypeName}>()" : entitySetName;
 }
     [Route("api/[controller]")]
     [ApiController]
@@ -35,7 +36,7 @@ namespace @Model.ControllerNamespace
         [HttpGet]
         public async Task<ActionResult<IEnumerable<@(Model.ModelTypeName)>>> Get@(collectionActionName)()
         {
-            return await _context.@(entitySetName).ToListAsync();
+            return await _context.@(collectionQuery).ToListAsync();
         }
 @if (!Model.IsKeyless)
 {

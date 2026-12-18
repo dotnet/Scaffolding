@@ -57,6 +57,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         [MemberData(nameof(IncludeTemplates))]
         [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", "view")]
         [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", "table")]
+        [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", "private-view")]
         [InlineData(true, "ControllerGenerator/ApiControllerWithContext.cshtml", "Property", null)]
         public async Task TemplatesGenerateCompilableCode(bool legacy, string templatePath, string modelName, string keylessMapping)
         {
@@ -79,7 +80,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 builder.Entity<Property>().HasKey(property => property.Id);
             }
-            else if (keylessMapping == "view")
+            else if (keylessMapping is "view" or "private-view")
             {
                 builder.Entity<Property>().HasNoKey().ToView("Properties");
             }
@@ -89,7 +90,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             }
             builder.Entity<Property>().HasOne(property => property.City).WithMany()
                 .HasForeignKey(property => property.CityId);
-            var contextType = keylessMapping == "table" ? typeof(KeylessContext) : typeof(CityBreaksContext);
+            var contextType = keylessMapping switch
+            {
+                "table" => typeof(KeylessContext),
+                "private-view" => typeof(PrivateSetContext),
+                _ => typeof(CityBreaksContext)
+            };
             var metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Property)), contextType);
             var modelType = new ModelType { Name = modelName, FullName = "Example." + modelName, Namespace = "Example" };
             object model = isController
@@ -117,6 +123,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var result = await new RazorTemplating(compilation).RunTemplateAsync(template, model);
             Assert.Null(result.ProcessingException);
 
+            var setAccess = keylessMapping == "private-view" ? "private" : "public";
             var fixture = CSharpSyntaxTree.ParseText($$"""
                 using Microsoft.EntityFrameworkCore;
 
@@ -137,7 +144,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
                     public class CityBreaksContext : DbContext
                     {
-                        public DbSet<{{modelName}}> Properties { get; set; }
+                        {{setAccess}} DbSet<{{modelName}}> Properties { get; set; }
                         public DbSet<City> Cities { get; set; }
                     }
                 }
@@ -149,7 +156,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             if (isApi)
             {
                 Assert.Contains("[HttpGet]", result.GeneratedText);
-                var query = keylessMapping == "table" ? "Set<Property>()" : "Properties";
+                var query = keylessMapping == null ? "Properties" : "Set<Property>()";
                 Assert.Contains($"return await _context.{query}.ToListAsync();", result.GeneratedText);
                 var attributes = generated.GetRoot().DescendantNodes()
                     .OfType<AttributeSyntax>()
@@ -187,6 +194,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         private class KeylessContext : DbContext
         {
+        }
+
+        private class PrivateSetContext : DbContext
+        {
+            private DbSet<Property> Properties { get; set; }
         }
     }
 }

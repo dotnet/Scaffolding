@@ -42,6 +42,13 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
                 var dataTypeAttr = reflectionProperty.GetCustomAttribute(typeof(DataTypeAttribute)) as DataTypeAttribute;
                 propertyMetadata.IsMultilineText = (dataTypeAttr != null) && (dataTypeAttr.DataType == DataType.MultilineText);
                 propertyMetadata.IsRequired = reflectionProperty.GetCustomAttribute(typeof(RequiredAttribute)) is not null;
+                propertyMetadata.AllowsEmptyValue = propertyMetadata.IsForeignKey && property.IsNullable &&
+                    !propertyMetadata.IsRequired &&
+                    (property.ClrType.IsValueType ||
+                        new NullabilityInfoContext().Create(reflectionProperty).ReadState != NullabilityState.NotNull) &&
+                    (property.ClrType != typeof(string) ||
+                        (reflectionProperty.GetCustomAttribute<DisplayFormatAttribute>() ??
+                            dataTypeAttr?.DisplayFormat)?.ConvertEmptyStringToNull != false);
             }
 
             propertyMetadata.IsEnumFlags = false;

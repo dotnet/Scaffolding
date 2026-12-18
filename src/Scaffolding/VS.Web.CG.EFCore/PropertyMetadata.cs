@@ -58,6 +58,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
 
         public bool IsForeignKey { get; set; }
 
+        /// <summary>
+        /// Gets whether EF allows a null foreign key and default ASP.NET Core binding and validation
+        /// allow an empty choice to be submitted as null.
+        /// </summary>
+        public bool AllowsEmptyValue { get; internal set; }
+
         public bool IsPrimaryKey { get; set; }
 
         public bool IsReadOnly { get; set; }

@@ -50,9 +50,10 @@
 
         if (property.IsForeignKey)
         {
+            var emptyOption = property is PropertyMetadata { AllowsEmptyValue: true } ? "<option value=\"\">None</option>" : string.Empty;
 @:@indent<div class="form-group">
 @:@indent    <label asp-for="@property.PropertyName" class="control-label"></label>
-@:@indent    <select asp-for="@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName"></select>
+@:@indent    <select asp-for="@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName">@emptyOption</select>
             if (isEdit == true || (!isEdit.HasValue && onEdit))
             {
                 bool needsValidationCondition = !isEdit.HasValue && onCreate;

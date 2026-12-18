@@ -219,20 +219,33 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
                 .Select(m => m as IPropertySymbol)
                 .Where(s => s != null);
 
+            IPropertySymbol assignableProperty = null;
             foreach (var pSymbol in propertySymbols)
             {
-                var namedType = pSymbol.Type as INamedTypeSymbol; //When can this go wrong?
-                if (namedType != null &&
-                    namedType.ContainingAssembly.Name == "Microsoft.Extensions.Configuration.Abstractions" &&
-                    namedType.ContainingNamespace.ToDisplayString() == "Microsoft.Extensions.Configuration" &&
-                    namedType.Name == "IConfiguration")
+                if (pSymbol.Type is INamedTypeSymbol namedType)
                 {
-                    return pSymbol;
+                    if (IsConfigurationInterface(namedType, "IConfiguration"))
+                    {
+                        return pSymbol;
+                    }
+
+                    if (assignableProperty == null &&
+                        namedType.AllInterfaces.Any(type => IsConfigurationInterface(type, "IConfiguration")) &&
+                        !IsConfigurationInterface(namedType, "IConfigurationSection") &&
+                        !namedType.AllInterfaces.Any(type => IsConfigurationInterface(type, "IConfigurationSection")))
+                    {
+                        assignableProperty = pSymbol;
+                    }
                 }
             }
 
-            return null;
+            return assignableProperty;
         }
+
+        private static bool IsConfigurationInterface(INamedTypeSymbol type, string interfaceName) =>
+            type.ContainingAssembly.Name == "Microsoft.Extensions.Configuration.Abstractions" &&
+            type.ContainingNamespace.ToDisplayString() == "Microsoft.Extensions.Configuration" &&
+            type.Name == interfaceName;
 
         // Internal for unit tests.
         internal void AddConnectionString(string connectionStringName, string dataBaseName)
@@ -430,7 +443,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
 
                         var newRoot = rootNode.ReplaceNode(configServicesMethod, newConfigServicesMethod);
 
-                        var namespacesToAdd = new[] { "Microsoft.EntityFrameworkCore", "Microsoft.Extensions.DependencyInjection", dbContextNamespace };
+                        var namespacesToAdd = new[] { "Microsoft.EntityFrameworkCore", "Microsoft.Extensions.Configuration", "Microsoft.Extensions.DependencyInjection", dbContextNamespace };
                         foreach (var namespaceName in namespacesToAdd)
                         {
                             newRoot = RoslynCodeEditUtilities.AddUsingDirectiveIfNeeded(namespaceName, newRoot as CompilationUnitSyntax);

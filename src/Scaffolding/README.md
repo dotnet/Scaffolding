@@ -14,3 +14,5 @@ For more information on ASP.NET scaffolding, see the following tutorials:
 * [Scaffold Identity](https://docs.microsoft.com/aspnet/core/security/authentication/scaffold-identity)
 
 This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
+
+When scaffolding cannot create a code generator or its command model, the default output shows an error summary and a hint to enable tracing. Other generator failures show the error summary and stack trace by default, without the full exception chain. Set the `codegen_trace` environment variable to `1` before running scaffolding to see the full exception chain, including inner exception messages and stack traces. When using Visual Studio, set it before starting Visual Studio so the scaffolding process inherits it.

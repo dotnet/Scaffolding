@@ -56,7 +56,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                 }
                 catch (Exception ex)
                 {
-                    throw new InvalidOperationException(string.Format(MessageStrings.ModelCreationFailed, ex.Message));
+                    var cause = (ex as TargetInvocationException)?.InnerException ?? ex;
+                    throw new CodeGeneratorCreationException(string.Format(MessageStrings.ModelCreationFailed, cause.Message), ex);
                 }
 
                 foreach (var param in ActionDescriptor.Parameters)

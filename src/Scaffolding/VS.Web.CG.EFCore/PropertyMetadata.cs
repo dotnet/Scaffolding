@@ -59,8 +59,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
         public bool IsForeignKey { get; set; }
 
         /// <summary>
-        /// Gets whether a foreign-key dropdown can offer an empty choice based on EF nullability
-        /// and the CLR property's required validation.
+        /// Gets whether EF allows a null foreign key and default ASP.NET Core binding and validation
+        /// allow an empty choice to be submitted as null.
         /// </summary>
         public bool AllowsEmptyValue { get; internal set; }
 

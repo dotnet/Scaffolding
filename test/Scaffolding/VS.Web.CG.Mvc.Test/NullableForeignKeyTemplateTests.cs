@@ -66,6 +66,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                 .HasPrincipalKey(c => c.Code).IsRequired(false);
             builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.ExplicitlyRequiredCode)
                 .HasPrincipalKey(c => c.Code).IsRequired(false);
+            builder.Entity<Product>().HasOne<Category>().WithMany().HasForeignKey(p => p.PreserveEmptyCode)
+                .HasPrincipalKey(c => c.Code).IsRequired(false);
             var metadata = new ModelMetadata(builder.FinalizeModel().FindEntityType(typeof(Product)), typeof(FormContext));
             var customMetadata = new Mock<IModelMetadata>();
             customMetadata.SetupGet(m => m.Properties)
@@ -123,7 +125,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             var propertiesWithoutEmptyOption = new[]
             {
                 nameof(Product.RequiredValueCategoryId), nameof(Product.RequiredCategoryId), nameof(Product.RequiredCode),
-                nameof(Product.MvcRequiredCode), nameof(Product.ExplicitlyRequiredCode), "CustomCategoryId"
+                nameof(Product.MvcRequiredCode), nameof(Product.ExplicitlyRequiredCode), nameof(Product.PreserveEmptyCode),
+                "CustomCategoryId"
             };
             foreach (var property in optionalProperties.Concat(propertiesWithoutEmptyOption))
             {
@@ -171,10 +174,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             public string OptionalCode { get; set; }
             public string RequiredCode { get; set; }
 #nullable enable
+            [DisplayFormat(ConvertEmptyStringToNull = true)]
             public string? OptionalAnnotatedCode { get; set; }
             public string MvcRequiredCode { get; set; } = null!;
             [Required]
             public string? ExplicitlyRequiredCode { get; set; }
+            [DisplayFormat(ConvertEmptyStringToNull = false)]
+            public string? PreserveEmptyCode { get; set; }
 #nullable restore
         }
 

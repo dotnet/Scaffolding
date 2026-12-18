@@ -5,6 +5,8 @@ ASP.NET scaffolding generates boilerplate code for web apps to speed up developm
 Generated legacy MVC and Razor Pages Create/Edit forms include a "None" dropdown option with an empty value for
 foreign keys that are nullable in the Entity Framework model. The option is omitted for properties with
 `[Required]` or non-nullable reference types, which ASP.NET Core treats as required by default.
+It is also omitted for string foreign keys with `[DisplayFormat(ConvertEmptyStringToNull = false)]`,
+since ASP.NET Core binds the empty selection to an empty string instead of `null`.
 
 When `dotnet aspnet-codegenerator` scaffolds an MVC controller with Entity Framework and views, the built-in Create and Edit templates share a `_FormFields.cshtml` partial beside the two views. Customize shared fields there; the forms still submit to separate actions. When the selected views use the shared fields template, the scaffolder resolves and compiles it before writing EF or controller files. An existing partial blocks regeneration unless you pass `--force` to replace it. Standalone Create and Edit views keep their fields inline.
 

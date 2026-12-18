@@ -45,7 +45,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
                 propertyMetadata.AllowsEmptyValue = propertyMetadata.IsForeignKey && property.IsNullable &&
                     !propertyMetadata.IsRequired &&
                     (property.ClrType.IsValueType ||
-                        new NullabilityInfoContext().Create(reflectionProperty).ReadState != NullabilityState.NotNull);
+                        new NullabilityInfoContext().Create(reflectionProperty).ReadState != NullabilityState.NotNull) &&
+                    (property.ClrType != typeof(string) ||
+                        (reflectionProperty.GetCustomAttribute<DisplayFormatAttribute>() ??
+                            dataTypeAttr?.DisplayFormat)?.ConvertEmptyStringToNull != false);
             }
 
             propertyMetadata.IsEnumFlags = false;

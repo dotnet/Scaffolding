@@ -147,6 +147,21 @@
   <data name="InvalidProjectInformationMessage" xml:space="preserve">
     <value>ProjectInformation Response received is not valid.</value>
   </data>
+  <data name="ProjectAssetsFileNotFound" xml:space="preserve">
+    <value>The project assets file '{0}' was not found. Run 'dotnet restore' and try again.</value>
+  </data>
+  <data name="InvalidProjectAssetsFile" xml:space="preserve">
+    <value>The project assets file '{0}' is invalid. Run 'dotnet restore' and try again.</value>
+  </data>
+  <data name="ProjectAssetsTargetNotFound" xml:space="preserve">
+    <value>The project assets file '{0}' does not contain a target for '{1}'. Run 'dotnet restore' for this target framework and try again.</value>
+  </data>
+  <data name="ScaffoldingPackageNotFound" xml:space="preserve">
+    <value>The package '{0}' version '{1}' could not be found in the restored package folders. Run 'dotnet restore' and try again.</value>
+  </data>
+  <data name="ScaffoldingAssemblyNotFound" xml:space="preserve">
+    <value>The assembly '{0}' for package '{1}' version '{2}' could not be found. Run 'dotnet restore' and try again.</value>
+  </data>
   <data name="ProtocolVersionMismatch" xml:space="preserve">
     <value>The protocol version '{0}' of the message is different than currently handled version '{1}'.</value>
   </data>

@@ -10,6 +10,7 @@ using Microsoft.DotNet.Scaffolding.Core.Builder;
 using Microsoft.DotNet.Scaffolding.Core.CommandLine;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Commands;
 using Xunit;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Tests.CommandLine;
@@ -638,6 +639,42 @@ public class FullHelpPrinterTests
     #endregion
 
     #region Integration Tests
+
+    [Fact]
+    public void RazorPagesCrudExamples_ParseWithoutErrors()
+    {
+        var options = new AspNetOptions();
+        var command = new RootCommand();
+        foreach (var option in new ScaffolderOption[]
+        {
+            options.Project, options.ModelName, options.DataContextClassRequired,
+            options.DatabaseProviderRequired, options.PageType, options.Prerelease
+        })
+        {
+            command.Options.Add(option.ToCliOption());
+        }
+
+        foreach (var example in new[] { AspnetStrings.RazorPage.CrudExample1, AspnetStrings.RazorPage.CrudExample2 })
+        {
+            var arguments = example.Split(' ').Skip(4).ToArray();
+            Assert.Empty(command.Parse(arguments).Errors);
+        }
+    }
+
+    [Fact]
+    public void GenerateFullHelpText_DatabaseProviderListsAcceptedValues()
+    {
+        var option = new AspNetOptions().DatabaseProviderRequired;
+        var scaffolders = new Dictionary<ScaffolderCatagory, IEnumerable<IScaffolder>>
+        {
+            { ScaffolderCatagory.AspNet, new[] { CreateTestScaffolderWithOptions("razorpages-crud", "Razor Pages CRUD", [option]) } }
+        };
+
+        var helpText = FullHelpPrinter.GenerateFullHelpText(scaffolders);
+
+        Assert.DoesNotContain("InMemory", helpText);
+        Assert.All(option.CustomPickerValues!, provider => Assert.Contains(provider, helpText));
+    }
 
     [Fact]
     public void GenerateFullHelpText_FullOutput_ContainsAllExpectedSections()

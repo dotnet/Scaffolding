@@ -64,10 +64,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Commands
             internal const string Crud = "razorpages-crud";
             internal const string CrudDisplayName = "Razor Pages with Entity Framework (CRUD)";
             internal const string CrudDescription = "Generates Razor pages using Entity Framework for Create, Delete, Details, Edit and List operations for the given model";
-            internal const string CrudExample1 = "dotnet scaffold aspnet razorpages-crud --project C:/MyRazorApp/MyRazorApp.csproj --model Customer --data-context ShopDbContext --database-provider SqlServer --page All";
+            internal const string CrudExample1 = "dotnet scaffold aspnet razorpages-crud --project C:/MyRazorApp/MyRazorApp.csproj --model Customer --dataContext ShopDbContext --dbProvider sqlserver-efcore --page CRUD";
             internal const string CrudExample1Description = "Generate all CRUD pages for Customer model:";
-            internal const string CrudExample2 = "dotnet scaffold aspnet razorpages-crud --project C:/MyApp/MyApp.csproj --model Order --data-context AppContext --database-provider SQLite --page List,Details --prerelease";
-            internal const string CrudExample2Description = "Generate List and Details pages with SQLite using prerelease packages:";
+            internal const string CrudExample2 = "dotnet scaffold aspnet razorpages-crud --project C:/MyApp/MyApp.csproj --model Order --dataContext AppContext --dbProvider sqlite-efcore --page Details --prerelease";
+            internal const string CrudExample2Description = "Generate a Details page with SQLite using prerelease packages:";
         }
 
         internal class Api
@@ -237,7 +237,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Commands
             internal static class DatabaseProvider
             {
                 internal const string DisplayName = "Database Provider";
-                internal const string Description = "The Entity Framework database provider to use (e.g., SqlServer, PostgreSQL, SQLite, InMemory). Determines which EF Core provider packages will be added to the project.";
+                internal const string Description = "The Entity Framework database provider to use. Determines which EF Core provider packages will be added to the project.";
             }
 
             internal static class TypedResults

@@ -135,6 +135,9 @@
   <data name="DotNetRestoreError" xml:space="preserve">
     <value>There was an error running 'dotnet restore' : '{0}'</value>
   </data>
+  <data name="EnableTracingMessage" xml:space="preserve">
+    <value>To see more information, enable tracing by setting environment variable 'codegen_trace' = 1.</value>
+  </data>
   <data name="FileNotFound" xml:space="preserve">
     <value>The provided file '{0}' does not exist. This method expects a fully qualified path of an existing file.</value>
   </data>

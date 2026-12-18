@@ -15,6 +15,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
     {
         private const string ConstructorMessage = "The generator constructor failed.";
         private const string RootCauseMessage = "The generator configuration is invalid.";
+        private const string ExecutionMessage = "The generator action failed.";
 
         [Theory]
         [InlineData(typeof(ThrowingGenerator), typeof(ThrowingGenerator))]
@@ -30,8 +31,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var command = new CodeGenCommand(logger.Object, locator.Object);
             command.Execute(new[] { descriptor.Name });
 
-            Assert.Single(logger.Invocations, call =>
+            var error = Assert.Single(logger.Invocations, call =>
                 call.Arguments.Count == 2 && Equals(call.Arguments[1], LogMessageLevel.Error));
+            Assert.Contains(ConstructorMessage, (string)error.Arguments[0]);
+            logger.Verify(x => x.LogMessage(It.Is<string>(message => message.Contains("codegen_trace"))), Times.Once);
             var constructorFrame = failingType.Name + "..ctor";
             Assert.DoesNotContain(logger.Invocations, call =>
                 (call.Arguments.Count == 1 || !Equals(call.Arguments[1], LogMessageLevel.Trace)) &&
@@ -41,6 +44,25 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 message.Contains(ConstructorMessage) &&
                 message.Contains(RootCauseMessage) &&
                 message.Contains(constructorFrame)), LogMessageLevel.Trace), Times.Once);
+        }
+
+        [Fact]
+        public void Execute_LogsStackTraceWithoutTracingWhenGeneratorActionFails()
+        {
+            using var services = new ServiceCollection().BuildServiceProvider();
+            var descriptor = new CodeGeneratorDescriptor(typeof(ThrowingActionGenerator).GetTypeInfo(), services);
+            var locator = new Mock<ICodeGeneratorLocator>();
+            locator.Setup(x => x.GetCodeGenerator(descriptor.Name)).Returns(descriptor);
+            var logger = new Mock<ILogger>();
+
+            var command = new CodeGenCommand(logger.Object, locator.Object);
+            command.Execute(new[] { descriptor.Name });
+
+            logger.Verify(x => x.LogMessage(ExecutionMessage, LogMessageLevel.Error), Times.Once);
+            logger.Verify(x => x.LogMessage(It.Is<string>(message =>
+                message.Contains(ExecutionMessage) &&
+                message.Contains(nameof(ThrowingActionGenerator) + ".GenerateCode"))), Times.Once);
+            logger.Verify(x => x.LogMessage(It.Is<string>(message => message.Contains("codegen_trace"))), Times.Never);
         }
 
         private class ThrowingGenerator
@@ -64,6 +86,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         private class GeneratorModel
         {
+        }
+
+        private class ThrowingActionGenerator
+        {
+            public void GenerateCode(GeneratorModel model)
+            {
+                throw new InvalidOperationException(ExecutionMessage);
+            }
         }
 
         private class GeneratorWithThrowingModel

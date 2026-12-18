@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.VisualStudio.Web.CodeGeneration.Core;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration
 {
@@ -56,7 +57,18 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                     summaryException = summaryException.InnerException;
                 }
                 _logger.LogMessage(summaryException.Message, LogMessageLevel.Error);
-                _logger.LogMessage(ex.ToString(), LogMessageLevel.Trace);
+                if (summaryException is CodeGeneratorCreationException)
+                {
+                    if (_logger is not ConsoleLogger { IsTracing: true })
+                    {
+                        _logger.LogMessage(MessageStrings.EnableTracingMessage);
+                    }
+                    _logger.LogMessage(ex.ToString(), LogMessageLevel.Trace);
+                }
+                else
+                {
+                    _logger.LogMessage(ex.ToString());
+                }
             }
             return 0;
         }

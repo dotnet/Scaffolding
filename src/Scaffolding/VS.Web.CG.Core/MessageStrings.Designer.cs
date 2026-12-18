@@ -116,6 +116,15 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to To see more information, enable tracing by setting environment variable &apos;codegen_trace&apos; = 1..
+        /// </summary>
+        internal static string EnableTracingMessage {
+            get {
+                return ResourceManager.GetString("EnableTracingMessage", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to The provided file &apos;{0}&apos; does not exist. This method expects a fully qualified path of an existing file..
         /// </summary>
         internal static string FileNotFound {

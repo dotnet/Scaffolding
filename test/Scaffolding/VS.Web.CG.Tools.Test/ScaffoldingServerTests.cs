@@ -19,6 +19,42 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
 {
     public class ScaffoldingServerTests
     {
+        [Theory]
+        [InlineData(false, 1)]
+        [InlineData(true, 0)]
+        public void ReadMessages_StopsWhenPeerCloses(bool sendCompletionMessage, int expectedWarnings)
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var logger = new Mock<ILogger>(MockBehavior.Strict);
+            var warnings = 0;
+            logger.Setup(l => l.LogMessage(It.IsAny<string>(), LogMessageLevel.Warning))
+                .Callback(() => Assert.True(++warnings == 1, "The read loop retried after the peer closed."));
+            using var server = new ScaffoldingServer(listener, logger.Object);
+            using var client = new TcpClient();
+            client.Connect(IPAddress.Loopback, server.Port);
+            using var socket = listener.AcceptSocket();
+            socket.ReceiveTimeout = 5000;
+            using var reader = new BinaryReader(new NetworkStream(socket));
+
+            if (sendCompletionMessage)
+            {
+                var message = server.CreateMessage(MessageTypes.Scaffolding_Completed, null, 1);
+                using var writer = new BinaryWriter(client.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
+                writer.Write(JsonConvert.SerializeObject(message));
+            }
+
+            client.Client.Shutdown(SocketShutdown.Send);
+
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(ScaffoldingServer).GetField("_reader", flags).SetValue(server, reader);
+            typeof(ScaffoldingServer).GetMethod("ReadMessages", flags).Invoke(server, null);
+
+            logger.Verify(l => l.LogMessage(It.IsAny<string>(), LogMessageLevel.Warning),
+                Times.Exactly(expectedWarnings));
+            logger.VerifyNoOtherCalls();
+        }
+
         [Fact]
         public async Task WaitForExit_PendingAccept_UsesFullTimeout()
         {

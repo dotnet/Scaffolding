@@ -6,6 +6,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Messaging;
@@ -52,6 +53,34 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             Assert.Empty(logger.Messages);
         }
 
+        [Theory]
+        [InlineData(new byte[] { 0x80 }, "Incomplete scaffolding message:")]
+        [InlineData(new byte[] { 2, (byte)'{' }, "Incomplete scaffolding message:")]
+        [InlineData(new byte[] { 0x80, 0x80, 0x80, 0x80, 0x80 }, "Invalid scaffolding message length:")]
+        public async Task InvalidFrameStopsReadingAndLogsWarning(byte[] frame, string warningPrefix)
+        {
+            var logger = new RecordingLogger();
+            using var server = ScaffoldingServer.Listen(logger);
+            var handler = new RecordingHandler();
+            server.AddHandler(handler);
+            server.Accept();
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, server.Port);
+            var stream = client.GetStream();
+            await stream.WriteAsync(frame);
+            client.Client.Shutdown(SocketShutdown.Send);
+
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            Assert.Equal(0, await stream.ReadAsync(new byte[1], timeout.Token));
+            server.WaitForExit(TimeSpan.FromSeconds(3));
+
+            var warning = Assert.Single(logger.Messages);
+            Assert.Equal(LogMessageLevel.Warning, warning.Level);
+            Assert.StartsWith(warningPrefix, warning.Message);
+            Assert.False(handler.MessageReceived.Task.IsCompleted);
+        }
+
         private sealed class RecordingHandler : IMessageHandler
         {
             public TaskCompletionSource MessageReceived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -65,11 +94,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         private sealed class RecordingLogger : ILogger
         {
-            public ConcurrentQueue<string> Messages { get; } = new();
+            public ConcurrentQueue<(string Message, LogMessageLevel Level)> Messages { get; } = new();
 
-            public void LogMessage(string message, LogMessageLevel level) => LogMessage(message);
+            public void LogMessage(string message, LogMessageLevel level) => Messages.Enqueue((message, level));
 
-            public void LogMessage(string message) => Messages.Enqueue(message);
+            public void LogMessage(string message) => LogMessage(message, LogMessageLevel.Information);
         }
     }
 }

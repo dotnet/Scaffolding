@@ -83,7 +83,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                 using (var reader = new BinaryReader(stream))
                 {
                     _writer = writer;
-                    ReadMessages(reader);
+                    ReadMessages(socket, reader);
                 }
             })
             { IsBackground = true };
@@ -161,20 +161,33 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             }
         }
 
-        private void ReadMessages(BinaryReader reader)
+        private void ReadMessages(Socket socket, BinaryReader reader)
         {
+            Span<byte> frameStart = stackalloc byte[1];
             while (true)
             {
                 string rawMessage;
                 try
                 {
+                    // ReadString cannot distinguish EOF before a frame from EOF inside one.
+                    if (socket.Receive(frameStart, SocketFlags.Peek) == 0)
+                    {
+                        break;
+                    }
+
                     rawMessage = reader.ReadString();
                 }
-                catch (EndOfStreamException)
+                catch (EndOfStreamException ex)
                 {
+                    _logger.LogMessage($"Incomplete scaffolding message: {ex.Message}", LogMessageLevel.Warning);
                     break;
                 }
-                catch (IOException ex)
+                catch (FormatException ex)
+                {
+                    _logger.LogMessage($"Invalid scaffolding message length: {ex.Message}", LogMessageLevel.Warning);
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException || ex is SocketException || ex is ObjectDisposedException)
                 {
                     _logger.LogMessage(ex.Message, LogMessageLevel.Warning);
                     break;

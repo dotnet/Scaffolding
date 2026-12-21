@@ -82,6 +82,15 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                 //only add Microsoft.EntityFrameworkCore.* or Microsoft.AspNetCore.Identity.* assemblies. Any others might be duplicates which cause in-memory compilation errors and those are the assemblies we care about.
                 if (item.Name.ContainsIgnoreCase(EntityFrameworkCore) || item.Name.ContainsIgnoreCase(AspNetCoreIdentity))
                 {
+                    if (string.IsNullOrEmpty(item.Path))
+                    {
+                        if (item.Type == DependencyType.Package)
+                        {
+                            Trace.TraceWarning("Could not locate scaffolding package '{0}/{1}' in the restored package folders.", item.Name, item.Version);
+                        }
+                        continue;
+                    }
+
                     var name = $"{item.Name}.dll";
                     //costly search but we're only doing it a handful of times.
                     var file = Directory.GetFiles(item.Path, name, SearchOption.AllDirectories).FirstOrDefault();
@@ -125,14 +134,16 @@ namespace Microsoft.DotNet.Scaffolding.Shared
         internal static IList<DependencyDescription> DeserializePackages(JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker)
         {
             IList<DependencyDescription> packageDependencies = new List<DependencyDescription>();
+            var packageFolders = packageFolderPath.EnumerateObject()
+                .Select(folder => folder.Name)
+                .Where(folder => !string.IsNullOrEmpty(folder))
+                .ToArray();
             var packagesEnumerator = packages.EnumerateObject();
             //populate are our own List<DependencyDescription> of all the dependencies we find.
             foreach (var package in packagesEnumerator)
             {
                 var fullName = package.Name;
-                //get default nuget package path.
-                var path = packageFolderPath.EnumerateObject().Any() ? packageFolderPath.EnumerateObject().First().Name : string.Empty;
-                if (!string.IsNullOrEmpty(fullName) && !string.IsNullOrEmpty(path) && package.Value.TryGetProperty(TypeProperty, out var type))
+                if (!string.IsNullOrEmpty(fullName) && packageFolders.Length > 0 && package.Value.TryGetProperty(TypeProperty, out var type))
                 {
                     //fullName is in the format {Package Name}/{Version} for example "System.Text.MoreText/2.1.1" Split into tuple.
                     Tuple<string, string> nameAndVersion = GetName(fullName);
@@ -145,10 +156,10 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                             DependencyTypeEnum = dependencyType;
                         }
 
-                        string packagePath = GetPath(path, nameAndVersion);
+                        string packagePath = packageFolders.Select(folder => GetPath(folder, nameAndVersion)).FirstOrDefault(Directory.Exists);
                         DependencyDescription dependency = new DependencyDescription(nameAndVersion.Item1,
                                                                                         nameAndVersion.Item2,
-                                                                                        Directory.Exists(packagePath) ? packagePath : string.Empty,
+                                                                                        packagePath ?? string.Empty,
                                                                                         targetFrameworkMoniker,
                                                                                         DependencyTypeEnum,
                                                                                         true);

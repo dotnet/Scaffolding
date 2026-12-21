@@ -5,7 +5,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.VisualStudio.Web.CodeGeneration.Msbuild;
 using Xunit;
 using Xunit.Abstractions;
@@ -116,6 +118,52 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
                 Assert.NotNull(projectContext.Nullable);
                 Assert.Equal("enable", projectContext.Nullable);
             }
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AddPackageDependenciesHandlesIdentityOutsidePrimaryPackageFolder(bool identityInFallbackFolder)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            var primaryFolder = Directory.CreateDirectory(Path.Combine(fileProvider.Root, "primary")).FullName;
+            var fallbackFolder = Directory.CreateDirectory(Path.Combine(fileProvider.Root, "fallback")).FullName;
+            var identityDll = Path.Combine(fallbackFolder, "microsoft.aspnetcore.identity", "2.2.0", "lib", "Microsoft.AspNetCore.Identity.dll");
+            if (identityInFallbackFolder)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(identityDll));
+                File.WriteAllText(identityDll, string.Empty);
+            }
+
+            const string assetsFileName = "project.assets.json";
+            fileProvider.Add(assetsFileName, $$"""
+                {
+                  "targets": {
+                    "net6.0": {
+                      "Microsoft.AspNetCore.Identity/2.2.0": { "type": "package" }
+                    }
+                  },
+                  "packageFolders": {
+                    {{JsonSerializer.Serialize(primaryFolder)}}: {},
+                    {{JsonSerializer.Serialize(fallbackFolder)}}: {}
+                  }
+                }
+                """);
+            var existingReference = new ResolvedReference("Existing.dll", Path.Combine(fileProvider.Root, "Existing.dll"));
+            var context = new CommonProjectContext
+            {
+                TargetFramework = "net6.0",
+                TargetFrameworkMoniker = ".NETCoreApp,Version=v6.0",
+                CompilationAssemblies = new[] { existingReference }
+            };
+
+            var result = context.AddPackageDependencies(Path.Combine(fileProvider.Root, assetsFileName));
+
+            Assert.NotNull(result.GetPackage("Microsoft.AspNetCore.Identity"));
+            Assert.Equal(
+                identityInFallbackFolder ? new[] { existingReference.ResolvedPath, identityDll } : new[] { existingReference.ResolvedPath },
+                result.CompilationAssemblies.Select(reference => reference.ResolvedPath),
+                OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         }
 
         [SkippableTheory]

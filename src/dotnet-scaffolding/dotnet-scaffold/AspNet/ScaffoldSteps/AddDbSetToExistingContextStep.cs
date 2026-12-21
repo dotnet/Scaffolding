@@ -155,7 +155,7 @@ internal class AddDbSetToExistingContextStep : ScaffoldStep
                     return false;
                 }
                 var property = SyntaxFactory.ParseMemberDeclaration(
-                    $"public global::Microsoft.EntityFrameworkCore.DbSet<global::{modelName}> {name} {{ get; set; }} = default!;");
+                    $"public global::Microsoft.EntityFrameworkCore.DbSet<{entityType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}> {name} {{ get; set; }} = default!;");
                 if (property is null || property.ContainsDiagnostics)
                 {
                     _logger.LogError($"Cannot construct DbSet '{name}' for '{path}'.");

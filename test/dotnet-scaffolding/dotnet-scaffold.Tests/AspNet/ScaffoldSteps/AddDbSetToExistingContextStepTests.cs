@@ -52,11 +52,14 @@ public class AddDbSetToExistingContextStepTests : IDisposable
         return path;
     }
 
-    [Fact]
-    public async Task ExecuteAsync_EscapedModelNamespace_InsertsDbSetUsingSourceName()
+    [Theory]
+    [InlineData("namespace @event { public class Product { public int Id { get; set; } } }", "global::@event.Product")]
+    [InlineData("namespace Library { public class Container { public class Product { public int Id { get; set; } } } }",
+        "global::Library.Container.Product")]
+    public async Task ExecuteAsync_InsertsDbSetUsingResolvedModelType(string modelSource, string expectedType)
     {
-        var path = WriteContextFile("""
-            namespace @event { public class Product { public int Id { get; set; } } }
+        var path = WriteContextFile($$"""
+            {{modelSource}}
             namespace Library { public class Context { } }
             """);
         using var service = new CodeService(NullLogger.Instance, Path.Combine(_tempDir, "Missing.csproj"));
@@ -84,7 +87,7 @@ public class AddDbSetToExistingContextStepTests : IDisposable
 
         Assert.True(await CreateStep().ExecuteAsync(_context));
 
-        Assert.Contains("global::Microsoft.EntityFrameworkCore.DbSet<global::@event.Product> Product", File.ReadAllText(path));
+        Assert.Contains($"global::Microsoft.EntityFrameworkCore.DbSet<{expectedType}> Product", File.ReadAllText(path));
     }
 
     [Theory]

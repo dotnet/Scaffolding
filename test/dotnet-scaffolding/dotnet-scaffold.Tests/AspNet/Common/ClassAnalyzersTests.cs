@@ -172,11 +172,32 @@ public class ClassAnalyzersTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void GetValidatedModelInfo_ValidatesSelectedKeyInsteadOfHiddenBaseKey(bool validateAllProperties, bool expected)
+    {
+        var library = CreateCompilation("""
+            namespace Library
+            {
+                public class BaseProduct { protected int Id { get; set; } }
+                public class Product : BaseProduct { public new int Id { get; set; } }
+            }
+            """).WithAssemblyName("Library");
+        var consumer = CreateCompilation("").WithAssemblyName("App").AddReferences(library.ToMetadataReference());
+
+        var info = ClassAnalyzers.GetValidatedModelInfo(
+            library.GetTypeByMetadataName("Library.Product"), "Product", _mockLogger.Object, consumer, validateAllProperties);
+
+        Assert.Equal(expected, info is not null);
+    }
+
+    [Theory]
     [InlineData("public DbSet<Product> Products { get; set; }", true)]
     [InlineData("public DbSet<Product> HiddenProducts { private get; set; } public DbSet<Product> Products { get; set; }", true)]
     [InlineData("public DbSet<Product> Products { private get; set; }", false)]
     [InlineData("internal DbSet<Product> Products { get; set; }", false)]
     [InlineData("public static DbSet<Product> Products { get; set; }", false)]
+    [InlineData("private int Product;", false)]
     [InlineData("", true)]
     public void ValidateControllerTypes_RequiresReadableDbSet(string member, bool expected)
     {
@@ -209,6 +230,35 @@ public class ClassAnalyzersTests
         Assert.False(ClassAnalyzers.ValidateControllerTypes(
             compilation.GetTypeByMetadataName("Product")!, compilation.GetTypeByMetadataName("Context")!,
             compilation, new DbContextInfo(), _mockLogger.Object));
+    }
+
+    [Theory]
+    [InlineData("private new DbSet<Product> Products { get; set; }", true)]
+    [InlineData("private new int Products;", true)]
+    [InlineData("public new DbSet<Product> Products { private get; set; }", false)]
+    public void ValidateControllerTypes_OnlyAccessibleMembersHideInheritedDbSet(string member, bool expected)
+    {
+        var library = CreateCompilation($$"""
+            namespace Microsoft.EntityFrameworkCore { public class DbContext { } public class DbSet<T> { } }
+            namespace Library
+            {
+                using Microsoft.EntityFrameworkCore;
+                public class Product { public int Id { get; set; } }
+                public class BaseContext : DbContext { public DbSet<Product> Products { get; set; } }
+                public class Context : BaseContext { {{member}} }
+            }
+            """).WithAssemblyName("Library");
+        var consumer = CreateCompilation("").WithAssemblyName("App").AddReferences(library.ToMetadataReference());
+        var info = new DbContextInfo();
+
+        Assert.Equal(expected, ClassAnalyzers.ValidateControllerTypes(
+            library.GetTypeByMetadataName("Library.Product")!, library.GetTypeByMetadataName("Library.Context")!,
+            consumer, info, _mockLogger.Object));
+        if (expected)
+        {
+            Assert.Equal("Products", info.EntitySetVariableName);
+            Assert.Null(info.NewDbSetStatement);
+        }
     }
 
     [Theory]

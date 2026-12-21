@@ -8,6 +8,7 @@ public class EfModelProperties
 {
     public required List<IPropertySymbol> AllModelProperties { get; init; }
     public required string PrimaryKeyName { get; init; }
+    public IPropertySymbol? PrimaryKeyProperty { get; init; }
     public required string PrimaryKeyShortTypeName { get; init; }
     public required string PrimaryKeyTypeName { get; init; }
 }

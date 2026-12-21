@@ -49,6 +49,9 @@ properties do not prevent controller-only scaffolding.
 Escaped namespaces retain their C# spelling in generated code and use CLR
 metadata names for type lookup. When multiple DbSets match a model, scaffolding
 selects a readable set even if an unreadable one is declared first.
+Controller-only validation checks the selected primary-key property, not hidden
+base properties with the same name. Inaccessible context members do not hide
+readable inherited DbSets. Inserted DbSets retain nested model type names.
 
 If MSBuild workspace loading fails, source discovery and validation share a
 fallback compilation using restored package compile assets from

@@ -30,9 +30,9 @@ internal static class ClassAnalyzers
                     logger.LogError($"Unable to resolve model '{symbol.ToDisplayString()}' in the target project's compilation.");
                     return null;
                 }
-                var properties = EfDbContextHelpers.GetModelProperties(consumedModel)?.AllModelProperties;
-                if (properties is not null && properties.Any(property =>
-                    (validateAllProperties || property.Name == modelInfo.PrimaryKeyName) &&
+                var efModelProperties = EfDbContextHelpers.GetModelProperties(consumedModel);
+                if (efModelProperties is not null && efModelProperties.AllModelProperties.Any(property =>
+                    (validateAllProperties || SymbolEqualityComparer.Default.Equals(property, efModelProperties.PrimaryKeyProperty)) &&
                     (property.IsStatic || property.IsIndexer || property.GetMethod is null ||
                     !consumer.IsSymbolAccessibleWithin(property.GetMethod, consumer.Assembly, consumedModel))))
                 {
@@ -163,13 +163,23 @@ internal static class ClassAnalyzers
             return false;
         }
 
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var accessibleNames = new HashSet<string>(StringComparer.Ordinal);
+        bool memberNameInUse = false;
         IPropertySymbol? unreadableSet = null;
         for (current = consumedContext; current is not null; current = current.BaseType)
         {
             foreach (var member in current.GetMembers())
             {
-                if (!names.Add(member.Name) || member is not IPropertySymbol property ||
+                memberNameInUse |= member.Name == model.Name;
+                if (accessibleNames.Contains(member.Name))
+                {
+                    continue;
+                }
+                if (consumer.IsSymbolAccessibleWithin(member, consumer.Assembly, consumedContext))
+                {
+                    accessibleNames.Add(member.Name);
+                }
+                if (member is not IPropertySymbol property ||
                     property.Type is not INamedTypeSymbol propertyType ||
                     !SymbolEqualityComparer.Default.Equals(propertyType.OriginalDefinition, efSet) ||
                     !SymbolEqualityComparer.Default.Equals(propertyType.TypeArguments[0], consumedModel))
@@ -196,7 +206,7 @@ internal static class ClassAnalyzers
         }
 
         // A missing set can be inserted, but never over an existing member with that name.
-        if (names.Contains(model.Name))
+        if (memberNameInUse)
         {
             logger.LogError($"Cannot add DbSet '{model.Name}' to '{context.ToDisplayString()}': the member name is already in use.");
             return false;

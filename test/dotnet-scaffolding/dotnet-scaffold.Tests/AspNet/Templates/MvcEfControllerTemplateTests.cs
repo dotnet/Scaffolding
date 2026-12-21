@@ -82,6 +82,7 @@ public class MvcEfControllerTemplateTests
 
         var result = template.TransformText();
         var tree = CSharpSyntaxTree.ParseText(result);
+        Assert.Empty(tree.GetDiagnostics());
         compilation = compilation.AddSyntaxTrees(tree);
         var semanticModel = compilation.GetSemanticModel(tree);
         var typeReferences = tree.GetRoot().DescendantNodes().OfType<QualifiedNameSyntax>().ToList();

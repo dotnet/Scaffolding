@@ -34,6 +34,7 @@ public static class EfDbContextHelpers
                 EfModelProperties efModelProperties = new()
                 {
                     PrimaryKeyName = primaryKey.Name,
+                    PrimaryKeyProperty = primaryKey,
                     PrimaryKeyShortTypeName = primaryKey.Type.ToDisplayString(),
                     PrimaryKeyTypeName = primaryKey.Type.ToDisplayString(primaryKeyTypeFormat),
                     AllModelProperties = propertySymbols

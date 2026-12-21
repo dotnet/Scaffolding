@@ -478,9 +478,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     // Files in Pages and Shared folders are Razor components, others are C# files
                     string extension = templateName.StartsWith("Pages", StringComparison.OrdinalIgnoreCase) ||
                                        templateName.StartsWith("Shared", StringComparison.OrdinalIgnoreCase) ? ".razor" : ".cs";
-                    string templateNameWithNamespace = $"{templateModel.BlazorIdentityNamespace}.{templateName}";
-                    string templatePath = StringUtil.ToPath(templateNameWithNamespace, templateModel.BaseOutputPath, ProjectContext.RootNamespace);
-                    string templatedFilePath = $"{templatePath}{extension}";
+                    string templatedFilePath = GetTemplateDestinationPath(templateModel.BaseOutputPath, templateName, extension);
                     var folderName = Path.GetDirectoryName(templatedFilePath);
                     if (!FileSystem.DirectoryExists(folderName))
                     {
@@ -495,6 +493,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     }
                 }
             }
+        }
+
+        internal static string GetTemplateDestinationPath(string baseOutputPath, string templateName, string extension)
+        {
+            string relativeTemplatePath = templateName.Replace('.', Path.DirectorySeparatorChar);
+            return $"{Path.Combine(baseOutputPath, "Components", "Account", relativeTemplatePath)}{extension}";
         }
 
         private void ExecuteApplicationUserTemplate(IdentityApplicationUserModel model)

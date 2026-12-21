@@ -83,6 +83,7 @@ public class ScaffoldExitCodeTests
             Assert.Equal(originalProject, File.ReadAllText(projectFile));
             Assert.Equal(originalProgram, File.ReadAllText(program));
             Assert.False(Directory.Exists(Path.Combine(project, "Components", "Account")));
+            Assert.False(File.Exists(Path.Combine(project, "obj", "project.assets.json")));
 
             File.Copy(Path.Combine(templateRoot, "CodeModificationConfigs", serverRecipe), Path.Combine(recipes, serverRecipe));
             (exitCode, output) = await RunAsync();

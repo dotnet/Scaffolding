@@ -20,18 +20,19 @@ namespace Microsoft.DotNet.Scaffolding.Core.Hosting;
 /// </summary>
 internal static class BlazorIdentityScaffolderBuilderExtensions
 {
-    private const string ServerRecipe = "blazorIdentityChanges.json";
+    internal const string ServerRecipe = "blazorIdentityChanges.json";
     private const string ClientRecipe = "blazorIdentityClientChanges.json";
 
-    internal static IScaffoldBuilder WithBlazorIdentityRecipeChecks(this IScaffoldBuilder builder) =>
+    internal static IScaffoldBuilder WithIdentityServerRecipeCheck(this IScaffoldBuilder builder, ScaffolderOption<string> projectOption, string recipe) =>
         builder.WithRequiredCodeModificationRecipes(context =>
         {
-            var settings = (IdentitySettings)context.Properties[nameof(IdentitySettings)]!;
-            var clientProject = GetIdentityClientRecipeProject(context);
-            return clientProject is null
-                ? [new(ServerRecipe, settings.Project)]
-                : [new(ServerRecipe, settings.Project), new(ClientRecipe, clientProject)];
+            var project = context.GetOptionResult(projectOption);
+            return File.Exists(project) ? [new(recipe, project)] : [];
         });
+
+    internal static IScaffoldBuilder WithBlazorIdentityClientRecipeCheck(this IScaffoldBuilder builder) =>
+        builder.WithRequiredCodeModificationRecipes(context =>
+            GetIdentityClientRecipeProject(context) is string project ? [new(ClientRecipe, project)] : []);
 
     private static string? GetIdentityClientRecipeProject(ScaffolderContext context) =>
         context.Properties.TryGetValue(nameof(IdentityModel), out var value) &&

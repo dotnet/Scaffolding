@@ -346,6 +346,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                 .WithDescription(AspnetStrings.Blazor.IdentityDescription)
                 .WithExample(AspnetStrings.Blazor.IdentityExample, AspnetStrings.Blazor.IdentityExampleDescription)
                 .WithOptions([options.Project, options.DataContextClassRequired, options.IdentityDbProviderRequired, options.Overwrite, options.Prerelease])
+                .WithIdentityServerRecipeCheck(options.Project, BlazorIdentityScaffolderBuilderExtensions.ServerRecipe)
                 .WithStep<ValidateIdentityStep>(config =>
                 {
                     var step = config.Step;
@@ -357,7 +358,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
                     step.BlazorScenario = true;
                 })
-                .WithBlazorIdentityRecipeChecks()
+                .WithBlazorIdentityClientRecipeCheck()
                 .WithBlazorIdentityAddPackagesStep()
                 .WithBlazorIdentityClientAddPackagesStep()
                 .WithIdentityDbContextStep()
@@ -374,6 +375,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                 .WithExample(AspnetStrings.Identity.IdentityExample1, AspnetStrings.Identity.IdentityExample1Description)
                 .WithExample(AspnetStrings.Identity.IdentityExample2, AspnetStrings.Identity.IdentityExample2Description)
                 .WithOptions([options.Project, options.DataContextClassRequired, options.IdentityDbProviderRequired, options.Overwrite, options.Prerelease])
+                .WithIdentityServerRecipeCheck(options.Project, "identityChanges.json")
                 .WithStep<ValidateIdentityStep>(config =>
                 {
                     var step = config.Step;
@@ -384,7 +386,6 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
                 })
-                .WithRequiredCodeModificationRecipes(context => [new("identityChanges.json", context.GetOptionResult(options.Project))])
                 .WithIdentityAddPackagesStep()
                 .WithIdentityDbContextStep()
                 .WithAspNetConnectionStringStep()
@@ -410,9 +411,9 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                         step.Overwrite = context.GetOptionResult(options.Overwrite);
                     })
                     .WithEntraServerRecipeCheck()
-                    .WithValidateAzureCliIdentityStep()
                     .WithDetectBlazorWasmStep()
                     .WithEntraClientRecipeCheck()
+                    .WithValidateAzureCliIdentityStep()
                     .WithRegisterAppStep()
                     .WithUpdateAppAuthorizationStep()
                     .WithUpdateAppSettingsStep()

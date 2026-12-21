@@ -210,7 +210,7 @@ public class EntraIdTenantIdentityPipelineTests
 
         Assert.Equal(new[]
         {
-            typeof(ValidateEntraIdStep), typeof(ValidateAzureCliIdentityStep), typeof(DetectBlazorWasmStep), typeof(RegisterAppStep),
+            typeof(ValidateEntraIdStep), typeof(DetectBlazorWasmStep), typeof(ValidateAzureCliIdentityStep), typeof(RegisterAppStep),
             typeof(UpdateAppAuthorizationStep), typeof(UpdateAppSettingsStep)
         }, steps);
         Assert.DoesNotContain(typeof(AddClientSecretStep), steps);

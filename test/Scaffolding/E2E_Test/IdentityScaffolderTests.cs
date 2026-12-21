@@ -27,6 +27,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
             {
                 new MsBuildProjectSetupHelper().SetupProjectsForIdentityScaffolder(fileProvider, Output);
                 TestProjectPath = Path.Combine(fileProvider.Root, "Root");
+                File.WriteAllText(
+                    Path.Combine(TestProjectPath, ".editorconfig"),
+                    "root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = false:suggestion\n");
                 var args = new string[]
                 {
                     "-p",
@@ -39,6 +42,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                 };
 
                 Scaffold(args, TestProjectPath);
+
+                string registerModelPath = Path.Combine(TestProjectPath, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs");
+                string registerModelContent = File.ReadAllText(registerModelPath);
+                Assert.Contains("IdentityResult result = await _userManager.CreateAsync(user, Input.Password);", registerModelContent);
 
                 string layoutPath = Path.Combine(TestProjectPath, "Pages", "Shared", "_Layout.cshtml");
                 string layoutContent = File.ReadAllText(layoutPath);

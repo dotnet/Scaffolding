@@ -94,7 +94,7 @@ namespace @thisNamespace
             if (ModelState.IsValid)
             {
                 var user = new @(Model.UserClass) { UserName = Input.Email, Email = Input.Email };
-                var result = await _userManager.CreateAsync(user, Input.Password);
+                IdentityResult result = await _userManager.CreateAsync(user, Input.Password);
                 if (result.Succeeded)
                 {
                     _logger.LogInformation("User created a new account with password.");

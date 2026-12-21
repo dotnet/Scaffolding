@@ -53,6 +53,30 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             Assert.Empty(logger.Messages);
         }
 
+        [Fact]
+        public async Task WaitForExitDrainsAQueuedConnection()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var logger = new RecordingLogger();
+            using var server = new ScaffoldingServer(listener, logger);
+            var handler = new RecordingHandler();
+            server.AddHandler(handler);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, server.Port);
+            using var writer = new BinaryWriter(client.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
+            writer.Write("{\"MessageType\":\"test\"}");
+            writer.Flush();
+            client.Client.Shutdown(SocketShutdown.Send);
+
+            server.Accept();
+            server.WaitForExit(TimeSpan.FromSeconds(3));
+
+            Assert.True(handler.MessageReceived.Task.IsCompleted);
+            Assert.Empty(logger.Messages);
+        }
+
         [Theory]
         [InlineData(new byte[] { 0x80 }, "Incomplete scaffolding message:")]
         [InlineData(new byte[] { 2, (byte)'{' }, "Incomplete scaffolding message:")]
@@ -79,6 +103,35 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             Assert.Equal(LogMessageLevel.Warning, warning.Level);
             Assert.StartsWith(warningPrefix, warning.Message);
             Assert.False(handler.MessageReceived.Task.IsCompleted);
+        }
+
+        [Fact]
+        public async Task InvalidFrameWarningReachesConsole()
+        {
+            var originalError = Console.Error;
+            using var error = new StringWriter();
+            try
+            {
+                Console.SetError(error);
+                using var server = ScaffoldingServer.Listen(new ConsoleLogger());
+                server.Accept();
+
+                using var client = new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback, server.Port);
+                var stream = client.GetStream();
+                await stream.WriteAsync(new byte[] { 0x80 });
+                client.Client.Shutdown(SocketShutdown.Send);
+
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                Assert.Equal(0, await stream.ReadAsync(new byte[1], timeout.Token));
+                server.WaitForExit(TimeSpan.FromSeconds(3));
+            }
+            finally
+            {
+                Console.SetError(originalError);
+            }
+
+            Assert.Contains("Incomplete scaffolding message:", error.ToString());
         }
 
         private sealed class RecordingHandler : IMessageHandler

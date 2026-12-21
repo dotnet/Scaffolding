@@ -26,6 +26,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
         private Thread _readerThread;
         private readonly object _shutdownLock = new object();
         private volatile bool _listenerStopped;
+        private bool _stopRequested;
 
         public static ScaffoldingServer Listen(ILogger logger)
         {
@@ -76,6 +77,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                     }
                     stream = new NetworkStream(socket);
                     _socket = socket;
+                    if (_stopRequested)
+                    {
+                        StopListening();
+                    }
                 }
 
                 using (stream)
@@ -155,6 +160,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             {
                 if (!_listenerStopped)
                 {
+                    _stopRequested = true;
+                    if (_socket == null && _server.Server.IsBound && _server.Pending())
+                    {
+                        return;
+                    }
+
                     _listenerStopped = true;
                     _server.Stop();
                 }

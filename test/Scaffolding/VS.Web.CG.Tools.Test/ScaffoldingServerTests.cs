@@ -2,8 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Messaging;
 using Moq;
@@ -14,6 +19,98 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
 {
     public class ScaffoldingServerTests
     {
+        [Fact]
+        public async Task WaitForExit_PendingAccept_UsesFullTimeout()
+        {
+            var logger = new Mock<ILogger>();
+            using var server = ScaffoldingServer.Listen(logger.Object);
+            using var client = new TcpClient();
+            server.Accept();
+            try
+            {
+                var elapsed = Stopwatch.StartNew();
+
+                server.WaitForExit(TimeSpan.FromSeconds(1));
+
+                Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(900),
+                    "WaitForExit did not wait for the full timeout while acceptance was pending.");
+            }
+            finally
+            {
+                await client.ConnectAsync(IPAddress.Loopback, server.Port);
+                using var writer = new BinaryWriter(client.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
+                writer.Write(JsonConvert.SerializeObject(new Message
+                {
+                    MessageType = MessageTypes.Scaffolding_Completed.Value
+                }));
+                writer.Flush();
+                server.WaitForExit(TimeSpan.FromSeconds(3));
+            }
+            logger.VerifyNoOtherCalls();
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task WaitForExit_ClientDisconnect_WaitsForReadLoop(bool terminationRequested)
+        {
+            var logger = new Mock<ILogger>();
+            using var server = ScaffoldingServer.Listen(logger.Object);
+            using var client = new TcpClient();
+            using var releaseHandler = new ManualResetEventSlim();
+            var handlerEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var waitStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var handler = new Mock<IMessageHandler>();
+            handler.Setup(h => h.HandleMessage(It.IsAny<IMessageSender>(), It.IsAny<Message>()))
+                .Returns((IMessageSender sender, Message message) =>
+                {
+                    if (terminationRequested)
+                    {
+                        sender.Send(sender.CreateMessage(MessageTypes.Terminate, null, 1));
+                    }
+                    handlerEntered.SetResult(true);
+                    if (!releaseHandler.Wait(TimeSpan.FromSeconds(10)))
+                    {
+                        throw new TimeoutException("Test did not release the message handler.");
+                    }
+                    return true;
+                });
+            server.AddHandler(handler.Object);
+            server.Accept();
+            Task wait = Task.CompletedTask;
+            try
+            {
+                await client.ConnectAsync(IPAddress.Loopback, server.Port);
+                using var writer = new BinaryWriter(client.GetStream(), System.Text.Encoding.UTF8, leaveOpen: true);
+                writer.Write(JsonConvert.SerializeObject(new Message { MessageType = "test" }));
+                writer.Flush();
+                await handlerEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+                wait = Task.Run(() =>
+                {
+                    waitStarted.SetResult(true);
+                    server.WaitForExit(TimeSpan.FromSeconds(3));
+                });
+                await waitStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Task.WhenAny(wait, Task.Delay(200));
+                Assert.False(wait.IsCompleted, "WaitForExit returned while the read loop was still processing.");
+
+                releaseHandler.Set();
+                client.Client.Shutdown(SocketShutdown.Send);
+                await wait.WaitAsync(TimeSpan.FromSeconds(10));
+
+                logger.Verify(l => l.LogMessage(It.IsAny<string>(), LogMessageLevel.Warning),
+                    terminationRequested ? Times.Never() : Times.Once());
+                logger.VerifyNoOtherCalls();
+            }
+            finally
+            {
+                releaseHandler.Set();
+                client.Close();
+                await wait.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+
         [Theory]
         [InlineData("EOF", false)]
         [InlineData("IO", false)]

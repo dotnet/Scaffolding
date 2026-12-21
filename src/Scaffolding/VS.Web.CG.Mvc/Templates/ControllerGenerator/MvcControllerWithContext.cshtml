@@ -58,7 +58,7 @@ namespace @Model.ControllerNamespace
     var inlineIncludes = "";
     foreach (var property in relatedProperties.Values)
     {
-        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
+        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, EscapeCSharpIdentifier((string)property.AssociationPropertyName));
     }
     if (Model.ModelMetadata is ModelMetadata metadata && metadata.UseSplitQuery)
     {
@@ -88,7 +88,7 @@ namespace @Model.ControllerNamespace
     includeExpressions = String.Join("", relatedProperties
         .Values
         .Where(property => !property.IsCollection)
-        .Select(property => String.Format(".Include({0} => {0}.{1})", lambdaVar, property.AssociationPropertyName)));
+        .Select(property => String.Format(".Include({0} => {0}.{1})", lambdaVar, EscapeCSharpIdentifier((string)property.AssociationPropertyName))));
     var collectionNames = relatedProperties.Values
         .Where(property => property.IsCollection)
         .Select(property => (string)property.AssociationPropertyName)
@@ -101,7 +101,7 @@ namespace @Model.ControllerNamespace
                     @:Item = @lambdaVar,
         foreach (var collectionName in collectionNames)
         {
-                    @:@(collectionName)Count = @(lambdaVar).@(collectionName).Count(),
+                    @:@(collectionName)Count = @(lambdaVar).@(EscapeCSharpIdentifier(collectionName)).Count(),
         }
                 @:})
                 @:.ToListAsync();

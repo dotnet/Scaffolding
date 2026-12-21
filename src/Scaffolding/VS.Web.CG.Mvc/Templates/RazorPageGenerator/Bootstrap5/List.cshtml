@@ -83,14 +83,16 @@
                 if (navigation is NavigationMetadata collectionNavigation && collectionNavigation.IsCollection)
                 {
                     string countPkName = GetPrimaryKeyName();
+                    string countsPropertyName = Model.ViewDataTypeShortName == "CollectionCounts" ? "CollectionCountsByNavigation" : "CollectionCounts";
+                    string countExpression = $"Model.{countsPropertyName}[\"{navigation.AssociationPropertyName}\"][item]";
                     @:<td>
                     if (countPkName != null)
                     {
-                        @:<a asp-page="./Details" asp-route-id="@@item.@countPkName">@@(Model.@(GetValueExpression(navigation))Count[item])</a>
+                        @:<a asp-page="./Details" asp-route-id="@@item.@countPkName">@@(@countExpression)</a>
                     }
                     else
                     {
-                        @:@@(Model.@(GetValueExpression(navigation))Count[item])
+                        @:@@(@countExpression)
                     }
                     @:</td>
                 }
@@ -147,7 +149,7 @@
 
     string GetValueExpression(INavigationMetadata navigation)
     {
-        return navigation.AssociationPropertyName;
+        return EscapeCSharpIdentifier(navigation.AssociationPropertyName);
     }
 
     string GetEnumerableTypeExpression(string typeName)

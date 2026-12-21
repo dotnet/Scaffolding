@@ -55,14 +55,25 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Templating.Test
             }
         }
 
+        [Theory]
+        [InlineData("event", "entity.@event")]
+        [InlineData("Tags", "entity.Tags")]
+        public async Task Template_Emits_Valid_Member_Access(string memberName, string expected)
+        {
+            var template = new CustomClass { MemberName = memberName };
+
+            Assert.Equal(expected, await template.ExecuteTemplate());
+        }
+
         private class CustomClass : RazorTemplateBase
         {
             public bool ExecuteAsyncCalled { get; set; }
+            public string MemberName { get; set; }
             public override Task ExecuteAsync()
             {
                 return Task.Run(() =>
                 {
-                    Write("SampleText");
+                    Write(MemberName == null ? "SampleText" : $"entity.{EscapeCSharpIdentifier(MemberName)}");
                     ExecuteAsyncCalled = true;
                 });
             }

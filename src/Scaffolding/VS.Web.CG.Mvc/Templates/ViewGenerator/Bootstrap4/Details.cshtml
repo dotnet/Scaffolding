@@ -131,6 +131,6 @@
 
     string GetValueExpression(INavigationMetadata navigation)
     {
-        return navigation.AssociationPropertyName;
+        return EscapeCSharpIdentifier(navigation.AssociationPropertyName);
     }
 }

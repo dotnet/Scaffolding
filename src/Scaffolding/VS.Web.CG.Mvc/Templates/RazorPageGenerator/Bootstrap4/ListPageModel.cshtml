@@ -23,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
     }
     var inlineIncludes = "";
     var collectionNames = new List<string>();
+    var countsPropertyName = Model.ViewDataTypeShortName == "CollectionCounts" ? "CollectionCountsByNavigation" : "CollectionCounts";
     foreach (var property in relatedProperties.Values)
     {
         // Collections are counted in the database instead of being loaded for every row.
@@ -31,7 +32,7 @@ using Microsoft.EntityFrameworkCore;
             collectionNames.Add(property.AssociationPropertyName);
             continue;
         }
-        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
+        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, EscapeCSharpIdentifier((string)property.AssociationPropertyName));
     }
     foreach (var namespaceName in Model.RequiredNamespaces)
     {
@@ -52,10 +53,10 @@ namespace @Model.NamespaceName
 
         public IList<@Model.ViewDataTypeShortName> @Model.ViewDataTypeShortName { get;set; }
 @{
-    foreach (var collectionName in collectionNames)
+    if (collectionNames.Count > 0)
     {
         @:
-        @:public IDictionary<@Model.ViewDataTypeShortName, int> @(collectionName)Count { get;set; }
+        @:public Dictionary<string, Dictionary<@Model.ViewDataTypeShortName, int>> @countsPropertyName { get; } = new();
     }
 }
 
@@ -74,14 +75,14 @@ namespace @Model.NamespaceName
                     @:Item = @lambdaVar,
         foreach (var collectionName in collectionNames)
         {
-                    @:@(collectionName)Count = @(lambdaVar).@(collectionName).Count(),
+                    @:@(collectionName)Count = @(lambdaVar).@(EscapeCSharpIdentifier(collectionName)).Count(),
         }
                 @:})
                 @:.ToListAsync();
             @:@Model.ViewDataTypeShortName = rows.Select(row => row.Item).ToList();
         foreach (var collectionName in collectionNames)
         {
-            @:@(collectionName)Count = rows.ToDictionary(row => row.Item, row => row.@(collectionName)Count, (IEqualityComparer<@Model.ViewDataTypeShortName>)ReferenceEqualityComparer.Instance);
+            @:@(countsPropertyName)["@collectionName"] = rows.ToDictionary(row => row.Item, row => row.@(collectionName)Count, (IEqualityComparer<@Model.ViewDataTypeShortName>)ReferenceEqualityComparer.Instance);
         }
     }
 }

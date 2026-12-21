@@ -25,7 +25,7 @@ using Microsoft.EntityFrameworkCore;
     var inlineIncludes = "";
     foreach (var property in relatedProperties.Values)
     {
-        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
+        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, EscapeCSharpIdentifier((string)property.AssociationPropertyName));
     }
     if (Model.ModelMetadata is ModelMetadata metadata && metadata.UseSplitQuery)
     {

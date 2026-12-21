@@ -7,8 +7,6 @@
   </PropertyGroup>
   <!-- Production Dependencies -->
   <PropertyGroup>
-    <MicrosoftBuildRuntimePackageVersion>$(MicrosoftBuildPackageVersion)</MicrosoftBuildRuntimePackageVersion>
-    <MicrosoftBuildUtilitiesCorePackageVersion>$(MicrosoftBuildPackageVersion)</MicrosoftBuildUtilitiesCorePackageVersion>
     <!-- Ref packages from darc subscriptions-->
     <!-- Microsoft.EntityFrameworkCore.Design - TFM-specific versions -->
     <MicrosoftEntityFrameworkCoreDesignPackageVersion>11.0.1</MicrosoftEntityFrameworkCoreDesignPackageVersion>
@@ -160,7 +158,6 @@
     <MicrosoftGraphVersion>6.12.0</MicrosoftGraphVersion>
     <MicrosoftIdentityClientExtensionsMsalVersion>4.73.1</MicrosoftIdentityClientExtensionsMsalVersion>
     <NuGetProjectModelVersion>7.9.0</NuGetProjectModelVersion>
-    <SystemCommandLineVersion>2.0.0</SystemCommandLineVersion>
     <SystemSecurityCryptographyProtectedDataVersion>10.0.8</SystemSecurityCryptographyProtectedDataVersion>
   </PropertyGroup>
 </Project>

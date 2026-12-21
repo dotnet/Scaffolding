@@ -64,6 +64,12 @@ When scaffolding an MVC controller with Entity Framework and views, `dotnet scaf
 
 ## ⚠️ Things to Watch Out For
 
+- Blazor CRUD and Identity scaffolding restore existing project dependencies before loading
+  the workspace for semantic analysis. Restore failures stop scaffolding; resolve the reported
+  SDK, feed, or package errors before retrying. Unresolved Blazor registrations are reported
+  as analysis errors rather than treated as missing interactivity. CRUD preserves existing
+  WebAssembly-only interactivity without adding Interactive Server registrations.
+
 - `.config` folders in the root of either the scaffolding project or the project you're scaffolding.
 - **Missing or overlapping SDK versions**:
   - I encountered issues with two .NET 10.0 preview versions and had to delete the newer one.

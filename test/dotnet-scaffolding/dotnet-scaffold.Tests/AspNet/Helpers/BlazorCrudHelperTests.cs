@@ -2,6 +2,10 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System;
 using System.IO;
+using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 using Microsoft.DotNet.Scaffolding.Core.Model;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Xunit;
@@ -10,6 +14,101 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Helpers;
 
 public class BlazorCrudHelperTests
 {
+    [Fact]
+    public async Task GetBlazorCrudCodeChangesAsync_DoesNotTreatUnresolvedWebAssemblyAsAbsent()
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateProgramDocument(workspace, """
+            using Microsoft.Extensions.DependencyInjection;
+            class Program
+            {
+                void Configure(IServiceCollection services)
+                    => services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
+            }
+            """);
+
+        var (changes, error) = await BlazorCrudHelper.GetBlazorCrudCodeChangesAsync(document, null, "TestProject.csproj");
+
+        Assert.Null(changes);
+        Assert.Contains("Unable to resolve Blazor registration", error);
+    }
+
+    [Theory]
+    [InlineData("MapRazorComponents();", true)]
+    [InlineData("MapRazorComponents<App>();", true)]
+    [InlineData("app.MapRazorComponents<TestApp>();", false)]
+    [InlineData("app.MapRazorComponents<App>();", false)]
+    public async Task GetBlazorCrudCodeChangesAsync_RequiresFrameworkEndpointMapping(string invocation, bool needsMapping)
+    {
+        using var workspace = new AdhocWorkspace();
+        var document = CreateProgramDocument(workspace, $$"""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Routing;
+            using Microsoft.Extensions.DependencyInjection;
+
+            class Program
+            {
+                void Configure(IServiceCollection services, IEndpointRouteBuilder app)
+                {
+                    services.AddRazorComponents();
+                    {{invocation}}
+                }
+
+                static void MapRazorComponents() { }
+                static void MapRazorComponents<T>() { }
+            }
+
+            class TestApp { }
+            """);
+
+        var (changes, error) = await BlazorCrudHelper.GetBlazorCrudCodeChangesAsync(document, null, "TestProject.csproj");
+
+        Assert.Null(error);
+        Assert.NotNull(changes);
+        if (needsMapping)
+        {
+            Assert.Contains(changes, change => change.Contains("app.MapRazorComponents<App>()", StringComparison.Ordinal));
+        }
+        else
+        {
+            Assert.DoesNotContain(changes, change => change.Contains("app.MapRazorComponents<App>()", StringComparison.Ordinal));
+        }
+    }
+
+    private static Document CreateProgramDocument(AdhocWorkspace workspace, string program)
+    {
+        var project = workspace.AddProject(Microsoft.CodeAnalysis.ProjectInfo.Create(
+            ProjectId.CreateNewId(), VersionStamp.Create(), "TestProject", "TestProject", LanguageNames.CSharp,
+            compilationOptions: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary),
+            metadataReferences: [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)]));
+        project = workspace.AddDocument(project.Id, "Framework.cs", SourceText.From("""
+                namespace Microsoft.Extensions.DependencyInjection
+                {
+                    public interface IServiceCollection { }
+                    public interface IRazorComponentsBuilder { }
+                    public static class Extensions
+                    {
+                        public static IRazorComponentsBuilder AddRazorComponents(this IServiceCollection services) => null;
+                    }
+                }
+
+                namespace Microsoft.AspNetCore.Routing
+                {
+                    public interface IEndpointRouteBuilder { }
+                }
+
+                namespace Microsoft.AspNetCore.Builder
+                {
+                    public static class RazorComponentsEndpointRouteBuilderExtensions
+                    {
+                        public static void MapRazorComponents<T>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder app) { }
+                    }
+                }
+                """)).Project;
+
+        return workspace.AddDocument(project.Id, "Program.cs", SourceText.From(program));
+    }
+
     [Fact]
     public void GetTemplateType_WithCreateTemplate_ReturnsCreateType()
     {

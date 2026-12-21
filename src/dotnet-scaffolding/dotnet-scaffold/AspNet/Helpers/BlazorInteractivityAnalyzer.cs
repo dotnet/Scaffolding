@@ -109,12 +109,46 @@ internal static class BlazorInteractivityAnalyzer
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddRazorComponentsMethod, BlazorCrudHelper.IServiceCollectionType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveServerComponentsMethod, BlazorCrudHelper.IRazorComponentsBuilderType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod, BlazorCrudHelper.IRazorComponentsBuilderType),
-            // The mapped component type (App) is generated from Razor and may not resolve, so the call is matched by name.
-            IsInvoked(programRoot, BlazorCrudHelper.MapRazorComponentsMethod),
+            HasRazorComponentMapping(programRoot, semanticModel),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveServerRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType));
         return (interactivity, null);
     }
+
+    private static bool HasRazorComponentMapping(SyntaxNode root, SemanticModel semanticModel)
+    {
+        foreach (var name in root.DescendantNodes().OfType<GenericNameSyntax>())
+        {
+            if (name.Identifier.ValueText != BlazorCrudHelper.MapRazorComponentsMethod ||
+                name.TypeArgumentList.Arguments is not [var componentType] ||
+                !IsInvokedName(name))
+            {
+                continue;
+            }
+
+            var symbolInfo = semanticModel.GetSymbolInfo(name);
+            if (symbolInfo.Symbol is { } symbol)
+            {
+                if (IsFrameworkEndpointMapping(symbol))
+                {
+                    return true;
+                }
+            }
+            // The Razor-generated App type may be missing, even when the framework method is available.
+            else if (symbolInfo.CandidateSymbols is [var candidate] &&
+                IsFrameworkEndpointMapping(candidate) &&
+                semanticModel.GetTypeInfo(componentType).Type is IErrorTypeSymbol)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsFrameworkEndpointMapping(ISymbol symbol)
+        => symbol is IMethodSymbol method &&
+           method.ContainingType.ToDisplayString() == "Microsoft.AspNetCore.Builder.RazorComponentsEndpointRouteBuilderExtensions";
 
     /// <summary>
     /// Returns true when a method named <paramref name="methodName"/> is invoked in <paramref name="root"/>. Comments,

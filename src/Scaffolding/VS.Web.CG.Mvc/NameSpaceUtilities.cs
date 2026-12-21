@@ -61,7 +61,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         public static string GetSafeNamespaceFromPath(string path, string namespacePrefix = null)
         {
             ArgumentNullException.ThrowIfNull(path);
-            var namespaceName = path.Replace(Path.DirectorySeparatorChar, '.');
+            var namespaceName = path.Replace(Path.DirectorySeparatorChar, '.')
+                .Replace(Path.AltDirectorySeparatorChar, '.');
             if (!string.IsNullOrEmpty(namespacePrefix))
             {
                 namespaceName = namespacePrefix + "." + namespaceName;

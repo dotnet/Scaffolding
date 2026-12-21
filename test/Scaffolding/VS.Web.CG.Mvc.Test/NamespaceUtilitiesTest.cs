@@ -53,7 +53,11 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                     new object[] {$"{sep}Valid{sep}NameSpace", "prefix", "prefix.Valid.NameSpace"},
                     new object[] {$"Valid{sep}Name.Space", "prefix", "prefix.Valid.Name.Space"},
                     new object[] {$"..{sep}..{sep}name.space", null, "name.space"},
-                    new object[] {$"..{sep}..{sep}", null, "_"}
+                    new object[] {$"..{sep}..{sep}", null, "_"},
+                    new object[] {"Valid/NameSpace", null, "Valid.NameSpace"},
+                    new object[] {"Valid/NameSpace", "prefix", "prefix.Valid.NameSpace"},
+                    new object[] {$"Valid{sep}Nested/NameSpace", "prefix", "prefix.Valid.Nested.NameSpace"},
+                    new object[] {"/Valid/Name-Space/9NameSpace/", "prefix", "prefix.Valid.Name_Space._9NameSpace"}
                 };
             }
         }

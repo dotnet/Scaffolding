@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 using System.Text;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Microsoft.DotNet.Scaffolding.CodeModification.Helpers;
 
@@ -14,6 +15,7 @@ internal static class MarkupHelper
     private const string RazorCommentStart = "@*";
     private const string RazorCommentEnd = "*@";
     private static readonly string[] RawTextTags = ["script", "style", "textarea", "title"];
+    private static readonly string[] CodeDirectives = ["code", "functions"];
 
     /// <summary>
     /// Returns true when <paramref name="path"/> is a Razor file (.razor or .cshtml), in which <c>@* ... *@</c> is a comment.
@@ -43,9 +45,70 @@ internal static class MarkupHelper
         var inTag = false;
         var quote = '\0';
         string? rawTextTag = null;
+        var codeDepth = 0;
         while (index < content.Length)
         {
             var remaining = content.AsSpan(index);
+            if (razorComments && !inTag && rawTextTag is null)
+            {
+                if (codeDepth == 0 && content[index] == '@')
+                {
+                    var brace = index + 1;
+                    foreach (var directive in CodeDirectives)
+                    {
+                        if (content.AsSpan(brace).StartsWith(directive, StringComparison.Ordinal))
+                        {
+                            brace += directive.Length;
+                            break;
+                        }
+                    }
+                    while (brace < content.Length && char.IsWhiteSpace(content[brace]))
+                    {
+                        brace++;
+                    }
+                    if (brace < content.Length && content[brace] == '{')
+                    {
+                        codeDepth = 1;
+                        index = brace + 1;
+                        continue;
+                    }
+                }
+                else if (codeDepth > 0)
+                {
+                    // Let the C# lexer consume escaped, verbatim, interpolated and raw string literals.
+                    if (content[index] is '"' or '\'' ||
+                        remaining.StartsWith("@\"", StringComparison.Ordinal) ||
+                        remaining.StartsWith("$\"", StringComparison.Ordinal) ||
+                        remaining.StartsWith("$@", StringComparison.Ordinal) ||
+                        remaining.StartsWith("@$", StringComparison.Ordinal) ||
+                        remaining.StartsWith("$$", StringComparison.Ordinal))
+                    {
+                        var token = SyntaxFactory.ParseTokens(content.Substring(index)).First();
+                        index += token.FullSpan.End;
+                        continue;
+                    }
+                    if (remaining.StartsWith("//", StringComparison.Ordinal))
+                    {
+                        var endOfLine = content.IndexOf('\n', index);
+                        index = endOfLine < 0 ? content.Length : endOfLine;
+                        continue;
+                    }
+                    if (remaining.StartsWith("/*", StringComparison.Ordinal))
+                    {
+                        var endOfComment = content.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                        index = endOfComment < 0 ? content.Length : endOfComment + 2;
+                        continue;
+                    }
+                    if (content[index] == '{')
+                    {
+                        codeDepth++;
+                    }
+                    else if (content[index] == '}')
+                    {
+                        codeDepth--;
+                    }
+                }
+            }
             var isRazor = razorComments && remaining.StartsWith(RazorCommentStart, StringComparison.Ordinal);
             var isHtml = htmlComments && !inTag && rawTextTag is null &&
                 remaining.StartsWith(HtmlCommentStart, StringComparison.Ordinal);

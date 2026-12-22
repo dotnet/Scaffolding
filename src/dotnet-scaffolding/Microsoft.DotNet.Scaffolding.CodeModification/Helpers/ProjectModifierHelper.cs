@@ -542,7 +542,7 @@ internal static class ProjectModifierHelper
             var snippet = change.ReplaceSnippet is null ? string.Empty : string.Join("\n", change.ReplaceSnippet).Replace("\r\n", "\n");
             if (!string.IsNullOrEmpty(snippet))
             {
-                source = ReplaceSnippet(source, snippet, change.Block);
+                source = ReplaceSnippet(source, snippet, change.Block, isMarkup ? activeSource : null);
             }
             else if (change.Prepend)
             {
@@ -557,8 +557,24 @@ internal static class ProjectModifierHelper
         return source;
     }
 
-    private static string ReplaceSnippet(string source, string snippet, string replacement)
+    private static string ReplaceSnippet(string source, string snippet, string replacement, string? activeSource = null)
     {
+        if (activeSource is not null)
+        {
+            var activePattern = string.Join(@"\r?\n", snippet.Split('\n').Select(Regex.Escape));
+            var result = new StringBuilder(source);
+            foreach (var match in Regex.Matches(activeSource, activePattern).Cast<Match>().Reverse())
+            {
+                if (!source.AsSpan(match.Index, match.Length).SequenceEqual(activeSource.AsSpan(match.Index, match.Length)))
+                {
+                    continue;
+                }
+                result.Remove(match.Index, match.Length);
+                result.Insert(match.Index, replacement);
+            }
+            return result.ToString();
+        }
+
         if (!snippet.Contains('\n'))
         {
             return source.Replace(snippet, replacement, StringComparison.Ordinal);

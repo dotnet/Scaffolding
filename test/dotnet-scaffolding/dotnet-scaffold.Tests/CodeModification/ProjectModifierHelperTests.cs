@@ -172,6 +172,43 @@ public class ProjectModifierHelperTests
             new CodeSnippet { ReplaceSnippet = ["original"], Block = "updated", CheckBlock = "<link />" }, input, "Page.html");
     }
 
+    [Theory]
+    [InlineData("@code { private const string Tag = \"<script>\"; }", "Page.razor")]
+    [InlineData("@functions { private const string Tag = @\"<script>\"; }", "Page.cshtml")]
+    [InlineData("@{ var tag = \"<script>\"; }", "Page.cshtml")]
+    [InlineData("@code { private const string Tag = \"\"\"<script>\"\"\"; }", "Page.razor")]
+    [InlineData("@code { private string Tag = $\"<script>{1}\"; }", "Page.razor")]
+    [InlineData("@code { /* <script> } */ private int Count; }", "Page.razor")]
+    [InlineData("@code { // <script> }\n private int Count; }", "Page.razor")]
+    public Task Replacements_RazorCodeStringsDoNotHideComments(string code, string fileName) =>
+        AssertBothReplacementPathsAsync(
+            code + "\n<!-- <link href=\"new.css\" /> -->\n<link href=\"old.css\" />",
+            new CodeSnippet { ReplaceSnippet = ["<link href=\"old.css\" />"], Block = "<link href=\"new.css\" />" },
+            code + "\n<!-- <link href=\"new.css\" /> -->\n<link href=\"new.css\" />", fileName);
+
+    [Theory]
+    [InlineData("Page.html", "<!--", "-->")]
+    [InlineData("Page.razor", "@*", "*@")]
+    public Task Replacements_PreserveCommentedAlternatives(string fileName, string opening, string closing)
+    {
+        const string oldLink = "<link href=\"old.css\" />";
+        const string newLink = "<link href=\"new.css\" />";
+        var comment = $"{opening}\n{oldLink}\n{newLink}\n{closing}\n";
+        return AssertBothReplacementPathsAsync(comment + oldLink,
+            new CodeSnippet { ReplaceSnippet = [oldLink], Block = newLink },
+            comment + newLink, fileName);
+    }
+
+    [Fact]
+    public Task Replacements_MarkupPreservesCommentedMultilineMatchesAndOffsets()
+    {
+        const string comment = "<!-- first\r\nsecond -->\r\n";
+        const string replacement = "<link href=\"$1.css\" />";
+        return AssertBothReplacementPathsAsync(comment + "first\r\nsecond\nfirst\nsecond",
+            new CodeSnippet { ReplaceSnippet = ["first", "second"], Block = replacement },
+            comment + replacement + "\n" + replacement, "Page.html");
+    }
+
     private static Task AssertBothReplacementPathsAsync(string input, CodeSnippet snippet, string expected, string fileName = "Program.cs") =>
         AssertBothReplacementPathsAsync(input, [snippet], expected, fileName);
 

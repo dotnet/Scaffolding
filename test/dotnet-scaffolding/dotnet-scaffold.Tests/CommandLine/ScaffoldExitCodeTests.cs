@@ -12,8 +12,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.CommandLine;
 
 public class ScaffoldExitCodeTests
 {
-    [Fact]
-    public async Task BlazorIdentity_RequiresServerRecipeButNotClientRecipeForServerOnlyApp()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BlazorIdentity_RequiresClientRecipeOnlyForWebAssembly(bool usesWebAssembly)
     {
         const string framework = "net10.0";
         const string serverRecipe = "blazorIdentityChanges.json";
@@ -45,7 +47,8 @@ public class ScaffoldExitCodeTests
             string recipes = Path.Combine(tool, "AspNet", "CodeModificationConfigs", framework);
             Directory.CreateDirectory(recipes);
 
-            string project = ScaffoldCliHelper.SetupTestProject(temporaryDirectory.FullName, framework);
+            using var fixture = new BlazorTestProject(framework);
+            string project = fixture.ProjectDirectory;
             ScaffoldCliHelper.SetupBlazorProjectStructure(project);
             string projectFile = Path.Combine(project, "TestProject.csproj");
             string originalProject = File.ReadAllText(projectFile);
@@ -59,6 +62,12 @@ public class ScaffoldExitCodeTests
                 app.Run();
                 """;
             File.WriteAllText(program, originalProgram);
+            if (usesWebAssembly)
+            {
+                fixture.AddWebAssemblyClient("10.0.*", usesInteractiveServer: true);
+                originalProject = File.ReadAllText(projectFile);
+                originalProgram = File.ReadAllText(program);
+            }
 
             var startInfo = new ProcessStartInfo
             {
@@ -87,8 +96,20 @@ public class ScaffoldExitCodeTests
 
             File.Copy(Path.Combine(templateRoot, "CodeModificationConfigs", serverRecipe), Path.Combine(recipes, serverRecipe));
             (exitCode, output) = await RunAsync();
-            Assert.True(exitCode == 0, output);
-            Assert.Contains("AddIdentityCore", File.ReadAllText(program));
+            if (usesWebAssembly)
+            {
+                Assert.True(exitCode == 1, output);
+                Assert.True(output.Contains($"recipe 'blazorIdentityClientChanges.json' for target framework '{framework}'", StringComparison.Ordinal), output);
+                Assert.Contains(Path.Combine("AspNet", "CodeModificationConfigs", framework), output, StringComparison.OrdinalIgnoreCase);
+                Assert.Equal(originalProject, File.ReadAllText(projectFile));
+                Assert.Equal(originalProgram, File.ReadAllText(program));
+                Assert.False(Directory.Exists(Path.Combine(project, "Components", "Account")));
+            }
+            else
+            {
+                Assert.True(exitCode == 0, output);
+                Assert.Contains("AddIdentityCore", File.ReadAllText(program));
+            }
 
             async Task<(int ExitCode, string Output)> RunAsync()
             {

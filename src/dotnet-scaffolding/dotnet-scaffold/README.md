@@ -56,6 +56,13 @@ searched. These JSON files belong to the `dotnet-scaffold` installation, not the
 project. Check that the tool version supports the target framework and that the
 installation is complete.
 
+Blazor Identity checks the server recipe before restore. It checks the client
+recipe after restoring existing dependencies because semantic analysis must
+resolve the app's WebAssembly registrations to determine whether that recipe
+applies. Restore can update `packages.lock.json` or fail before the client
+recipe diagnostic, but the client check runs before installing scaffolding
+packages or generating source files.
+
 ### Empty MVC Razor views
 
 For .NET 8, 9, 10 and 11 projects, `razorview-empty` can place a view under a

@@ -43,9 +43,12 @@ Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server
 apps using `AddServerSideBlazor` or `MapBlazorHub` are rejected before dependency
 restore, package installation, or source changes. Targeting .NET 8 or later
 alone does not change the hosting model.
-Hosting registrations are checked across C# source files, including extension
-files, while `bin` and `obj` build artifacts are ignored. Server layouts in
-`Components/Layout/MainLayout.razor` take precedence over `Shared/MainLayout.razor`;
+Hosting registrations are checked in the selected project's evaluated `Compile`
+items, including extension methods and linked sources, with its language version
+and preprocessor symbols. Excluded files and unrelated nested samples do not
+affect detection. Multi-targeted projects use the lowest target framework.
+Server layouts in `Components/Layout/MainLayout.razor` take precedence over
+`Shared/MainLayout.razor`;
 layout namespace directives and inherited `_Imports.razor` directives are respected.
 Global WebAssembly/Auto apps whose router and layout live in the client project
 retain the client layout, even when a Shared layout also exists on the server.

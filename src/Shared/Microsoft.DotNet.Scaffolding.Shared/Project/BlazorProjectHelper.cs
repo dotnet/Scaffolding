@@ -13,17 +13,12 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Project
 {
     internal static class BlazorProjectHelper
     {
-        internal static bool IsClassicBlazorServer(string projectDirectory, IEnumerable<string> sourceFiles, Func<string, string> readAllText)
+        internal static bool IsClassicBlazorServer(IEnumerable<string> sourceFiles, CSharpParseOptions parseOptions, Func<string, string> readAllText)
         {
             bool usesClassicHosting = false;
             foreach (var sourceFile in sourceFiles)
             {
-                if (IsBuildArtifact(projectDirectory, sourceFile))
-                {
-                    continue;
-                }
-
-                var root = CSharpSyntaxTree.ParseText(readAllText(sourceFile)).GetRoot();
+                var root = CSharpSyntaxTree.ParseText(readAllText(sourceFile), parseOptions, sourceFile).GetRoot();
                 foreach (var invocation in root.DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
                     var name = invocation.Expression switch

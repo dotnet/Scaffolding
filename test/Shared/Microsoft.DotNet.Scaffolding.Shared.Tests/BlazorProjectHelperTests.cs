@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.IO;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Xunit;
 
@@ -22,7 +23,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
             var directory = Path.GetFullPath("Blazor.Identity");
             var path = Path.Combine(directory, "Hosting", "HostingExtensions.cs");
 
-            Assert.Equal(expected, BlazorProjectHelper.IsClassicBlazorServer(directory, new[] { path }, _ => source));
+            Assert.Equal(expected, BlazorProjectHelper.IsClassicBlazorServer(new[] { path }, CSharpParseOptions.Default, _ => source));
         }
 
         [Theory]
@@ -42,23 +43,23 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
                 paths.Reverse();
             }
 
-            Assert.False(BlazorProjectHelper.IsClassicBlazorServer(directory, paths, path => files[path]));
+            Assert.False(BlazorProjectHelper.IsClassicBlazorServer(paths, CSharpParseOptions.Default, path => files[path]));
         }
 
         [Theory]
-        [InlineData("bin")]
-        [InlineData("obj")]
-        public void IsClassicBlazorServer_IgnoresBuildArtifacts(string folder)
+        [InlineData(false, true)]
+        [InlineData(true, false)]
+        public void IsClassicBlazorServer_UsesProjectPreprocessorSymbols(bool useModernHosting, bool expected)
         {
-            var directory = Path.GetFullPath("Blazor.Identity");
-            var sourcePath = Path.Combine(directory, "Hosting.cs");
-            var generatedPath = Path.Combine(directory, folder, "Generated.cs");
+            var options = useModernHosting ? CSharpParseOptions.Default.WithPreprocessorSymbols("MODERN_HOSTING") : CSharpParseOptions.Default;
+            const string source = """
+                builder.Services.AddServerSideBlazor();
+                #if MODERN_HOSTING
+                app.MapRazorComponents<App>();
+                #endif
+                """;
 
-            Assert.True(BlazorProjectHelper.IsClassicBlazorServer(directory, new[] { generatedPath, sourcePath }, path =>
-            {
-                Assert.Equal(sourcePath, path);
-                return "app.MapBlazorHub();";
-            }));
+            Assert.Equal(expected, BlazorProjectHelper.IsClassicBlazorServer(new[] { "Hosting.cs" }, options, _ => source));
         }
 
         [Theory]

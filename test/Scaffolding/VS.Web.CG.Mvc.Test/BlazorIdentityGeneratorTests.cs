@@ -89,6 +89,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             var hostingPath = Path.Combine(_projectDirectory, fileName.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(hostingPath));
             File.WriteAllText(hostingPath, source);
+            var project = _workspace.CurrentSolution.Projects.Single();
+            var document = project.AddDocument(fileName, SourceText.From(source), filePath: hostingPath);
+            Assert.True(_workspace.TryApplyChanges(document.Project.Solution));
             File.WriteAllText(Path.Combine(_projectDirectory, "App.razor"), "<Router />");
             var originalFiles = Directory.GetFiles(_projectDirectory, "*", SearchOption.AllDirectories)
                 .ToDictionary(path => path, File.ReadAllText);
@@ -106,6 +109,38 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 Assert.Equal(file.Value, File.ReadAllText(file.Key));
             }
+        }
+
+        [Fact]
+        public async Task GenerateCode_ExcludedModernHostingDoesNotBypassClassicHostingGuard()
+        {
+            var generator = CreateGenerator();
+            var programPath = Path.Combine(_projectDirectory, "Program.cs");
+            const string source = """
+                #if CLASSIC_HOSTING
+                builder.Services.AddServerSideBlazor();
+                #else
+                app.MapRazorComponents<App>();
+                #endif
+                """;
+            File.WriteAllText(programPath, source);
+            var project = _workspace.CurrentSolution.Projects.Single()
+                .WithParseOptions(CSharpParseOptions.Default.WithPreprocessorSymbols("CLASSIC_HOSTING"));
+            var document = project.AddDocument("Program.cs", SourceText.From(source), filePath: programPath);
+            Assert.True(_workspace.TryApplyChanges(document.Project.Solution));
+            var sampleDirectory = Directory.CreateDirectory(Path.Combine(_projectDirectory, "Samples")).FullName;
+            File.WriteAllText(Path.Combine(sampleDirectory, "Excluded.cs"), "app.MapRazorComponents<App>();");
+            var otherProject = _workspace.AddProject("Sample", LanguageNames.CSharp);
+            Assert.True(_workspace.TryApplyChanges(otherProject.AddDocument("Program.cs",
+                SourceText.From("app.MapRazorComponents<App>();")).Project.Solution));
+
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => generator.GenerateCode(new BlazorIdentityCommandLineModel
+            {
+                DatabaseProviderString = "sqlite"
+            }));
+
+            Assert.Contains("Classic Blazor Server", error.Message);
+            Assert.False(Directory.Exists(Path.Combine(_projectDirectory, "Data")));
         }
 
         [Fact]

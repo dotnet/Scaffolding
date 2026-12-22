@@ -47,10 +47,11 @@ public class BlazorIdentityLayoutIntegrationTests : BlazorIdentityIntegrationTes
             File.Delete(Path.Combine(_testProjectDir, "Components", "Layout", "MainLayout.razor"));
         }
         var routesPath = Path.Combine(_testProjectDir, "Components", "Routes.razor");
-        var layoutNamespaceForRouter = expectedLayout.Substring(0, expectedLayout.LastIndexOf('.'));
-        File.WriteAllText(routesPath, $"@using Layout = {layoutNamespaceForRouter}\n" +
-            File.ReadAllText(routesPath).Replace("<RouteView RouteData=\"routeData\" />",
-                "<RouteView RouteData=\"routeData\" DefaultLayout=\"typeof(Layout.MainLayout)\" />"));
+        var routeView = sharedOnly
+            ? $"<AuthorizeRouteView RouteData=\"routeData\" DefaultLayout=\"typeof({expectedLayout})\" />"
+            : "<RouteView RouteData=\"routeData\" DefaultLayout=\"typeof(Layout.MainLayout)\" />";
+        File.WriteAllText(routesPath, File.ReadAllText(routesPath)
+            .Replace("<RouteView RouteData=\"routeData\" />", routeView));
 
         var (exitCode, output, error) = await ScaffoldCliHelper.RunScaffoldAsync(
             TargetFramework,

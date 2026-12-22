@@ -10,6 +10,7 @@ using Microsoft.DotNet.Scaffolding.Internal.CliHelpers;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
 using Microsoft.DotNet.Scaffolding.Roslyn;
+using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
@@ -168,9 +169,15 @@ internal class ValidateIdentityStep : ScaffoldStep
 
         if (BlazorScenario)
         {
-            var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(Project))!;
-            if (BlazorProjectHelper.IsClassicBlazorServer(projectDirectory,
-                _fileSystem.EnumerateFiles(projectDirectory, "*.cs", SearchOption.AllDirectories), _fileSystem.ReadAllText))
+            new MsBuildInitializer(_logger).Initialize();
+            var projectService = new MSBuildProjectService(Path.GetFullPath(Project));
+            if (!projectService.TryGetCSharpSources(out var sourceFiles, out var parseOptions, out var error))
+            {
+                _logger.LogError($"Unable to evaluate C# source files for '{Project}': {error}");
+                return null;
+            }
+
+            if (BlazorProjectHelper.IsClassicBlazorServer(sourceFiles, parseOptions, _fileSystem.ReadAllText))
             {
                 _logger.LogError(
                     "Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server hosting (AddServerSideBlazor/MapBlazorHub) is not supported. " +

@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.DotNet.Scaffolding.Shared;
@@ -184,8 +185,14 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         internal async Task<BlazorIdentityModel> ValidateAndBuild(BlazorIdentityCommandLineModel commandlineModel)
         {
-            if (BlazorProjectHelper.IsClassicBlazorServer(AppInfo.ApplicationBasePath,
-                FileSystem.EnumerateFiles(AppInfo.ApplicationBasePath, "*.cs", SearchOption.AllDirectories), FileSystem.ReadAllText))
+            var selectedProject = Workspace.CurrentSolution.Projects.FirstOrDefault(project =>
+                string.Equals(project.FilePath, ProjectContext.ProjectFullPath, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"Unable to find the selected project '{ProjectContext.ProjectFullPath}' in the workspace.");
+            var parseOptions = selectedProject.ParseOptions as CSharpParseOptions
+                ?? throw new InvalidOperationException($"Unable to determine C# parse options for '{ProjectContext.ProjectFullPath}'.");
+            if (BlazorProjectHelper.IsClassicBlazorServer(
+                selectedProject.Documents.Where(document => document.FilePath is not null).Select(document => document.FilePath),
+                parseOptions, FileSystem.ReadAllText))
             {
                 throw new InvalidOperationException(
                     "Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server hosting (AddServerSideBlazor/MapBlazorHub) is not supported. " +

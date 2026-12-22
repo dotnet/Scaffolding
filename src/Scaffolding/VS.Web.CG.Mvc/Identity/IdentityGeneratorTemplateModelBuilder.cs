@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.DotNet.Scaffolding.Shared.CodeModifier;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.VisualStudio.Web.CodeGeneration.DotNet;
@@ -154,6 +155,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             bool hasExistingLayout = DetermineSupportFileLocation(out string supportFileLocation, out string layout);
 
             string boostrapVersion = string.IsNullOrEmpty(_commandlineModel.BootstrapVersion) ? IdentityGenerator.DefaultBootstrapVersion : _commandlineModel.BootstrapVersion;
+            string projectDirectory = Path.GetDirectoryName(_projectContext.ProjectFullPath)
+                ?? throw new InvalidOperationException($"Unable to determine the project directory for '{_projectContext.ProjectFullPath}'.");
+            var varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
+                _workspace,
+                _projectContext.ProjectFullPath,
+                Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
 
             var templateModel = new IdentityGeneratorTemplateModel2()
             {
@@ -174,7 +181,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 HasExistingNonEmptyWwwRoot = HasExistingNonEmptyWwwRootDirectory,
                 BootstrapVersion = boostrapVersion,
                 IsRazorPagesProject = IsRazorPagesLayout(),
-                IsBlazorProject = IsBlazorProjectLayout()
+                IsBlazorProject = IsBlazorProjectLayout(),
+                PreferVarElsewhere = varPreferences.PreferVarElsewhere,
+                PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent
             };
 
             templateModel.ContentVersion = DetermineContentVersion(templateModel);

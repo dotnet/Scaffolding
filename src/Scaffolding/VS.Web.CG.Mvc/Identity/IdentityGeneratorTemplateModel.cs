@@ -24,6 +24,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
         public string SupportFileLocation { get; set; }
         public bool HasExistingNonEmptyWwwRoot { get; set; }
         public string AssetPathPrefix => HasExistingNonEmptyWwwRoot ? "~/Identity" : "~";
+        public bool PreferVarElsewhere { get; set; }
+        public bool PreferVarWhenTypeIsApparent { get; set; }
 
         public string GetAssetPath(string assetPath) => AssetPathPrefix + assetPath;
     }

@@ -117,20 +117,20 @@ public class RegisterModel : PageModel
         ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
         if (ModelState.IsValid)
         {
-            var user = CreateUser();
+            <#= Model.PreferVarElsewhere ? "var" : "global::" + (string.IsNullOrEmpty(Model.UserClassNamespace) ? string.Empty : Model.UserClassNamespace + ".") + Model.UserClassName #> user = CreateUser();
 
             await _userStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
             await _emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
-            var result = await _userManager.CreateAsync(user, Input.Password);
+            <#= Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityResult" #> result = await _userManager.CreateAsync(user, Input.Password);
 
             if (result.Succeeded)
             {
                 _logger.LogInformation("User created a new account with password.");
 
-                var userId = await _userManager.GetUserIdAsync(user);
-                var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+                <#= Model.PreferVarElsewhere ? "var" : "string" #> userId = await _userManager.GetUserIdAsync(user);
+                <#= Model.PreferVarElsewhere ? "var" : "string" #> code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                 code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                var callbackUrl = Url.Page(
+                <#= Model.PreferVarElsewhere ? "var" : "string" #> callbackUrl = Url.Page(
                     "/Account/ConfirmEmail",
                     pageHandler: null,
                     values: new { area = "Identity", userId = userId, code = code, returnUrl = returnUrl },
@@ -149,7 +149,7 @@ public class RegisterModel : PageModel
                     return LocalRedirect(returnUrl);
                 }
             }
-            foreach (var error in result.Errors)
+            foreach (<#= Model.PreferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError" #> error in result.Errors)
             {
                 ModelState.AddModelError(string.Empty, error.Description);
             }

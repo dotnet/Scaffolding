@@ -10,6 +10,7 @@ using Microsoft.DotNet.Scaffolding.Internal.CliHelpers;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
 using Microsoft.DotNet.Scaffolding.Roslyn;
+using Microsoft.DotNet.Scaffolding.Shared.CodeModifier;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
@@ -238,6 +239,18 @@ internal class ValidateIdentityStep : ScaffoldStep
         }
 
         var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
+        var workspace = await projectInfo.CodeService.GetWorkspaceAsync();
+        if (workspace is null)
+        {
+            _logger.LogError($"Unable to load the Roslyn workspace for '{projectInfo.ProjectPath}' to read its C# style preferences.");
+            return null;
+        }
+
+        var varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
+            workspace,
+            projectInfo.ProjectPath,
+            Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
+
         //find DbContext info or create properties for a new one.
         var dbContextClassName = settings.DataContext;
         DbContextInfo dbContextInfo = new();
@@ -320,6 +333,8 @@ internal class ValidateIdentityStep : ScaffoldStep
             IsRazorPages = isRazorPages,
             UsesInteractiveServer = usesInteractiveServer,
             UsesInteractiveWebAssembly = usesInteractiveWebAssembly,
+            PreferVarElsewhere = varPreferences.PreferVarElsewhere,
+            PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent,
             BlazorWebAssemblyClientProjectPath = webAssemblyClientProjectPath,
             BlazorRenderMode = blazorRenderMode
         };

@@ -17,8 +17,19 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
         {
         }
 
-        [SkippableFact]
-        public void TestIdentityGenerator()
+        [SkippableTheory]
+        [InlineData("4", false, false)]
+        [InlineData("4", false, true)]
+        [InlineData("4", true, false)]
+        [InlineData("4", true, true)]
+        [InlineData("5", false, false)]
+        [InlineData("5", false, true)]
+        [InlineData("5", true, false)]
+        [InlineData("5", true, true)]
+        public void TestIdentityGenerator(
+            string bootstrapVersion,
+            bool preferVarElsewhere,
+            bool preferVarWhenTypeIsApparent)
         {
             string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");
             Skip.If(string.IsNullOrEmpty(runSkippableTests));
@@ -29,7 +40,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                 TestProjectPath = Path.Combine(fileProvider.Root, "Root");
                 File.WriteAllText(
                     Path.Combine(TestProjectPath, ".editorconfig"),
-                    "root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = false:suggestion\n");
+                    $"root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = {preferVarElsewhere.ToString().ToLowerInvariant()}:suggestion\ncsharp_style_var_when_type_is_apparent = {preferVarWhenTypeIsApparent.ToString().ToLowerInvariant()}:suggestion\n");
                 var args = new string[]
                 {
                     "-p",
@@ -38,6 +49,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                     Configuration,
                     "identity",
                     "--generateLayout",
+                    "--bootstrapVersion",
+                    bootstrapVersion,
                     "-f"
                 };
 
@@ -45,7 +58,28 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
 
                 string registerModelPath = Path.Combine(TestProjectPath, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs");
                 string registerModelContent = File.ReadAllText(registerModelPath);
-                Assert.Contains("IdentityResult result = await _userManager.CreateAsync(user, Input.Password);", registerModelContent);
+                Assert.Contains(
+                    $"{(preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityResult")} result = await _userManager.CreateAsync(user, Input.Password);",
+                    registerModelContent);
+                string userType = bootstrapVersion == "4"
+                    ? preferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityUser"
+                    : preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityUser";
+                Assert.Contains($"{userType} user = ", registerModelContent);
+                Assert.Contains(
+                    $"{(preferVarElsewhere ? "var" : "string")} code = await _userManager.GenerateEmailConfirmationTokenAsync(user);",
+                    registerModelContent);
+                Assert.Contains(
+                    $"{(preferVarElsewhere ? "var" : "string")} callbackUrl = Url.Page(",
+                    registerModelContent);
+                if (bootstrapVersion == "5")
+                {
+                    Assert.Contains(
+                        $"{(preferVarElsewhere ? "var" : "string")} userId = await _userManager.GetUserIdAsync(user);",
+                        registerModelContent);
+                }
+                Assert.Contains(
+                    $"{(preferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError")} error in result.Errors",
+                    registerModelContent);
 
                 string layoutPath = Path.Combine(TestProjectPath, "Pages", "Shared", "_Layout.cshtml");
                 string layoutContent = File.ReadAllText(layoutPath);

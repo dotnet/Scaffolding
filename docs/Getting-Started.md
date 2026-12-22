@@ -66,8 +66,8 @@ When scaffolding an MVC controller with Entity Framework and views, `dotnet scaf
 
 - Blazor CRUD and Identity scaffolding restore existing project dependencies before loading
   the workspace for semantic analysis. Restore failures stop scaffolding; resolve the reported
-  SDK, feed, or package errors before retrying. Unresolved Blazor registrations are reported
-  as analysis errors rather than treated as missing interactivity. CRUD preserves existing
+  SDK, feed, or package errors before retrying. Unresolved Blazor service registrations and
+  endpoint mappings stop scaffolding rather than being treated as absent. CRUD preserves existing
   WebAssembly-only interactivity without adding Interactive Server registrations.
 
 - `.config` folders in the root of either the scaffolding project or the project you're scaffolding.

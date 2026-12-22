@@ -75,14 +75,33 @@ internal static class BlazorInteractivityAnalyzer
         var programRoot = programDocument is null ? null : await programDocument.GetSyntaxRootAsync();
         var blazorApisAvailable = semanticModel?.Compilation.GetTypeByMetadataName(BlazorCrudHelper.IRazorComponentsBuilderType) is not null;
 
-        // An unresolved registration is not an absent registration. Other errors (such as unavailable
-        // generated Razor component types) need not prevent analysis of these registrations.
-        var unresolvedRegistration = !blazorApisAvailable || programRoot is null ? null : programRoot.DescendantNodes().OfType<SimpleNameSyntax>()
-            .FirstOrDefault(name =>
-                name.Identifier.ValueText is BlazorCrudHelper.AddInteractiveServerComponentsMethod or BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod
-                    or BlazorCrudHelper.AddInteractiveServerRenderModeMethod or BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod &&
-                IsInvokedName(name) &&
-                semanticModel!.GetSymbolInfo(name).Symbol is null);
+        SimpleNameSyntax? unresolvedRegistration = null;
+        var mapsRazorComponents = false;
+        if (blazorApisAvailable && semanticModel is not null && programRoot is not null)
+        {
+            foreach (var name in programRoot.DescendantNodes().OfType<SimpleNameSyntax>())
+            {
+                var methodName = name.Identifier.ValueText;
+                if (methodName is not (BlazorCrudHelper.AddRazorComponentsMethod or BlazorCrudHelper.MapRazorComponentsMethod
+                    or BlazorCrudHelper.AddInteractiveServerComponentsMethod or BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod
+                    or BlazorCrudHelper.AddInteractiveServerRenderModeMethod or BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod) ||
+                    !IsInvokedName(name))
+                {
+                    continue;
+                }
+
+                var symbolInfo = semanticModel.GetSymbolInfo(name);
+                if (methodName == BlazorCrudHelper.MapRazorComponentsMethod && IsRazorComponentMapping(name, symbolInfo, semanticModel))
+                {
+                    mapsRazorComponents = true;
+                }
+                else if (symbolInfo.Symbol is null)
+                {
+                    unresolvedRegistration = name;
+                    break;
+                }
+            }
+        }
 
         if (allowSyntaxFallback && programRoot is not null && (!blazorApisAvailable || unresolvedRegistration is not null))
         {
@@ -109,41 +128,24 @@ internal static class BlazorInteractivityAnalyzer
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddRazorComponentsMethod, BlazorCrudHelper.IServiceCollectionType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveServerComponentsMethod, BlazorCrudHelper.IRazorComponentsBuilderType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod, BlazorCrudHelper.IRazorComponentsBuilderType),
-            HasRazorComponentMapping(programRoot, semanticModel),
+            mapsRazorComponents,
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveServerRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType));
         return (interactivity, null);
     }
 
-    private static bool HasRazorComponentMapping(SyntaxNode root, SemanticModel semanticModel)
+    private static bool IsRazorComponentMapping(SimpleNameSyntax name, SymbolInfo symbolInfo, SemanticModel semanticModel)
     {
-        foreach (var name in root.DescendantNodes().OfType<GenericNameSyntax>())
+        if (symbolInfo.Symbol is { } symbol)
         {
-            if (name.Identifier.ValueText != BlazorCrudHelper.MapRazorComponentsMethod ||
-                name.TypeArgumentList.Arguments is not [var componentType] ||
-                !IsInvokedName(name))
-            {
-                continue;
-            }
-
-            var symbolInfo = semanticModel.GetSymbolInfo(name);
-            if (symbolInfo.Symbol is { } symbol)
-            {
-                if (IsFrameworkEndpointMapping(symbol))
-                {
-                    return true;
-                }
-            }
-            // The Razor-generated App type may be missing, even when the framework method is available.
-            else if (symbolInfo.CandidateSymbols is [var candidate] &&
-                IsFrameworkEndpointMapping(candidate) &&
-                semanticModel.GetTypeInfo(componentType).Type is IErrorTypeSymbol)
-            {
-                return true;
-            }
+            return IsFrameworkEndpointMapping(symbol);
         }
 
-        return false;
+        // The Razor-generated App type may be missing, even when the framework method is available.
+        return symbolInfo.CandidateSymbols is [var candidate] &&
+            IsFrameworkEndpointMapping(candidate) &&
+            name is GenericNameSyntax { TypeArgumentList.Arguments: [var componentType] } &&
+            semanticModel.GetTypeInfo(componentType).Type is IErrorTypeSymbol;
     }
 
     private static bool IsFrameworkEndpointMapping(ISymbol symbol)

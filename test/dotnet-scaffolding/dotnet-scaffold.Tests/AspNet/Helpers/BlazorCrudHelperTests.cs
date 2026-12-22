@@ -14,28 +14,40 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Helpers;
 
 public class BlazorCrudHelperTests
 {
-    [Fact]
-    public async Task GetBlazorCrudCodeChangesAsync_DoesNotTreatUnresolvedWebAssemblyAsAbsent()
+    [Theory]
+    [InlineData("services.AddRazorComponents().AddInteractiveWebAssemblyComponents();", "AddInteractiveWebAssemblyComponents")]
+    [InlineData("new object().AddRazorComponents();", "AddRazorComponents")]
+    [InlineData("new object().MapRazorComponents<App>();", "MapRazorComponents<App>")]
+    [InlineData("app.MapRazorComponents<TestApp>(); new object().MapRazorComponents<App>();", "MapRazorComponents<App>")]
+    public async Task GetBlazorCrudCodeChangesAsync_DoesNotTreatUnresolvedRegistrationsAsAbsent(string invocation, string registration)
     {
         using var workspace = new AdhocWorkspace();
-        var document = CreateProgramDocument(workspace, """
+        var document = CreateProgramDocument(workspace, $$"""
+            using Microsoft.AspNetCore.Builder;
+            using Microsoft.AspNetCore.Routing;
             using Microsoft.Extensions.DependencyInjection;
+
             class Program
             {
-                void Configure(IServiceCollection services)
-                    => services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
+                void Configure(IServiceCollection services, IEndpointRouteBuilder app)
+                {
+                    {{invocation}}
+                }
             }
+
+            class TestApp { }
             """);
 
         var (changes, error) = await BlazorCrudHelper.GetBlazorCrudCodeChangesAsync(document, null, "TestProject.csproj");
 
         Assert.Null(changes);
-        Assert.Contains("Unable to resolve Blazor registration", error);
+        Assert.Contains($"Unable to resolve Blazor registration '{registration}'", error);
     }
 
     [Theory]
+    [InlineData("", true)]
     [InlineData("MapRazorComponents();", true)]
-    [InlineData("MapRazorComponents<App>();", true)]
+    [InlineData("MapRazorComponents<TestApp>();", true)]
     [InlineData("app.MapRazorComponents<TestApp>();", false)]
     [InlineData("app.MapRazorComponents<App>();", false)]
     public async Task GetBlazorCrudCodeChangesAsync_RequiresFrameworkEndpointMapping(string invocation, bool needsMapping)

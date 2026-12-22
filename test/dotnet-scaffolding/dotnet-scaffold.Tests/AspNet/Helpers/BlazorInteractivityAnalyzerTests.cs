@@ -27,9 +27,18 @@ public class BlazorInteractivityAnalyzerTests
             }
         }
 
+        namespace Microsoft.AspNetCore.Routing
+        {
+            public interface IEndpointRouteBuilder { }
+        }
+
         namespace Microsoft.AspNetCore.Builder
         {
             public sealed class RazorComponentsEndpointConventionBuilder { }
+            public static class RazorComponentsEndpointRouteBuilderExtensions
+            {
+                public static RazorComponentsEndpointConventionBuilder MapRazorComponents<T>(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder app) => null!;
+            }
             public static class ServerRazorComponentsEndpointConventionBuilderExtensions
             {
                 public static RazorComponentsEndpointConventionBuilder AddInteractiveServerRenderMode(this RazorComponentsEndpointConventionBuilder builder) => builder;
@@ -37,22 +46,23 @@ public class BlazorInteractivityAnalyzerTests
         }
         """;
 
-    // A Blazor Web App's Program.cs whose registrations all resolve. The mapped endpoints are passed in so that the chained
-    // render mode binds to the framework API; '{0}' is replaced with the endpoint render mode chain.
+    // '{0}' is replaced with the endpoint render mode chain.
     private const string ServerProgramFormat = """
         using Microsoft.AspNetCore.Builder;
+        using Microsoft.AspNetCore.Routing;
         using Microsoft.Extensions.DependencyInjection;
 
         static class Program
         {{
-            static void Configure(IServiceCollection services, dynamic app, RazorComponentsEndpointConventionBuilder endpoints)
+            static void Configure(IServiceCollection services, IEndpointRouteBuilder app)
             {{
                 services.AddRazorComponents()
                     .AddInteractiveServerComponents();
-                app.MapRazorComponents();
-                endpoints{0};
+                app.MapRazorComponents<ProgramComponent>(){0};
             }}
         }}
+
+        class ProgramComponent {{ }}
         """;
 
     private const string WebAssemblyProgram = """
@@ -149,6 +159,21 @@ public class BlazorInteractivityAnalyzerTests
 
         Assert.Null(interactivity);
         Assert.Contains("Unable to resolve Blazor registration 'AddInteractiveWebAssemblyComponents'", error);
+    }
+
+    [Theory]
+    [InlineData("AddRazorComponents()", false)]
+    [InlineData("MapRazorComponents<App>()", true)]
+    public async Task AnalyzeAsync_WithSyntaxFallback_CountsUnresolvedRazorRegistrationAsPresent(string invocation, bool mapsComponents)
+    {
+        var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(
+            CreateProgramDocument($"class Program {{ void Configure() => new object().{invocation}; }}", FrameworkApis),
+            "Program.cs", "TestProject.csproj", allowSyntaxFallback: true);
+
+        Assert.Null(error);
+        Assert.NotNull(interactivity);
+        Assert.Equal(!mapsComponents, interactivity.UsesRazorComponents);
+        Assert.Equal(mapsComponents, interactivity.MapsRazorComponents);
     }
 
     [Theory]

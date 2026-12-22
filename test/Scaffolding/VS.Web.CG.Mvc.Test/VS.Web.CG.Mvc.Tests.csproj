@@ -17,6 +17,13 @@
     <ProjectReference Include="$(RepoRoot)src\Shared\Microsoft.DotNet.Scaffolding.Shared\Microsoft.DotNet.Scaffolding.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\RazorPageGenerator\Bootstrap4\*PageModel.cshtml"
+                      LogicalName="RazorPageTemplates.Bootstrap4.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Mvc\Templates\RazorPageGenerator\Bootstrap5\*PageModel.cshtml"
+                      LogicalName="RazorPageTemplates.Bootstrap5.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="Microsoft.Build.Runtime" />
     <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
     <PackageReference Include="Microsoft.Extensions.FileProviders.Physical" />

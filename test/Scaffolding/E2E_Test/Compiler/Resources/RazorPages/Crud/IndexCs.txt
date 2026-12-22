@@ -19,7 +19,7 @@ namespace TestProject
             _context = context;
         }
 
-        public IList<Car> Car { get;set; }
+        public IList<global::Library1.Models.Car> Car { get;set; }
 
         public async Task OnGetAsync()
         {

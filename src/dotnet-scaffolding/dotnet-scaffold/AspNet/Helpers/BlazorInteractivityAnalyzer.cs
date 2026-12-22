@@ -106,7 +106,8 @@ internal static class BlazorInteractivityAnalyzer
         {
             async Task<bool> HasRegistration(string methodName, string receiverType)
             {
-                if (await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument!, methodName, receiverType))
+                if (methodName != BlazorCrudHelper.MapRazorComponentsMethod &&
+                    await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument!, methodName, receiverType))
                 {
                     return true;
                 }

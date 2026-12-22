@@ -22,6 +22,29 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.CommandLine;
 public class ScaffoldRunnerExitCodeTests
 {
     [Fact]
+    public async Task CommandAction_ForwardsCancellationToStepsAndSkipsLaterSteps()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var cancellingStep = new CancellingStep(cancellation);
+        var recordingStep = new RecordingStep();
+        var builder = Host.CreateScaffoldBuilder();
+        builder.Services.AddSingleton(cancellingStep);
+        builder.Services.AddSingleton(recordingStep);
+        builder.AddScaffolder(ScaffolderCatagory.AspNet, "cancel-test")
+            .WithStep<CancellingStep>()
+            .WithStep<RecordingStep>();
+        var runner = Assert.IsType<ScaffoldRunner>(builder.Build());
+        using var services = Assert.IsType<ServiceProvider>(builder.ServiceProvider);
+
+        await runner.RootCommand!.Parse(["aspnet", "cancel-test"])
+            .InvokeAsync(cancellationToken: cancellation.Token);
+
+        Assert.True(cancellingStep.ObservedToken.CanBeCanceled);
+        Assert.True(cancellingStep.ObservedToken.IsCancellationRequested);
+        Assert.Equal(0, recordingStep.ExecutionCount);
+    }
+
+    [Fact]
     public async Task RunAsync_PackageAddFailure_ReturnsNonzero()
     {
         var builder = Host.CreateScaffoldBuilder();
@@ -118,6 +141,19 @@ public class ScaffoldRunnerExitCodeTests
             {
                 Directory.Delete(outputDir, recursive: true);
             }
+        }
+    }
+
+    private sealed class CancellingStep(CancellationTokenSource cancellation) : ScaffoldStep
+    {
+        public CancellationToken ObservedToken { get; private set; }
+
+        public override Task<bool> ExecuteAsync(ScaffolderContext context, CancellationToken cancellationToken = default)
+        {
+            ObservedToken = cancellationToken;
+            cancellation.Cancel();
+            cancellationToken.ThrowIfCancellationRequested();
+            return Task.FromResult(true);
         }
     }
 

@@ -181,6 +181,11 @@ public class BlazorInteractivityAnalyzerTests
     {
         const string program = """
             using Microsoft.Extensions.DependencyInjection;
+            using Microsoft.AspNetCore.Routing;
+            static class CustomExtensions
+            {
+                public static void MapRazorComponents<T>(this IEndpointRouteBuilder app) { }
+            }
             class CustomBuilder
             {
                 public void AddInteractiveServerComponents() { }
@@ -188,11 +193,12 @@ public class BlazorInteractivityAnalyzerTests
             }
             class Program
             {
-                void Configure(IServiceCollection services, CustomBuilder custom)
+                void Configure(IServiceCollection services, CustomBuilder custom, IEndpointRouteBuilder app)
                 {
                     services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
                     custom.AddInteractiveServerComponents();
                     custom.MapRazorComponents<Program>();
+                    app.MapRazorComponents<Program>();
                 }
             }
             """;

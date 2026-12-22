@@ -60,16 +60,22 @@ public class Scaffolder : IScaffolder
     }
 
     /// <inheritdoc/>
-    public async Task<bool> ExecuteAsync(ScaffolderContext context)
+    public Task<bool> ExecuteAsync(ScaffolderContext context)
+        => ExecuteAsync(context, CancellationToken.None);
+
+    /// <inheritdoc/>
+    public async Task<bool> ExecuteAsync(ScaffolderContext context, CancellationToken cancellationToken)
     {
         for (int stepIndex = 0; stepIndex < _steps.Count; stepIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var step = _steps[stepIndex];
             var preparer = _preparers[stepIndex];
             preparer.RunPreExecute(step, context);
             if (!step.SkipStep)
             {
-                var stepResult = await step.ExecuteAsync(context);
+                var stepResult = await step.ExecuteAsync(context, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!stepResult && !step.ContinueOnError)
                 {
                     _logger.LogError("Scaffolding '{ScaffolderName}' failed at step '{StepName}'. The project or external resources may have been partially modified.", Name, step.GetType().Name);

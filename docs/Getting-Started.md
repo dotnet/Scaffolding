@@ -69,6 +69,8 @@ When scaffolding an MVC controller with Entity Framework and views, `dotnet scaf
   SDK, feed, or package errors before retrying. Unresolved Blazor service registrations and
   endpoint mappings stop scaffolding rather than being treated as absent. CRUD preserves existing
   WebAssembly-only interactivity without adding Interactive Server registrations.
+  CRUD's upfront restore observes the validation step's cancellation token and terminates
+  the restore subprocess tree when cancellation is requested.
 
 - `.config` folders in the root of either the scaffolding project or the project you're scaffolding.
 - **Missing or overlapping SDK versions**:

@@ -92,7 +92,7 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
 
         //initialize MinimalApiModel
         _logger.LogInformation("Initializing scaffolding model...");
-        var blazorCrudModel = await GetBlazorCrudModelAsync(context, blazorCrudSettings);
+        var blazorCrudModel = await GetBlazorCrudModelAsync(context, blazorCrudSettings, cancellationToken);
         if (blazorCrudModel is null)
         {
             _logger.LogError("An error occurred.");
@@ -207,15 +207,18 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
     /// </summary>
     /// <param name="context">The scaffolder context.</param>
     /// <param name="settings">The CRUD settings containing user input.</param>
+    /// <param name="cancellationToken">Cancellation token for project preparation.</param>
     /// <returns>A task representing the asynchronous operation, with a result containing the BlazorCrudModel, or null if initialization fails.</returns>
-    private async Task<BlazorCrudModel?> GetBlazorCrudModelAsync(ScaffolderContext context, CrudSettings settings)
+    private async Task<BlazorCrudModel?> GetBlazorCrudModelAsync(ScaffolderContext context, CrudSettings settings, CancellationToken cancellationToken)
     {
         // CodeService caches its workspace, so restore before any semantic queries load it.
         var projectPath = Path.GetFullPath(settings.Project);
         _logger.LogInformation("Restoring project dependencies for Blazor CRUD analysis...");
         var runner = DotnetCliRunner.CreateDotNet("restore", [projectPath, "--disable-build-servers"]);
         runner._psi.WorkingDirectory = Path.GetDirectoryName(projectPath);
-        if (runner.ExecuteAndCaptureOutput(out var output, out var error) != 0)
+        var (exitCode, output, error) = await runner.ExecuteAndCaptureOutputAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (exitCode != 0)
         {
             _logger.LogError(
                 $"Unable to restore '{settings.Project}' for Blazor CRUD analysis. Run 'dotnet restore \"{projectPath}\"' and resolve the errors before scaffolding.\n{output}\n{error}");

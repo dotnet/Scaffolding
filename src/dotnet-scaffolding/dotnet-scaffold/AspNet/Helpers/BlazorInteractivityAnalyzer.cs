@@ -63,11 +63,10 @@ internal static class BlazorInteractivityAnalyzer
     /// <param name="programPath">The Program.cs path, for diagnostics.</param>
     /// <param name="projectPath">The project path, for diagnostics.</param>
     /// <param name="allowSyntaxFallback">
-    /// When the semantic model cannot resolve the Blazor registrations, match the invoked Blazor method names in
-    /// Program.cs instead of failing. This covers projects that have not been restored: the framework reference pack may
+    /// When the semantic model cannot resolve a Blazor registration, match its name on a plausible Blazor receiver
+    /// instead of failing, preserving semantic results for calls that bind. This covers unrestored projects: the framework reference pack may
     /// be missing, and registrations from packages (such as 'AddInteractiveWebAssemblyComponents()' from
-    /// Microsoft.AspNetCore.Components.WebAssembly.Server) do not resolve until the packages are restored. The names are
-    /// specific to the Blazor APIs, so an unresolved registration still counts as present and is never duplicated.
+    /// Microsoft.AspNetCore.Components.WebAssembly.Server) do not resolve until the packages are restored.
     /// </param>
     internal static async Task<(BlazorInteractivity? Interactivity, string? Error)> AnalyzeAsync(Document? programDocument, string programPath, string? projectPath, bool allowSyntaxFallback = false)
     {
@@ -103,15 +102,66 @@ internal static class BlazorInteractivityAnalyzer
             }
         }
 
-        if (allowSyntaxFallback && programRoot is not null && (!blazorApisAvailable || unresolvedRegistration is not null))
+        if (allowSyntaxFallback && programRoot is not null && semanticModel is not null && (!blazorApisAvailable || unresolvedRegistration is not null))
         {
+            async Task<bool> HasRegistration(string methodName, string receiverType)
+            {
+                if (await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument!, methodName, receiverType))
+                {
+                    return true;
+                }
+
+                return programRoot.DescendantNodes().OfType<SimpleNameSyntax>().Any(name =>
+                    name.Identifier.ValueText == methodName && IsInvokedName(name) &&
+                    (methodName == BlazorCrudHelper.MapRazorComponentsMethod && IsRazorComponentMapping(name, semanticModel.GetSymbolInfo(name), semanticModel) ||
+                     semanticModel.GetSymbolInfo(name).Symbol is null && HasPlausibleReceiver(name, receiverType, semanticModel)));
+            }
+
             return (new BlazorInteractivity(
-                IsInvoked(programRoot, BlazorCrudHelper.AddRazorComponentsMethod),
-                IsInvoked(programRoot, BlazorCrudHelper.AddInteractiveServerComponentsMethod),
-                IsInvoked(programRoot, BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod),
-                IsInvoked(programRoot, BlazorCrudHelper.MapRazorComponentsMethod),
-                IsInvoked(programRoot, BlazorCrudHelper.AddInteractiveServerRenderModeMethod),
-                IsInvoked(programRoot, BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod)), null);
+                await HasRegistration(BlazorCrudHelper.AddRazorComponentsMethod, BlazorCrudHelper.IServiceCollectionType),
+                await HasRegistration(BlazorCrudHelper.AddInteractiveServerComponentsMethod, BlazorCrudHelper.IRazorComponentsBuilderType),
+                await HasRegistration(BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod, BlazorCrudHelper.IRazorComponentsBuilderType),
+                await HasRegistration(BlazorCrudHelper.MapRazorComponentsMethod, BlazorCrudHelper.IEndpointRouteBuilderContainingType),
+                await HasRegistration(BlazorCrudHelper.AddInteractiveServerRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType),
+                await HasRegistration(BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType)), null);
+        }
+
+        static bool HasPlausibleReceiver(SimpleNameSyntax name, string expectedType, SemanticModel semanticModel)
+        {
+            if (name.Parent is not MemberAccessExpressionSyntax access)
+            {
+                return false;
+            }
+
+            var type = semanticModel.GetTypeInfo(access.Expression).Type;
+            if (type?.ToDisplayString() == expectedType ||
+                type?.AllInterfaces.Any(@interface => @interface.ToDisplayString() == expectedType) == true)
+            {
+                return true;
+            }
+
+            if (type is not null && type.TypeKind is not (TypeKind.Error or TypeKind.Dynamic))
+            {
+                return false;
+            }
+
+            return access.Expression switch
+            {
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText is "services" or "app",
+                MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Services",
+                InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax parent } =>
+                    parent.Name.Identifier.ValueText switch
+                    {
+                        BlazorCrudHelper.AddRazorComponentsMethod => HasPlausibleReceiver(parent.Name, BlazorCrudHelper.IServiceCollectionType, semanticModel),
+                        BlazorCrudHelper.MapRazorComponentsMethod => HasPlausibleReceiver(parent.Name, BlazorCrudHelper.IEndpointRouteBuilderContainingType, semanticModel),
+                        BlazorCrudHelper.AddInteractiveServerComponentsMethod or BlazorCrudHelper.AddInteractiveWebAssemblyComponentsMethod =>
+                            HasPlausibleReceiver(parent.Name, BlazorCrudHelper.IRazorComponentsBuilderType, semanticModel),
+                        BlazorCrudHelper.AddInteractiveServerRenderModeMethod or BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod =>
+                            HasPlausibleReceiver(parent.Name, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType, semanticModel),
+                        _ => false
+                    },
+                _ => false
+            };
         }
 
         if (programDocument is null || semanticModel is null || programRoot is null || !blazorApisAvailable)

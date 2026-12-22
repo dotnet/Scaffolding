@@ -162,9 +162,9 @@ public class BlazorInteractivityAnalyzerTests
     }
 
     [Theory]
-    [InlineData("AddRazorComponents()", false)]
-    [InlineData("MapRazorComponents<App>()", true)]
-    public async Task AnalyzeAsync_WithSyntaxFallback_CountsUnresolvedRazorRegistrationAsPresent(string invocation, bool mapsComponents)
+    [InlineData("AddRazorComponents()")]
+    [InlineData("MapRazorComponents<App>()")]
+    public async Task AnalyzeAsync_WithSyntaxFallback_RejectsUnrelatedReceiver(string invocation)
     {
         var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(
             CreateProgramDocument($"class Program {{ void Configure() => new object().{invocation}; }}", FrameworkApis),
@@ -172,8 +172,39 @@ public class BlazorInteractivityAnalyzerTests
 
         Assert.Null(error);
         Assert.NotNull(interactivity);
-        Assert.Equal(!mapsComponents, interactivity.UsesRazorComponents);
-        Assert.Equal(mapsComponents, interactivity.MapsRazorComponents);
+        Assert.False(interactivity.UsesRazorComponents);
+        Assert.False(interactivity.MapsRazorComponents);
+    }
+
+    [Fact]
+    public async Task AnalyzeAsync_WithSyntaxFallback_PreservesResolvedUnrelatedMethods()
+    {
+        const string program = """
+            using Microsoft.Extensions.DependencyInjection;
+            class CustomBuilder
+            {
+                public void AddInteractiveServerComponents() { }
+                public void MapRazorComponents<T>() { }
+            }
+            class Program
+            {
+                void Configure(IServiceCollection services, CustomBuilder custom)
+                {
+                    services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
+                    custom.AddInteractiveServerComponents();
+                    custom.MapRazorComponents<Program>();
+                }
+            }
+            """;
+        var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(
+            CreateProgramDocument(program, FrameworkApis), "Program.cs", "TestProject.csproj", allowSyntaxFallback: true);
+
+        Assert.Null(error);
+        Assert.NotNull(interactivity);
+        Assert.True(interactivity.UsesRazorComponents);
+        Assert.True(interactivity.UsesInteractiveWebAssembly);
+        Assert.False(interactivity.UsesInteractiveServer);
+        Assert.False(interactivity.MapsRazorComponents);
     }
 
     [Theory]

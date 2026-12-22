@@ -461,7 +461,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             Logger.LogMessage($"Modified {programDocument.Name}.\n");
         }
 
-        private void ExecuteTemplates(BlazorIdentityModel templateModel)
+        internal void ExecuteTemplates(BlazorIdentityModel templateModel)
         {
             TemplateInvoker templateInvoker = new TemplateInvoker();
             var dictParams = new Dictionary<string, object>()

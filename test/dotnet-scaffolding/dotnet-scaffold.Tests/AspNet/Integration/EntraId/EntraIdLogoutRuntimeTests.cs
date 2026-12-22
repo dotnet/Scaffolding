@@ -225,11 +225,13 @@ public class EntraIdLogoutRuntimeTests
         static async Task WriteAddressFileWithRetriesAsync(string addressFilePath, string value)
         {
             const int maxAttempts = 5;
+            string temporaryAddressFilePath = $"{addressFilePath}.tmp";
             for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
                 try
                 {
-                    await File.WriteAllTextAsync(addressFilePath, value);
+                    await File.WriteAllTextAsync(temporaryAddressFilePath, value);
+                    File.Move(temporaryAddressFilePath, addressFilePath);
                     return;
                 }
                 catch (IOException) when (attempt < maxAttempts)
@@ -237,8 +239,6 @@ public class EntraIdLogoutRuntimeTests
                     await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt));
                 }
             }
-
-            await File.WriteAllTextAsync(addressFilePath, value);
         }
 
         public sealed class OpenIdConnectSignOutState

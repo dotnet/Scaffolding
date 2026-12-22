@@ -1,4 +1,4 @@
-﻿@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase
+@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase
 @using System.Collections.Generic;
 @using System.Linq;
 using System;
@@ -46,7 +46,7 @@ namespace @Model.ControllerNamespace
     var primaryKeyShortTypeName = Model.ModelMetadata.PrimaryKeys[0].ShortTypeName;
     var primaryKeyType = Model.ModelMetadata.PrimaryKeys[0].TypeName;
     var primaryKeyNullableTypeName = GetNullableTypeName(primaryKeyType, primaryKeyShortTypeName);
-    var lambdaVar = Model.ModelVariable[0];
+    var lambdaVar = Model.ModelVariable.TrimStart('@')[0];
     var relatedProperties = new Dictionary<string, dynamic>();
     foreach (var nav in Model.ModelMetadata.Navigations)
     {

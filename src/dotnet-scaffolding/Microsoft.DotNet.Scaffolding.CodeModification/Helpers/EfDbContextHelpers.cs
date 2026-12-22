@@ -9,7 +9,10 @@ public static class EfDbContextHelpers
     /// <summary>
     /// Given a model class' ISymbol, initialize an EfModelProperties object.
     /// </summary>
-    public static EfModelProperties? GetModelProperties(ISymbol modelSymbol)
+    public static EfModelProperties? GetModelProperties(ISymbol modelSymbol) =>
+        GetModelProperties(modelSymbol, null);
+
+    public static EfModelProperties? GetModelProperties(ISymbol modelSymbol, SymbolDisplayFormat? primaryKeyTypeFormat)
     {
         if (modelSymbol is INamedTypeSymbol namedTypeSymbol)
         {
@@ -31,10 +34,8 @@ public static class EfDbContextHelpers
                 EfModelProperties efModelProperties = new()
                 {
                     PrimaryKeyName = primaryKey.Name,
-                    //using the same type name for both short and long type name.
-                    //unwanted values for base types ('Int32' instead of 'int')
                     PrimaryKeyShortTypeName = primaryKey.Type.ToDisplayString(),
-                    PrimaryKeyTypeName = primaryKey.Type.ToDisplayString(),
+                    PrimaryKeyTypeName = primaryKey.Type.ToDisplayString(primaryKeyTypeFormat),
                     AllModelProperties = propertySymbols
                 };
 

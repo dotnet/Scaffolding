@@ -12,7 +12,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared.CodeModifier;
 
 public static class CSharpCodeStyleHelper
 {
-    public static (bool PreferVarElsewhere, bool PreferVarWhenTypeIsApparent) GetVarPreferences(
+    public static (bool PreferVarElsewhere, bool PreferVarWhenTypeIsApparent, bool PreferVarForBuiltInTypes) GetVarPreferences(
         Workspace workspace,
         string projectPath,
         string generatedFilePath)
@@ -36,7 +36,8 @@ public static class CSharpCodeStyleHelper
             CSharpSyntaxTree.ParseText(string.Empty, path: fullGeneratedFilePath));
         return (
             GetBooleanPreference(options, "csharp_style_var_elsewhere"),
-            GetBooleanPreference(options, "csharp_style_var_when_type_is_apparent"));
+            GetBooleanPreference(options, "csharp_style_var_when_type_is_apparent"),
+            GetBooleanPreference(options, "csharp_style_var_for_built_in_types"));
     }
 
     private static bool GetBooleanPreference(AnalyzerConfigOptions options, string key)

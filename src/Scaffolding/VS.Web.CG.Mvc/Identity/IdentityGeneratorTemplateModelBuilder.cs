@@ -183,7 +183,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 IsRazorPagesProject = IsRazorPagesLayout(),
                 IsBlazorProject = IsBlazorProjectLayout(),
                 PreferVarElsewhere = varPreferences.PreferVarElsewhere,
-                PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent
+                PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent,
+                PreferVarForBuiltInTypes = varPreferences.PreferVarForBuiltInTypes
             };
 
             templateModel.ContentVersion = DetermineContentVersion(templateModel);

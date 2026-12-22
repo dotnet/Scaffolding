@@ -99,9 +99,9 @@ namespace @thisNamespace
                 {
                     _logger.LogInformation("User created a new account with password.");
 
-                    @(Model.PreferVarElsewhere ? "var" : "string") code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+                    @(Model.PreferVarForBuiltInTypes ? "var" : "string") code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                     code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                    @(Model.PreferVarElsewhere ? "var" : "string") callbackUrl = Url.Page(
+                    @(Model.PreferVarForBuiltInTypes ? "var" : "string") callbackUrl = Url.Page(
                         "/Account/ConfirmEmail",
                         pageHandler: null,
                         values: new { area = "Identity", userId = user.Id, code = code, returnUrl = returnUrl },
@@ -120,7 +120,7 @@ namespace @thisNamespace
                         return LocalRedirect(returnUrl);
                     }
                 }
-                foreach (@(Model.PreferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError") error in result.Errors)
+                foreach (@(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError") error in result.Errors)
                 {
                     ModelState.AddModelError(string.Empty, error.Description);
                 }

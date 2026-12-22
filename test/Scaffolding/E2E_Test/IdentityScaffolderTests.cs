@@ -18,18 +18,21 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
         }
 
         [SkippableTheory]
-        [InlineData("4", false, false)]
-        [InlineData("4", false, true)]
-        [InlineData("4", true, false)]
-        [InlineData("4", true, true)]
-        [InlineData("5", false, false)]
-        [InlineData("5", false, true)]
-        [InlineData("5", true, false)]
-        [InlineData("5", true, true)]
+        [InlineData("4", false, false, false)]
+        [InlineData("4", false, false, true)]
+        [InlineData("4", false, true, false)]
+        [InlineData("4", true, false, false)]
+        [InlineData("4", true, true, false)]
+        [InlineData("5", false, false, false)]
+        [InlineData("5", false, false, true)]
+        [InlineData("5", false, true, false)]
+        [InlineData("5", true, false, false)]
+        [InlineData("5", true, true, false)]
         public void TestIdentityGenerator(
             string bootstrapVersion,
             bool preferVarElsewhere,
-            bool preferVarWhenTypeIsApparent)
+            bool preferVarWhenTypeIsApparent,
+            bool preferVarForBuiltInTypes)
         {
             string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");
             Skip.If(string.IsNullOrEmpty(runSkippableTests));
@@ -40,7 +43,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                 TestProjectPath = Path.Combine(fileProvider.Root, "Root");
                 File.WriteAllText(
                     Path.Combine(TestProjectPath, ".editorconfig"),
-                    $"root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = {preferVarElsewhere.ToString().ToLowerInvariant()}:suggestion\ncsharp_style_var_when_type_is_apparent = {preferVarWhenTypeIsApparent.ToString().ToLowerInvariant()}:suggestion\n");
+                    $"root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = {preferVarElsewhere.ToString().ToLowerInvariant()}:suggestion\ncsharp_style_var_when_type_is_apparent = {preferVarWhenTypeIsApparent.ToString().ToLowerInvariant()}:suggestion\ncsharp_style_var_for_built_in_types = {preferVarForBuiltInTypes.ToString().ToLowerInvariant()}:suggestion\n");
                 var args = new string[]
                 {
                     "-p",
@@ -66,19 +69,19 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                     : preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityUser";
                 Assert.Contains($"{userType} user = ", registerModelContent);
                 Assert.Contains(
-                    $"{(preferVarElsewhere ? "var" : "string")} code = await _userManager.GenerateEmailConfirmationTokenAsync(user);",
+                    $"{(preferVarForBuiltInTypes ? "var" : "string")} code = await _userManager.GenerateEmailConfirmationTokenAsync(user);",
                     registerModelContent);
                 Assert.Contains(
-                    $"{(preferVarElsewhere ? "var" : "string")} callbackUrl = Url.Page(",
+                    $"{(preferVarForBuiltInTypes ? "var" : "string")} callbackUrl = Url.Page(",
                     registerModelContent);
                 if (bootstrapVersion == "5")
                 {
                     Assert.Contains(
-                        $"{(preferVarElsewhere ? "var" : "string")} userId = await _userManager.GetUserIdAsync(user);",
+                        $"{(preferVarForBuiltInTypes ? "var" : "string")} userId = await _userManager.GetUserIdAsync(user);",
                         registerModelContent);
                 }
                 Assert.Contains(
-                    $"{(preferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError")} error in result.Errors",
+                    $"{(preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError")} error in result.Errors",
                     registerModelContent);
 
                 string layoutPath = Path.Combine(TestProjectPath, "Pages", "Shared", "_Layout.cshtml");

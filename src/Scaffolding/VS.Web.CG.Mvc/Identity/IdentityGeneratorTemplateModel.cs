@@ -26,6 +26,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
         public string AssetPathPrefix => HasExistingNonEmptyWwwRoot ? "~/Identity" : "~";
         public bool PreferVarElsewhere { get; set; }
         public bool PreferVarWhenTypeIsApparent { get; set; }
+        public bool PreferVarForBuiltInTypes { get; set; }
 
         public string GetAssetPath(string assetPath) => AssetPathPrefix + assetPath;
     }

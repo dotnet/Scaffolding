@@ -48,6 +48,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                 .OnErrorLine(l => Output.WriteLine(l))
                 .Execute()
                 .ExitCode;
+
+            Assert.Equal(0, exitCode);
         }
 
         protected void VerifyFileAndContent(string generatedFilePath, string baselineFile)

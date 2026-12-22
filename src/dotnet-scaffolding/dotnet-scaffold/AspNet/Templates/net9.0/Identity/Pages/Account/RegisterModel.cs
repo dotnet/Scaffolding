@@ -117,13 +117,13 @@ using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityResult"));
             this.Write(" result = await _userManager.CreateAsync(user, Input.Password);\r\n\r\n            if (result.Succeeded)\r\n            {\r\n                _logger." +
                     "LogInformation(\"User created a new account with password.\");\r\n\r\n                ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "string"));
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarForBuiltInTypes ? "var" : "string"));
             this.Write(" userId = await _userManager.GetUserIdAsync(user);\r\n                ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "string"));
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarForBuiltInTypes ? "var" : "string"));
             this.Write(" code = await _userManager.GenerateEmailConfirmationTokenAsync(user);\r\n               " +
                     " code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));\r\n            " +
                     "    ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "string"));
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarForBuiltInTypes ? "var" : "string"));
             this.Write(" callbackUrl = Url.Page(\r\n                    \"/Account/ConfirmEmail\",\r\n " +
                     "                   pageHandler: null,\r\n                    values: new { area = " +
                     "                   \"Identity\", userId = userId, code = code, returnUrl = returnUrl },\r\n            " +
@@ -136,7 +136,7 @@ using ");
                     "    }\r\n                else\r\n                {\r\n                    await _signI" +
                     "nManager.SignInAsync(user, isPersistent: false);\r\n                    return Loc" +
                     "alRedirect(returnUrl);\r\n                }\r\n            }\r\n            foreach (");
-            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError"));
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError"));
             this.Write(" error in result.Errors)\r\n            {\r\n                ModelState.AddModelEr" +
                     "ror(string.Empty, error.Description);\r\n            }\r\n        }\r\n\r\n        // If" +
                     " we got this far, something failed, redisplay form\r\n        return Page();\r\n    " +

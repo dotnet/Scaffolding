@@ -13,15 +13,19 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests;
 public class CSharpCodeStyleHelperTests
 {
     [Theory]
-    [InlineData("true", "true", true, true)]
-    [InlineData("false", "false", false, false)]
-    [InlineData("true", "false", true, false)]
-    [InlineData("unset", "unset", true, true)]
+    [InlineData("false", "false", "false", false, false, false)]
+    [InlineData("true", "true", "true", true, true, true)]
+    [InlineData("true", "false", "false", true, false, false)]
+    [InlineData("false", "true", "false", false, true, false)]
+    [InlineData("false", "false", "true", false, false, true)]
+    [InlineData("unset", "unset", "unset", true, true, true)]
     public void GetVarPreferences_UsesEditorConfig(
         string preferVarElsewhere,
         string preferVarWhenTypeIsApparent,
+        string preferVarForBuiltInTypes,
         bool expectedElsewhere,
-        bool expectedWhenTypeIsApparent)
+        bool expectedWhenTypeIsApparent,
+        bool expectedForBuiltInTypes)
     {
         string projectDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         string projectPath = Path.Combine(projectDirectory, "Test.csproj");
@@ -43,7 +47,7 @@ public class CSharpCodeStyleHelperTests
                 DocumentId.CreateNewId(projectId),
                 ".editorconfig",
                 SourceText.From(
-                    $"root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = {preferVarElsewhere}:suggestion\ncsharp_style_var_when_type_is_apparent = {preferVarWhenTypeIsApparent}:suggestion\n"),
+                    $"root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = {preferVarElsewhere}:suggestion\ncsharp_style_var_when_type_is_apparent = {preferVarWhenTypeIsApparent}:suggestion\ncsharp_style_var_for_built_in_types = {preferVarForBuiltInTypes}:suggestion\n"),
                 filePath: editorConfigPath);
 
         Assert.True(workspace.TryApplyChanges(solution));
@@ -52,6 +56,7 @@ public class CSharpCodeStyleHelperTests
 
         Assert.Equal(expectedElsewhere, preferences.PreferVarElsewhere);
         Assert.Equal(expectedWhenTypeIsApparent, preferences.PreferVarWhenTypeIsApparent);
+        Assert.Equal(expectedForBuiltInTypes, preferences.PreferVarForBuiltInTypes);
     }
 
     [Fact]
@@ -75,5 +80,6 @@ public class CSharpCodeStyleHelperTests
 
         Assert.True(preferences.PreferVarElsewhere);
         Assert.True(preferences.PreferVarWhenTypeIsApparent);
+        Assert.True(preferences.PreferVarForBuiltInTypes);
     }
 }

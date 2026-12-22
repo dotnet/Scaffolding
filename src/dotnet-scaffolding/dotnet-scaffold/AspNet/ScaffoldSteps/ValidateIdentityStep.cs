@@ -335,6 +335,7 @@ internal class ValidateIdentityStep : ScaffoldStep
             UsesInteractiveWebAssembly = usesInteractiveWebAssembly,
             PreferVarElsewhere = varPreferences.PreferVarElsewhere,
             PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent,
+            PreferVarForBuiltInTypes = varPreferences.PreferVarForBuiltInTypes,
             BlazorWebAssemblyClientProjectPath = webAssemblyClientProjectPath,
             BlazorRenderMode = blazorRenderMode
         };

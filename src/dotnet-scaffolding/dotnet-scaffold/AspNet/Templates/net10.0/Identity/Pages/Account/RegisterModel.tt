@@ -127,10 +127,10 @@ public class RegisterModel : PageModel
             {
                 _logger.LogInformation("User created a new account with password.");
 
-                <#= Model.PreferVarElsewhere ? "var" : "string" #> userId = await _userManager.GetUserIdAsync(user);
-                <#= Model.PreferVarElsewhere ? "var" : "string" #> code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+                <#= Model.PreferVarForBuiltInTypes ? "var" : "string" #> userId = await _userManager.GetUserIdAsync(user);
+                <#= Model.PreferVarForBuiltInTypes ? "var" : "string" #> code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                 code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                <#= Model.PreferVarElsewhere ? "var" : "string" #> callbackUrl = Url.Page(
+                <#= Model.PreferVarForBuiltInTypes ? "var" : "string" #> callbackUrl = Url.Page(
                     "/Account/ConfirmEmail",
                     pageHandler: null,
                     values: new { area = "Identity", userId = userId, code = code, returnUrl = returnUrl },
@@ -149,7 +149,7 @@ public class RegisterModel : PageModel
                     return LocalRedirect(returnUrl);
                 }
             }
-            foreach (<#= Model.PreferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError" #> error in result.Errors)
+            foreach (<#= Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError" #> error in result.Errors)
             {
                 ModelState.AddModelError(string.Empty, error.Description);
             }

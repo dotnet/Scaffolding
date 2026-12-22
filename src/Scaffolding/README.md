@@ -24,6 +24,10 @@ including fallback folders, and uses the selected target framework's compile ass
 Existing project compilation references take precedence over supplemental references.
 An existing reference whose file is available satisfies the matching supplemental
 assembly without requiring another copy in the package folder.
+Assembly names are compared with or without a `.dll`/`.exe` suffix. A missing
+reference is replaced when the restored package provides that assembly.
+Package locations use the assets file's library paths, including normalized
+prerelease version directories.
 
 If scaffolding reports missing or invalid restore assets, a missing framework target,
 or a missing package or assembly, run `dotnet restore` for the project and try again.

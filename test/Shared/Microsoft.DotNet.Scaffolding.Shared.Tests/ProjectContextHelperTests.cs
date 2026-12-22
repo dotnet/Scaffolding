@@ -101,11 +101,14 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
             Assert.Contains("dotnet restore", error.Message);
         }
 
-        [Fact]
-        public void GetPackageDependencies_ReportsInvalidAssetsFile()
+        [Theory]
+        [InlineData("{")]
+        [InlineData("{\"targets\":{\"net9.0\":{\"Example/1.0.0\":{\"type\":\"package\",\"dependencies\":[]}}},\"packageFolders\":{}}")]
+        [InlineData("{\"targets\":{\"net9.0\":{\"Example/1.0.0\":{\"type\":\"package\",\"dependencies\":null}}},\"packageFolders\":{}}")]
+        public void GetPackageDependencies_ReportsInvalidAssetsFile(string contents)
         {
             var assetsFile = Path.Combine(_root, "project.assets.json");
-            File.WriteAllText(assetsFile, "{");
+            File.WriteAllText(assetsFile, contents);
 
             var error = Assert.Throws<InvalidOperationException>(
                 () => ProjectContextHelper.GetPackageDependencies(assetsFile, Tfm, Moniker));
@@ -115,16 +118,19 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
         }
 
         [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void AddPackageDependencies_PreservesExistingReferencesAndProjectCapabilities(bool packageDirectoryExists)
+        [InlineData(false, false)]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void AddPackageDependencies_PreservesExistingReferencesAndProjectCapabilities(bool packageDirectoryExists, bool extensionless)
         {
             if (packageDirectoryExists)
             {
                 CreatePackage(_root);
             }
             var assetsFile = WriteAssets(new[] { _root });
-            var existing = new ResolvedReference($"{PackageName}.dll".ToUpperInvariant(), Path.Combine(_root, "existing.dll"));
+            var existing = new ResolvedReference(
+                (extensionless ? PackageName : $"{PackageName}.dll").ToUpperInvariant(),
+                Path.Combine(_root, "existing.dll"));
             File.Copy(typeof(ProjectContextHelperTests).Assembly.Location, existing.ResolvedPath);
             var unrelated = new ResolvedReference("Other.dll", Path.Combine(_root, "Other.dll"));
             var context = new CommonProjectContext
@@ -145,6 +151,67 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
             Assert.Equal(context.ProjectCapabilities, updated.ProjectCapabilities);
             Assert.Equal(context.PackagesDirectory, updated.PackagesDirectory);
             Assert.Single(updated.PackageDependencies);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AddPackageDependencies_ReplacesMissingReference(bool extensionless)
+        {
+            CreatePackage(_root, AssemblyAsset);
+            var assetsFile = WriteAssets(new[] { _root });
+            var stale = new ResolvedReference(
+                extensionless ? PackageName : $"{PackageName}.dll", Path.Combine(_root, "missing.dll"));
+            var context = new CommonProjectContext
+            {
+                TargetFramework = Tfm,
+                TargetFrameworkMoniker = Moniker,
+                CompilationAssemblies = new[] { stale }
+            };
+
+            var updated = context.AddPackageDependencies(assetsFile);
+
+            var reference = Assert.Single(updated.CompilationAssemblies);
+            Assert.Equal(Path.Combine(PackagePath(_root), Normalize(AssemblyAsset)), reference.ResolvedPath, ignoreCase: true);
+        }
+
+        [Fact]
+        public void GetPackageDependencies_UsesLibraryPathForPrereleasePackage()
+        {
+            const string version = "1.0.0-Preview.1";
+            const string libraryPath = "restored.provider/1.0.0-preview.1";
+            var directory = Path.Combine(_root, Normalize(libraryPath));
+            Directory.CreateDirectory(Path.Combine(directory, Normalize($"lib/{Tfm}")));
+            var assembly = Path.Combine(directory, Normalize(AssemblyAsset));
+            File.WriteAllText(assembly, string.Empty);
+            var assets = new
+            {
+                targets = new Dictionary<string, object>
+                {
+                    [Tfm] = new Dictionary<string, object>
+                    {
+                        [$"{PackageName}/{version}"] = new
+                        {
+                            type = "package",
+                            compile = new Dictionary<string, object> { [AssemblyAsset] = new { } }
+                        }
+                    }
+                },
+                libraries = new Dictionary<string, object>
+                {
+                    [$"{PackageName}/{version}"] = new { path = libraryPath }
+                },
+                packageFolders = new Dictionary<string, object> { [_root] = new { } }
+            };
+            var assetsFile = Path.Combine(_root, "project.assets.json");
+            File.WriteAllText(assetsFile, JsonSerializer.Serialize(assets));
+
+            var dependency = Assert.Single(ProjectContextHelper.GetPackageDependencies(assetsFile, Tfm, Moniker));
+
+            Assert.Equal(version, dependency.Version);
+            Assert.True(dependency.Resolved);
+            Assert.Equal(directory, dependency.Path);
+            Assert.Equal(assembly, Assert.Single(ProjectContextHelper.GetScaffoldingAssemblies(new[] { dependency })).ResolvedPath);
         }
 
         private string WriteAssets(

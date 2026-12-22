@@ -37,8 +37,17 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
             var packageDependencies = ProjectContextHelper.GetPackageDependencies(projectAssetsFile, projectInformation.TargetFramework, projectInformation.TargetFrameworkMoniker);
             var compilationList = projectInformation.CompilationAssemblies.ToList();
             var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies, compilationList);
-            var assemblyNames = new HashSet<string>(compilationList.Select(reference => reference.Name), StringComparer.OrdinalIgnoreCase);
-            compilationList.AddRange(additionalCompilation.Where(reference => assemblyNames.Add(reference.Name)));
+            foreach (var reference in additionalCompilation)
+            {
+                var name = ProjectContextHelper.GetAssemblyName(reference.Name);
+                compilationList.RemoveAll(existing => !File.Exists(existing.ResolvedPath) &&
+                    string.Equals(ProjectContextHelper.GetAssemblyName(existing.Name), name, StringComparison.OrdinalIgnoreCase));
+                if (!compilationList.Any(existing =>
+                    string.Equals(ProjectContextHelper.GetAssemblyName(existing.Name), name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    compilationList.Add(reference);
+                }
+            }
             var newProjectContext = new CommonProjectContext()
             {
                 AssemblyFullPath = projectInformation.AssemblyFullPath,

@@ -67,7 +67,13 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                     throw new InvalidOperationException(string.Format(MessageStrings.InvalidProjectAssetsFile, projectAssetsFile));
                 }
 
-                return DeserializePackages(packages, packageFolders, targetFrameworkMoniker);
+                root.TryGetProperty("libraries", out var libraries);
+                if (libraries.ValueKind != JsonValueKind.Undefined && libraries.ValueKind != JsonValueKind.Object)
+                {
+                    throw new JsonException();
+                }
+
+                return DeserializePackages(packages, packageFolders, targetFrameworkMoniker, libraries);
             }
             catch (JsonException ex)
             {
@@ -83,7 +89,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             var existingAssemblyNames = new HashSet<string>(
                 (existingReferences ?? Array.Empty<ResolvedReference>())
                     .Where(reference => File.Exists(reference.ResolvedPath))
-                    .Select(reference => reference.Name),
+                    .Select(reference => GetAssemblyName(reference.Name)),
                 StringComparer.OrdinalIgnoreCase);
             foreach (var item in dependencies)
             {
@@ -91,7 +97,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                     (item.Name.ContainsIgnoreCase(EntityFrameworkCore) || item.Name.ContainsIgnoreCase(AspNetCoreIdentity)))
                 {
                     var requiredAssemblyPaths = item.CompilationAssemblyPaths
-                        .Where(path => !existingAssemblyNames.Contains(Path.GetFileName(path)))
+                        .Where(path => !existingAssemblyNames.Contains(GetAssemblyName(path)))
                         .ToArray();
                     if (item.CompilationAssemblyPaths.Count > 0 && requiredAssemblyPaths.Length == 0)
                     {
@@ -117,13 +123,29 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             return compilationAssemblies;
         }
 
+        internal static string GetAssemblyName(string name)
+        {
+            var extension = Path.GetExtension(name);
+            return string.Equals(extension, ".dll", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(extension, ".exe", StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileNameWithoutExtension(name)
+                : Path.GetFileName(name);
+        }
+
         internal static string GetPath(string nugetPath, Tuple<string, string> nameAndVersion)
         {
             string path = string.Empty;
             if (!string.IsNullOrEmpty(nugetPath) && !string.IsNullOrEmpty(nameAndVersion.Item1) && !string.IsNullOrEmpty(nameAndVersion.Item2))
             {
                 path = Path.Combine(nugetPath, nameAndVersion.Item1, nameAndVersion.Item2);
-                path = Directory.Exists(path) ? path : Path.Combine(nugetPath, nameAndVersion.Item1.ToLowerInvariant(), nameAndVersion.Item2);
+                if (!Directory.Exists(path))
+                {
+                    path = Path.Combine(nugetPath, nameAndVersion.Item1.ToLowerInvariant(), nameAndVersion.Item2);
+                    if (!Directory.Exists(path))
+                    {
+                        path = Path.Combine(nugetPath, nameAndVersion.Item1.ToLowerInvariant(), nameAndVersion.Item2.ToLowerInvariant());
+                    }
+                }
             }
 
             return path;
@@ -143,7 +165,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             return nameAndVersion;
         }
 
-        internal static IList<DependencyDescription> DeserializePackages(JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker)
+        internal static IList<DependencyDescription> DeserializePackages(
+            JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker, JsonElement libraries = default)
         {
             IList<DependencyDescription> packageDependencies = new List<DependencyDescription>();
             var packagesEnumerator = packages.EnumerateObject();
@@ -173,9 +196,28 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                         var packagePath = string.Empty;
                         if (DependencyTypeEnum == DependencyType.Package)
                         {
+                            string libraryPath = null;
+                            if (libraries.ValueKind == JsonValueKind.Object &&
+                                libraries.TryGetProperty(fullName, out var library))
+                            {
+                                if (library.ValueKind != JsonValueKind.Object)
+                                {
+                                    throw new JsonException();
+                                }
+                                if (library.TryGetProperty("path", out var path))
+                                {
+                                    if (path.ValueKind != JsonValueKind.String)
+                                    {
+                                        throw new JsonException();
+                                    }
+                                    libraryPath = path.GetString();
+                                }
+                            }
                             foreach (var folder in packageFolderPath.EnumerateObject())
                             {
-                                var candidate = GetPath(folder.Name, nameAndVersion);
+                                var candidate = string.IsNullOrEmpty(libraryPath)
+                                    ? GetPath(folder.Name, nameAndVersion)
+                                    : Path.Combine(folder.Name, libraryPath.Replace('/', Path.DirectorySeparatorChar));
                                 if (Directory.Exists(candidate))
                                 {
                                     packagePath = candidate;
@@ -198,6 +240,10 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                             .ToArray();
                         if (package.Value.TryGetProperty(DependencyProperty, out var dependencies))
                         {
+                            if (dependencies.ValueKind != JsonValueKind.Object)
+                            {
+                                throw new JsonException();
+                            }
                             var dependenciesList = dependencies.EnumerateObject();
                             //Add all transitive dependencies
                             foreach (var dep in dependenciesList)

@@ -40,9 +40,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         // Runs the real ExecuteTemplates with the repository's templates. The project folder name differs from
         // the root namespace in the first case; the second case is the matching control (issue #4031).
         [Theory]
-        [InlineData("app", "BlazorIdentitySmoke")]
-        [InlineData("BlazorIdentitySmoke", "BlazorIdentitySmoke")]
-        public void ExecuteTemplates_WritesFilesUnderComponentsAccountOfProjectFolder(string projectFolderName, string rootNamespace)
+        [InlineData("app", "BlazorIdentitySmoke", "")]
+        [InlineData("BlazorIdentitySmoke", "BlazorIdentitySmoke", "")]
+        [InlineData("app", "BlazorIdentitySmoke", "Foo")]
+        public void ExecuteTemplates_WritesFilesUnderComponentsAccountOfOutputFolder(string projectFolderName, string rootNamespace, string outputSubfolder)
         {
             var repoRoot = new DirectoryInfo(AppContext.BaseDirectory);
             while (!File.Exists(Path.Combine(repoRoot.FullName, "All.sln")))
@@ -55,6 +56,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
             var tempRoot = Path.Combine(Path.GetTempPath(), "blazor-identity-" + Guid.NewGuid().ToString("N"));
             var projectDirectory = Path.Combine(tempRoot, projectFolderName);
+            // An empty subfolder is the default output (the project folder); "Foo" mirrors --relativeFolderPath Foo.
+            var outputDirectory = Path.Combine(projectDirectory, outputSubfolder);
             Directory.CreateDirectory(projectDirectory);
 
             try
@@ -88,13 +91,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                     UserClassNamespace = $"{rootNamespace}.Data",
                     DbContextNamespace = $"{rootNamespace}.Data",
                     DbContextName = "ApplicationDbContext",
-                    BaseOutputPath = projectDirectory,
+                    BaseOutputPath = outputDirectory,
                     FilesToGenerate = new List<string> { "Pages.Login", "Pages.Manage.Index", "IdentityRedirectManager" }
                 };
 
                 generator.ExecuteTemplates(model);
 
-                var accountFolder = Path.Combine(projectDirectory, "Components", "Account");
+                var accountFolder = Path.Combine(outputDirectory, "Components", "Account");
                 var expectedFiles = new[]
                 {
                     Path.Combine(accountFolder, "Pages", "Login.razor"),
@@ -109,6 +112,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 }
 
                 Assert.Contains($"namespace {rootNamespace}.Components.Account;", File.ReadAllText(expectedFiles[2]));
+                Assert.False(Directory.Exists(Path.Combine(outputDirectory, rootNamespace)));
                 Assert.False(Directory.Exists(Path.Combine(projectDirectory, rootNamespace)));
                 Assert.Equal(
                     expectedFiles.OrderBy(f => f, StringComparer.OrdinalIgnoreCase),

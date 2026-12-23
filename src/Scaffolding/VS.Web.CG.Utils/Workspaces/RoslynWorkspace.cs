@@ -140,7 +140,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
             var resolvedReferences = projectContext.CompilationAssemblies;
             //project main itself might have types defined (broke Blazor Web App scenarios)
             if ((projectContext.ProjectCapabilities != null && projectContext.ProjectCapabilities.Contains("DotNetCoreRazor")) ||
-                (projectContext.ProjectCapabilities is null && projectContext.IsBlazorWebProject()))
+                ((projectContext.ProjectCapabilities is null || !projectContext.ProjectCapabilities.Any()) && projectContext.IsBlazorWebProject()))
             {
                 resolvedReferences = resolvedReferences.Append(new ResolvedReference(projectContext.AssemblyName, projectContext.AssemblyFullPath));
             }

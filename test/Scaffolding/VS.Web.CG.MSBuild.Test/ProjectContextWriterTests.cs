@@ -5,7 +5,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Xml.Linq;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.Extensions.ProjectModel;
 using Microsoft.VisualStudio.Web.CodeGeneration.Msbuild;
 using Xunit;
 using Xunit.Abstractions;
@@ -149,6 +151,34 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
             {
                 Tuple<string, string> nameAndVersion = new Tuple<string, string>(packageName, version);
                 Assert.Equal(expectedPath, ProjectContextHelper.GetPath(nugetPath, nameAndVersion));
+            }
+        }
+
+        [Fact]
+        public void MissingProjectAssetsReportsRestoreError()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                var assetsFile = Path.Combine(fileProvider.Root, "project.assets.json");
+
+                var error = Assert.Throws<InvalidOperationException>(() =>
+                    ProjectContextHelper.GetPackageDependencies(assetsFile, "net9.0", ".NETCoreApp,Version=v9.0"));
+
+                Assert.Contains(assetsFile, error.Message);
+                Assert.Contains("dotnet restore", error.Message);
+
+                var projectFile = Path.Combine(fileProvider.Root, "Diagnostic.csproj");
+                var project = new XElement("Project",
+                    new XElement("Target",
+                        new XAttribute("Name", "EvaluateProjectInfoForCodeGeneration"),
+                        new XElement("Error", new XAttribute("Text", error.Message))));
+                File.WriteAllText(projectFile, project.ToString());
+
+                var contextError = Assert.Throws<InvalidOperationException>(() =>
+                    new MsBuildProjectContextBuilder(projectFile, fileProvider.Root).Build());
+
+                Assert.Contains(assetsFile, contextError.Message);
+                Assert.Contains("dotnet restore", contextError.Message);
             }
         }
 

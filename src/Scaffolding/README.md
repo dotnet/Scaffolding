@@ -14,3 +14,25 @@ For more information on ASP.NET scaffolding, see the following tutorials:
 * [Scaffold Identity](https://docs.microsoft.com/aspnet/core/security/authentication/scaffold-identity)
 
 This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
+
+## Package dependency resolution
+
+`dotnet-aspnet-codegenerator` uses the project's restored `obj/project.assets.json`
+to locate dependencies. It searches the package folders in their restore order,
+including fallback folders, and uses the selected target framework's compile assets
+(or runtime assets for design-time packages without compile assemblies).
+Existing project compilation references take precedence over supplemental references.
+An existing reference whose file is available satisfies the matching supplemental
+assembly without requiring another copy in the package folder.
+Assembly names are compared with or without a `.dll`/`.exe` suffix. A missing
+reference is replaced when the restored package provides that assembly.
+Package locations use the assets file's library paths, including normalized
+prerelease version directories.
+
+If scaffolding reports missing or invalid restore assets, a missing framework target,
+or a missing package or assembly, run `dotnet restore` for the project and try again.
+
+This dependency-resolution change applies to this branch's tool targets (.NET 8
+through .NET 11). It does not provide servicing packages or backports for .NET Core 3.1,
+.NET 5, or .NET 6; the historical servicing request in
+[dotnet/Scaffolding#1701](https://github.com/dotnet/Scaffolding/issues/1701) remains separate.

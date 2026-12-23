@@ -3,12 +3,12 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Xml.Linq;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
+using Microsoft.VisualStudio.Web.CodeGeneration.Utils;
 
 namespace Microsoft.DotNet.Scaffolding.Shared
 {
@@ -24,76 +24,112 @@ namespace Microsoft.DotNet.Scaffolding.Shared
 
         internal static IEnumerable<DependencyDescription> GetPackageDependencies(string projectAssetsFile, string tfm, string tfmMoniker)
         {
-            IList<DependencyDescription> packageDependencies = new List<DependencyDescription>();
-            if (!string.IsNullOrEmpty(projectAssetsFile) && File.Exists(projectAssetsFile) && !string.IsNullOrEmpty(tfm))
+            Requires.NotNullOrEmpty(projectAssetsFile, nameof(projectAssetsFile));
+            Requires.NotNullOrEmpty(tfm, nameof(tfm));
+            if (!File.Exists(projectAssetsFile))
             {
-                //target framework moniker for the current project. We use this to get all targets for said moniker.
-                var targetFramework = tfm;
-                var targetFrameworkMoniker = tfmMoniker;
-                if (string.IsNullOrEmpty(targetFrameworkMoniker))
-                {
-                    //if targetFrameworkMoniker is null, targetFramework is the TargetFrameworkMoniker (issue w/ IProjectContext sent from VS)
-                    targetFrameworkMoniker = tfm;
-                    targetFramework = ProjectModelHelper.GetShortTfm(tfm);
-                }
-                string json = File.ReadAllText(projectAssetsFile);
-                if (!string.IsNullOrEmpty(json) && !string.IsNullOrEmpty(targetFrameworkMoniker))
-                {
-                    try
-                    {
-                        JsonDocument baseDocument = JsonDocument.Parse(json);
-                        if (baseDocument != null)
-                        {
-                            JsonElement root = baseDocument.RootElement;
-                            //"targets" gives us all top-level and transitive dependencies. "packageFolders" gives us the path where the dependencies are on disk.
-                            if (root.TryGetProperty(TargetsProperty, out var targets) && root.TryGetProperty(PackageFoldersProperty, out var packageFolderPath))
-                            {
-                                if (targetFramework.EndsWith("-windows"))
-                                {
-                                    //tfm in project.assets.json is netX-windows7.0 instead of netX-windows
-                                    targetFramework = $"{targetFramework}7.0";
-                                }
-
-                                if (targets.TryGetProperty(targetFramework, out var packages))
-                                {
-                                    packageDependencies = DeserializePackages(packages, packageFolderPath, targetFrameworkMoniker);
-                                }
-                                else if (targets.TryGetProperty(targetFrameworkMoniker, out var legacyPackages))
-                                {
-                                    packageDependencies = DeserializePackages(legacyPackages, packageFolderPath, targetFrameworkMoniker);
-                                }
-                            }
-                        }
-                    }
-                    catch (JsonException)
-                    {
-                        Debug.Assert(false, "Completely empty json.");
-                    }
-                }
+                throw new InvalidOperationException(string.Format(MessageStrings.ProjectAssetsFileNotFound, projectAssetsFile));
             }
-            return packageDependencies;
+
+            var targetFramework = tfm;
+            var targetFrameworkMoniker = tfmMoniker;
+            if (string.IsNullOrEmpty(targetFrameworkMoniker))
+            {
+                // Visual Studio can send the framework moniker in place of the short TFM.
+                targetFrameworkMoniker = tfm;
+                targetFramework = ProjectModelHelper.GetShortTfm(tfm) ?? tfm;
+            }
+
+            if (targetFramework.EndsWith("-windows", StringComparison.OrdinalIgnoreCase))
+            {
+                targetFramework = $"{targetFramework}7.0";
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(projectAssetsFile));
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty(TargetsProperty, out var targets) || targets.ValueKind != JsonValueKind.Object ||
+                    !root.TryGetProperty(PackageFoldersProperty, out var packageFolders) || packageFolders.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidOperationException(string.Format(MessageStrings.InvalidProjectAssetsFile, projectAssetsFile));
+                }
+
+                if (!targets.TryGetProperty(targetFramework, out var packages) &&
+                    !targets.TryGetProperty(targetFrameworkMoniker, out packages))
+                {
+                    throw new InvalidOperationException(string.Format(MessageStrings.ProjectAssetsTargetNotFound, projectAssetsFile, tfm));
+                }
+
+                if (packages.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidOperationException(string.Format(MessageStrings.InvalidProjectAssetsFile, projectAssetsFile));
+                }
+
+                root.TryGetProperty("libraries", out var libraries);
+                if (libraries.ValueKind != JsonValueKind.Undefined && libraries.ValueKind != JsonValueKind.Object)
+                {
+                    throw new JsonException();
+                }
+
+                return DeserializePackages(packages, packageFolders, targetFrameworkMoniker, libraries);
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidOperationException(string.Format(MessageStrings.InvalidProjectAssetsFile, projectAssetsFile), ex);
+            }
         }
 
-        internal static IEnumerable<ResolvedReference> GetScaffoldingAssemblies(IEnumerable<DependencyDescription> dependencies)
+        internal static IEnumerable<ResolvedReference> GetScaffoldingAssemblies(
+            IEnumerable<DependencyDescription> dependencies,
+            IEnumerable<ResolvedReference> existingReferences = null)
         {
             var compilationAssemblies = new List<ResolvedReference>();
+            var existingAssemblyNames = new HashSet<string>(
+                (existingReferences ?? Array.Empty<ResolvedReference>())
+                    .Where(reference => File.Exists(reference.ResolvedPath))
+                    .Select(reference => GetAssemblyName(reference.Name)),
+                StringComparer.OrdinalIgnoreCase);
             foreach (var item in dependencies)
             {
-                //only add Microsoft.EntityFrameworkCore.* or Microsoft.AspNetCore.Identity.* assemblies. Any others might be duplicates which cause in-memory compilation errors and those are the assemblies we care about.
-                if (item.Name.ContainsIgnoreCase(EntityFrameworkCore) || item.Name.ContainsIgnoreCase(AspNetCoreIdentity))
+                if (item.Type == DependencyType.Package &&
+                    (item.Name.ContainsIgnoreCase(EntityFrameworkCore) || item.Name.ContainsIgnoreCase(AspNetCoreIdentity)))
                 {
-                    var name = $"{item.Name}.dll";
-                    //costly search but we're only doing it a handful of times.
-                    var file = Directory.GetFiles(item.Path, name, SearchOption.AllDirectories).FirstOrDefault();
-                    if (file != null)
+                    var requiredAssemblyPaths = item.CompilationAssemblyPaths
+                        .Where(path => !existingAssemblyNames.Contains(GetAssemblyName(path)))
+                        .ToArray();
+                    if (item.CompilationAssemblyPaths.Count > 0 && requiredAssemblyPaths.Length == 0)
                     {
-                        var resolvedPath = file.ToString();
-                        var reference = new ResolvedReference(name, resolvedPath);
-                        compilationAssemblies.Add(reference);
+                        continue;
+                    }
+
+                    if (!item.Resolved || string.IsNullOrEmpty(item.Path))
+                    {
+                        throw new InvalidOperationException(string.Format(MessageStrings.ScaffoldingPackageNotFound, item.Name, item.Version));
+                    }
+
+                    foreach (var assemblyPath in requiredAssemblyPaths)
+                    {
+                        if (!File.Exists(assemblyPath))
+                        {
+                            throw new InvalidOperationException(string.Format(MessageStrings.ScaffoldingAssemblyNotFound, assemblyPath, item.Name, item.Version));
+                        }
+
+                        compilationAssemblies.Add(new ResolvedReference(Path.GetFileName(assemblyPath), assemblyPath));
                     }
                 }
             }
             return compilationAssemblies;
+        }
+
+        internal static string GetAssemblyName(string name)
+        {
+            var extension = Path.GetExtension(name);
+            return string.Equals(extension, ".dll", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(extension, ".exe", StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileNameWithoutExtension(name)
+                : Path.GetFileName(name);
         }
 
         internal static string GetPath(string nugetPath, Tuple<string, string> nameAndVersion)
@@ -102,7 +138,14 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             if (!string.IsNullOrEmpty(nugetPath) && !string.IsNullOrEmpty(nameAndVersion.Item1) && !string.IsNullOrEmpty(nameAndVersion.Item2))
             {
                 path = Path.Combine(nugetPath, nameAndVersion.Item1, nameAndVersion.Item2);
-                path = Directory.Exists(path) ? path : Path.Combine(nugetPath, nameAndVersion.Item1.ToLower(), nameAndVersion.Item2);
+                if (!Directory.Exists(path))
+                {
+                    path = Path.Combine(nugetPath, nameAndVersion.Item1.ToLowerInvariant(), nameAndVersion.Item2);
+                    if (!Directory.Exists(path))
+                    {
+                        path = Path.Combine(nugetPath, nameAndVersion.Item1.ToLowerInvariant(), nameAndVersion.Item2.ToLowerInvariant());
+                    }
+                }
             }
 
             return path;
@@ -122,7 +165,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             return nameAndVersion;
         }
 
-        internal static IList<DependencyDescription> DeserializePackages(JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker)
+        internal static IList<DependencyDescription> DeserializePackages(
+            JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker, JsonElement libraries = default)
         {
             IList<DependencyDescription> packageDependencies = new List<DependencyDescription>();
             var packagesEnumerator = packages.EnumerateObject();
@@ -130,9 +174,13 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             foreach (var package in packagesEnumerator)
             {
                 var fullName = package.Name;
-                //get default nuget package path.
-                var path = packageFolderPath.EnumerateObject().Any() ? packageFolderPath.EnumerateObject().First().Name : string.Empty;
-                if (!string.IsNullOrEmpty(fullName) && !string.IsNullOrEmpty(path) && package.Value.TryGetProperty(TypeProperty, out var type))
+                if (package.Value.ValueKind != JsonValueKind.Object ||
+                    !package.Value.TryGetProperty(TypeProperty, out var type) || type.ValueKind != JsonValueKind.String)
+                {
+                    throw new JsonException();
+                }
+
+                if (!string.IsNullOrEmpty(fullName))
                 {
                     //fullName is in the format {Package Name}/{Version} for example "System.Text.MoreText/2.1.1" Split into tuple.
                     Tuple<string, string> nameAndVersion = GetName(fullName);
@@ -145,15 +193,57 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                             DependencyTypeEnum = dependencyType;
                         }
 
-                        string packagePath = GetPath(path, nameAndVersion);
+                        var packagePath = string.Empty;
+                        if (DependencyTypeEnum == DependencyType.Package)
+                        {
+                            string libraryPath = null;
+                            if (libraries.ValueKind == JsonValueKind.Object &&
+                                libraries.TryGetProperty(fullName, out var library))
+                            {
+                                if (library.ValueKind != JsonValueKind.Object)
+                                {
+                                    throw new JsonException();
+                                }
+                                if (library.TryGetProperty("path", out var path))
+                                {
+                                    if (path.ValueKind != JsonValueKind.String)
+                                    {
+                                        throw new JsonException();
+                                    }
+                                    libraryPath = path.GetString();
+                                }
+                            }
+                            foreach (var folder in packageFolderPath.EnumerateObject())
+                            {
+                                var candidate = string.IsNullOrEmpty(libraryPath)
+                                    ? GetPath(folder.Name, nameAndVersion)
+                                    : Path.Combine(folder.Name, libraryPath.Replace('/', Path.DirectorySeparatorChar));
+                                if (Directory.Exists(candidate))
+                                {
+                                    packagePath = candidate;
+                                    break;
+                                }
+                            }
+                        }
+
                         DependencyDescription dependency = new DependencyDescription(nameAndVersion.Item1,
                                                                                         nameAndVersion.Item2,
-                                                                                        Directory.Exists(packagePath) ? packagePath : string.Empty,
+                                                                                        packagePath,
                                                                                         targetFrameworkMoniker,
                                                                                         DependencyTypeEnum,
-                                                                                        true);
+                                                                                        DependencyTypeEnum != DependencyType.Package || !string.IsNullOrEmpty(packagePath));
+                        var compileAssets = GetAssemblyAssets(package.Value, "compile").ToArray();
+                        // Design-time packages can expose assemblies only as runtime assets.
+                        var assemblyAssets = compileAssets.Length > 0 ? compileAssets : GetAssemblyAssets(package.Value, "runtime");
+                        dependency.CompilationAssemblyPaths = assemblyAssets
+                            .Select(asset => Path.Combine(packagePath, asset.Replace('/', Path.DirectorySeparatorChar)))
+                            .ToArray();
                         if (package.Value.TryGetProperty(DependencyProperty, out var dependencies))
                         {
+                            if (dependencies.ValueKind != JsonValueKind.Object)
+                            {
+                                throw new JsonException();
+                            }
                             var dependenciesList = dependencies.EnumerateObject();
                             //Add all transitive dependencies
                             foreach (var dep in dependenciesList)
@@ -171,6 +261,23 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             }
 
             return packageDependencies;
+        }
+
+        private static IEnumerable<string> GetAssemblyAssets(JsonElement package, string propertyName)
+        {
+            if (!package.TryGetProperty(propertyName, out var assets))
+            {
+                return Array.Empty<string>();
+            }
+
+            if (assets.ValueKind != JsonValueKind.Object)
+            {
+                throw new JsonException();
+            }
+
+            return assets.EnumerateObject()
+                .Select(asset => asset.Name)
+                .Where(asset => asset.EndsWith(".dll", StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>

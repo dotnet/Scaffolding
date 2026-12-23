@@ -35,16 +35,28 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
         {
             //get project assets file
             var packageDependencies = ProjectContextHelper.GetPackageDependencies(projectAssetsFile, projectInformation.TargetFramework, projectInformation.TargetFrameworkMoniker);
-            var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies).ToList();
             var compilationList = projectInformation.CompilationAssemblies.ToList();
-            compilationList.AddRange(additionalCompilation);
+            var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies, compilationList);
+            foreach (var reference in additionalCompilation)
+            {
+                var name = ProjectContextHelper.GetAssemblyName(reference.Name);
+                compilationList.RemoveAll(existing => !File.Exists(existing.ResolvedPath) &&
+                    string.Equals(ProjectContextHelper.GetAssemblyName(existing.Name), name, StringComparison.OrdinalIgnoreCase));
+                if (!compilationList.Any(existing =>
+                    string.Equals(ProjectContextHelper.GetAssemblyName(existing.Name), name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    compilationList.Add(reference);
+                }
+            }
             var newProjectContext = new CommonProjectContext()
             {
                 AssemblyFullPath = projectInformation.AssemblyFullPath,
                 AssemblyName = projectInformation.AssemblyName,
                 CompilationAssemblies = compilationList,
                 CompilationItems = projectInformation.CompilationItems,
+                ProjectCapabilities = projectInformation.ProjectCapabilities,
                 PackageDependencies = packageDependencies,
+                PackagesDirectory = projectInformation.PackagesDirectory,
                 Config = projectInformation.Config,
                 Configuration = projectInformation.Configuration,
                 DepsFile = projectInformation.DepsFile,

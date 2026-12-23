@@ -35,9 +35,12 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.DbContextNamespace));
             this.Write(";\r\n");
 }
+ if (Model.ImportUserClassNamespace) { 
             this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\n\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("\r\nnamespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(";\r\n\r\n// Remove the \"else if (EmailSender is IdentityNoOpEmailSender)\" block from " +
                     "RegisterConfirmation.razor after updating with a real implementation.\r\ninternal " +

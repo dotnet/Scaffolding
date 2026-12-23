@@ -25,9 +25,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.BlazorIdentity.
         /// </summary>
         public virtual string TransformText()
         {
+ if (Model.HasUserClassNamespace) { 
             this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write("\r\n@inherits LayoutComponentBase\r\n@layout ");
+            this.Write("\r\n");
+ } 
+            this.Write("@inherits LayoutComponentBase\r\n@layout ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityLayoutNamespace));
             this.Write(@"
 

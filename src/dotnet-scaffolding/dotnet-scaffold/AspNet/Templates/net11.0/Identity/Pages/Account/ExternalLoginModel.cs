@@ -43,9 +43,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
-using ");
+");
+ if (Model.ImportUserClassNamespace) { 
+            this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\n\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("\r\nnamespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(".Pages.Account;\r\n\r\n[AllowAnonymous]\r\npublic class ExternalLoginModel : PageModel\r" +
                     "\n{\r\n    private readonly SignInManager<");

@@ -48,6 +48,8 @@ using Microsoft.Extensions.Primitives;
         sortedUsings.Add(Model.DbContextNamespace);
     }
 
+    sortedUsings.Remove(string.Empty);
+
     foreach (var usingNamespace in sortedUsings)
     {
             this.Write("using ");

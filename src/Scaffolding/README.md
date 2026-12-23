@@ -17,5 +17,6 @@ This project is part of ASP.NET Core. You can find samples, documentation and ge
 
 Scaffolding uses the selected restore target's compile assemblies for Identity
 and Entity Framework Core packages, or runtime assemblies if no compile DLLs
-are listed. If a required package or assembly cannot be found, run `dotnet
-restore` for the project and try again.
+are listed. It searches restored package folders in order and skips an incomplete
+copy when a later folder contains all required assemblies. If a required package
+or assembly cannot be found, run `dotnet restore` for the project and try again.

@@ -205,6 +205,65 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         }
 
+        [Theory]
+        [InlineData(false, "2.2.0", "2.2.0")]
+        [InlineData(true, "2.2.0", "2.2.0")]
+        [InlineData(true, "1.0.0-Preview.1", "1.0.0-preview.1")]
+        public void AddPackageDependenciesPrefersFirstFolderWithRestoredAssembly(bool primaryComplete, string version, string directoryVersion)
+        {
+            using var fileProvider = new TemporaryFileProvider();
+            const string packageName = "Microsoft.AspNetCore.Identity";
+            const string assetPath = "lib/netstandard2.0/Microsoft.AspNetCore.Identity.dll";
+            var primaryFolder = Path.Combine(fileProvider.Root, "primary");
+            var fallbackFolder = Path.Combine(fileProvider.Root, "fallback");
+            var primaryPackage = Path.Combine(primaryFolder, "microsoft.aspnetcore.identity", directoryVersion);
+            var fallbackPackage = Path.Combine(fallbackFolder, "microsoft.aspnetcore.identity", directoryVersion);
+            var primaryAsset = Path.Combine(primaryPackage, assetPath.Replace('/', Path.DirectorySeparatorChar));
+            var fallbackAsset = Path.Combine(fallbackPackage, assetPath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(primaryAsset));
+            Directory.CreateDirectory(Path.GetDirectoryName(fallbackAsset));
+            File.WriteAllText(fallbackAsset, string.Empty);
+            if (primaryComplete)
+            {
+                File.WriteAllText(primaryAsset, string.Empty);
+            }
+
+            const string assetsFileName = "project.assets.json";
+            fileProvider.Add(assetsFileName, $$"""
+                {
+                  "targets": {
+                    "net6.0": {
+                      "{{packageName}}/{{version}}": {
+                        "type": "package",
+                        "compile": { "{{assetPath}}": {} }
+                      }
+                    }
+                  },
+                  "packageFolders": {
+                    {{JsonSerializer.Serialize(primaryFolder)}}: {},
+                    {{JsonSerializer.Serialize(fallbackFolder)}}: {}
+                  }
+                }
+                """);
+            var context = new CommonProjectContext
+            {
+                TargetFramework = "net6.0",
+                TargetFrameworkMoniker = ".NETCoreApp,Version=v6.0",
+                CompilationAssemblies = Array.Empty<ResolvedReference>()
+            };
+
+            var result = context.AddPackageDependencies(Path.Combine(fileProvider.Root, assetsFileName));
+
+            var dependency = result.GetPackage(packageName);
+            Assert.True(dependency.Resolved);
+            Assert.Equal(version, dependency.Version);
+            var selectedFolder = primaryComplete ? primaryFolder : fallbackFolder;
+            var relativePackagePath = Path.GetRelativePath(selectedFolder, dependency.Path);
+            Assert.Equal("microsoft.aspnetcore.identity", Path.GetDirectoryName(relativePackagePath), ignoreCase: OperatingSystem.IsWindows());
+            Assert.Equal(directoryVersion, Path.GetFileName(relativePackagePath));
+            Assert.Equal(assetPath.Replace('/', Path.DirectorySeparatorChar), Path.GetRelativePath(dependency.Path, Assert.Single(result.CompilationAssemblies).ResolvedPath));
+        }
+
         [SkippableTheory]
         [InlineData("C:\\Users\\User\\.nuget\\packages\\", "X.Y.Z", "1.2.3", "C:\\Users\\User\\.nuget\\packages\\x.y.z\\1.2.3")]
         [InlineData("C:\\Users\\User\\.nuget\\", "X.Y.Z", "1.2.3", "C:\\Users\\User\\.nuget\\x.y.z\\1.2.3")]

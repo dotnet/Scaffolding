@@ -74,5 +74,30 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
         public string GeneratedImplicitNamespaceImportFile { get; set; }
 
         public string Nullable { get; set; }
+
+        /// <summary>
+        /// Full paths of analyzer and source generator assemblies (&lt;Analyzer Include="" /&gt;).
+        /// </summary>
+        public IEnumerable<string> Analyzers { get; set; }
+
+        /// <summary>
+        /// Full paths of additional files passed to analyzers and source generators (&lt;AdditionalFiles Include="" /&gt;).
+        /// </summary>
+        public IEnumerable<string> AdditionalFiles { get; set; }
+
+        /// <summary>
+        /// Full paths of analyzer config files (.editorconfig and the generated MSBuild global config).
+        /// </summary>
+        public IEnumerable<string> AnalyzerConfigFiles { get; set; }
+
+        /// <summary>
+        /// Preprocessor symbols passed to the compiler ($(DefineConstants)).
+        /// </summary>
+        public string DefineConstants { get; set; }
+
+        /// <summary>
+        /// C# language version passed to the compiler ($(LangVersion)).
+        /// </summary>
+        public string LangVersion { get; set; }
     }
 }

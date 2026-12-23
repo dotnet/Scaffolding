@@ -93,6 +93,12 @@ internal class DotNetToolService : IDotNetToolService
             _logger.LogError("Command discovery returned null instead of a command list for tool '{PackageName}'.", dotnetTool.PackageName);
         }
 
+        // Only the built-in tool's commands can be executed in-process.
+        if (!IsDotNetScaffoldTool(dotnetTool))
+        {
+            commands?.ForEach(command => command.CommandGroup = null);
+        }
+
         return commands ?? [];
     }
 

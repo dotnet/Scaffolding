@@ -48,11 +48,11 @@ public class CommandExecuteFlowStepTests
     }
 
     [Theory]
-    [InlineData(ScaffolderCatagory.AspNet, true)]
-    [InlineData(ScaffolderCatagory.AspNet, false)]
-    [InlineData(ScaffolderCatagory.Aspire, true)]
+    [InlineData(ScaffolderCatagory.AspNet, true, "Syncfusion")]
+    [InlineData(ScaffolderCatagory.AspNet, false, "Aspire", "Blazor")]
+    [InlineData(ScaffolderCatagory.Aspire, true, "Blazor")]
     [InlineData(ScaffolderCatagory.Aspire, false)]
-    public async Task Execution_PropagatesCommandResultWithoutRetrying(ScaffolderCatagory category, bool succeeds)
+    public async Task Execution_PropagatesCommandResultWithoutRetrying(ScaffolderCatagory category, bool succeeds, params string[] displayCategories)
     {
         var builder = Host.CreateScaffoldBuilder();
         builder.Services.AddSingleton<TestStep>(services => new TestStep
@@ -90,7 +90,8 @@ public class CommandExecuteFlowStepTests
             {
                 Name = "test",
                 DisplayName = "Test",
-                DisplayCategories = [category == ScaffolderCatagory.AspNet ? "Entra ID" : "Aspire"],
+                DisplayCategories = [.. displayCategories],
+                CommandGroup = category == ScaffolderCatagory.AspNet ? "aspnet" : "aspire",
                 Parameters = []
             }
         };
@@ -142,7 +143,8 @@ public class CommandExecuteFlowStepTests
             {
                 Name = "--unknown-scaffold-test-command",
                 DisplayName = "Test",
-                DisplayCategories = ["Test"],
+                // Built-in category names must not divert an external tool to in-process execution.
+                DisplayCategories = ["Aspire", "Blazor"],
                 Parameters = []
             }
         };

@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System.CommandLine;
 using Microsoft.DotNet.Scaffolding.Core.Builder;
+using Microsoft.DotNet.Scaffolding.Core.CommandLine;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Internal.CliHelpers;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
@@ -74,10 +75,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             if (!string.IsNullOrEmpty(dotnetToolInfo.Command) && parameterValues.Count != 0 && !string.IsNullOrEmpty(commandInfo.Name))
             {
                 // TODO when the aspnet is folded into dotnet scaffold, this will be refactored
-                if (commandInfo.IsCommandAnAspireCommand())
+                if (commandInfo.CommandGroup == FullHelpStrings.AspireCategoryName)
                 {
                     // Build the argument list for System.CommandLine
-                    parameterValues.Insert(0, "aspire");
+                    parameterValues.Insert(0, commandInfo.CommandGroup);
 
                     if (_scaffoldRunnner is null || _scaffoldRunnner is not ScaffoldRunner runner || runner.RootCommand is null)
                     {
@@ -97,10 +98,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                     return FlowStepResult.Success;
                 }
                 //asp.net
-                else if (commandInfo.IsCommandAnAspNetCommand())
+                else if (commandInfo.CommandGroup == FullHelpStrings.AspNetCategoryName)
                 {
                     // Build the argument list for System.CommandLine
-                    parameterValues.Insert(0, "aspnet");
+                    parameterValues.Insert(0, commandInfo.CommandGroup);
                     if (_scaffoldRunnner is null || _scaffoldRunnner is not ScaffoldRunner runner || runner.RootCommand is null)
                     {
                         return FlowStepResult.Failure("AspNet command infrastructure not available.");

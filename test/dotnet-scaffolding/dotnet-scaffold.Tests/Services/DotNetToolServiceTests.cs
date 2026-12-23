@@ -36,8 +36,8 @@ public class DotNetToolServiceTests
 
         var commands = _service.GetCommands(tool, envVars);
 
-        Assert.Contains(commands, command => command.Name == "blazor-empty");
-        Assert.Contains(commands, command => command.Name == "caching");
+        Assert.Contains(commands, command => command.Name == "blazor-empty" && command.CommandGroup == "aspnet");
+        Assert.Contains(commands, command => command.Name == "caching" && command.CommandGroup == "aspire");
     }
 
     [Theory]
@@ -105,6 +105,7 @@ public class DotNetToolServiceTests
         var command = Assert.Single(commands);
         Assert.Equal(tool.Command, command.Key);
         Assert.Equal("test-command", command.Value.Name);
+        Assert.Null(command.Value.CommandGroup);
 
         var invocations = service.Invocations.ToArray();
         Assert.Equal(isGlobalTool ? 1 : 2, invocations.Length);
@@ -116,6 +117,26 @@ public class DotNetToolServiceTests
         var metadataInvocation = invocations[^1];
         Assert.Equal(isGlobalTool ? tool.Command : "dotnet", Path.GetFileNameWithoutExtension(metadataInvocation.FileName));
         Assert.Equal(isGlobalTool ? "get-commands" : $"{tool.Command} get-commands", metadataInvocation.Arguments);
+    }
+
+    [Theory]
+    [InlineData("[\"vendor\"]")]
+    [InlineData("{\"name\":\"vendor\"}")]
+    [InlineData("42")]
+    public void GetCommands_ThirdPartyCommandGroupWithNonStringValueDoesNotBreakDiscovery(string commandGroup)
+    {
+        var logger = new RecordingLogger();
+        string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[],\"CommandGroup\":"
+            + commandGroup
+            + "}]";
+        var service = new ResultDotNetToolService(logger, 0, output, "");
+
+        var commands = service.GetCommands(CreateUnavailableTool("Contoso.Scaffolder", true));
+
+        var command = Assert.Single(commands);
+        Assert.Equal("test-command", command.Name);
+        Assert.Null(command.CommandGroup);
+        Assert.Empty(logger.Messages);
     }
 
     [Theory]
@@ -197,7 +218,7 @@ public class DotNetToolServiceTests
                 "tool list -g" => globalToolList,
                 "tool restore" => string.Empty,
                 _ when arguments.EndsWith("get-commands", StringComparison.Ordinal) => """
-                    [{"Name":"test-command","DisplayName":"Test command","DisplayCategories":["All"],"Parameters":[]}]
+                    [{"Name":"test-command","DisplayName":"Test command","DisplayCategories":["All"],"CommandGroup":"aspnet","Parameters":[]}]
                     """,
                 _ => throw new InvalidOperationException($"Unexpected tool invocation: {runner._psi.FileName} {arguments}")
             };

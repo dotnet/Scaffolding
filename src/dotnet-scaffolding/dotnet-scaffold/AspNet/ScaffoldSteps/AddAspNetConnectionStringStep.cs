@@ -279,8 +279,9 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             Path.Combine(BaseProjectPath, "Startup.cs")
         ];
 
-        bool hasDifferentKey = false;
-        bool hasScaffoldedOrUnresolvedKey = false;
+        bool hasAnyRegistration = false;
+        bool allRecognizedRegistrationsUseDifferentKey = true;
+        bool hasUnrecognizedRegistration = false;
 
         foreach (string startupFile in startupFiles)
         {
@@ -302,25 +303,44 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
 
             foreach (var dbContextInvocation in dbContextInvocations)
             {
+                hasAnyRegistration = true;
                 var connectionStringUsage = GetConnectionStringUsage(dbContextInvocation, ConnectionStringName);
-                if (connectionStringUsage.HasScaffoldedKey || connectionStringUsage.HasUnrecognizedKey)
+                
+                if (connectionStringUsage.HasScaffoldedKey)
                 {
-                    hasScaffoldedOrUnresolvedKey = true;
-                    continue;
+                    // This registration already uses the scaffolded key; no need to write.
+                    allRecognizedRegistrationsUseDifferentKey = false;
                 }
-
-                if (connectionStringUsage.RecognizedKeys.Count > 0)
+                else if (connectionStringUsage.HasUnrecognizedKey)
                 {
-                    hasDifferentKey = true;
+                    // A key could not be fully recognized; we cannot determine whether it matches the scaffolded key.
+                    // Be conservative: write the scaffolded key to avoid runtime failures.
+                    hasUnrecognizedRegistration = true;
+                }
+                else if (connectionStringUsage.RecognizedKeys.Count > 0)
+                {
+                    // All recognized keys are different from the scaffolded key; this registration does not need it.
+                    // Continue checking other registrations.
                 }
                 else
                 {
-                    hasScaffoldedOrUnresolvedKey = true;
+                    // No connection string usage detected; this registration doesn't configure the key.
+                    allRecognizedRegistrationsUseDifferentKey = false;
                 }
             }
         }
 
-        return hasDifferentKey && !hasScaffoldedOrUnresolvedKey;
+        // Write the scaffolded key if:
+        // 1. No registrations exist (allow normal operation to add one), OR
+        // 2. At least one registration cannot be fully analyzed (conservative approach), OR
+        // 3. At least one registration uses a different or no key
+        if (!hasAnyRegistration || hasUnrecognizedRegistration || !allRecognizedRegistrationsUseDifferentKey)
+        {
+            return false;
+        }
+
+        // Skip write only if ALL registrations use a different, fully recognizable key
+        return true;
     }
 
     private static bool IsAddDbContextInvocation(InvocationExpressionSyntax invocation, string dbContextName)
@@ -429,12 +449,15 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             return;
         }
 
+        // If the local is reassigned after its declaration, the captured value may differ
+        // from the initializer, so we cannot safely determine its value.
         if (FindAssignmentsToLocal(identifier).Any())
         {
             hasUnrecognizedKey = true;
             return;
         }
 
+        // Queue the initializer expression for analysis to resolve the actual value.
         if (declarator.Initializer is not null && visitedLocals.Add(declarator))
         {
             pendingExpressions.Enqueue(declarator.Initializer.Value);
@@ -587,6 +610,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         key = null;
         isUnresolved = false;
 
+        // String literal: GetConnectionString("MyKey")
         if (expression is LiteralExpressionSyntax literal &&
             literal.IsKind(SyntaxKind.StringLiteralExpression))
         {
@@ -594,6 +618,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             return true;
         }
 
+        // nameof() operator: GetConnectionString(nameof(ApplicationDbContext))
         if (expression is InvocationExpressionSyntax nameofInvocation &&
             IsNameofInvocation(nameofInvocation))
         {
@@ -605,6 +630,7 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             }
         }
 
+        // Configuration indexer: builder.Configuration["ConnectionStrings:MyKey"]
         if (expression is ElementAccessExpressionSyntax elementAccess)
         {
             return TryGetConfigurationConnectionStringKey(elementAccess, out key, out isUnresolved);
@@ -634,6 +660,8 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         key = null;
         isUnresolvedConfigurationIndexer = false;
 
+        // Try to resolve the receiver expression to identify if it's a configuration object.
+        // This handles: Configuration, builder.Configuration, and local aliases.
         string? configurationExpressionText = elementAccess.Expression switch
         {
             IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
@@ -641,9 +669,15 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
             _ => null
         };
 
+        // Direct references to Configuration or builder.Configuration.
         if (!string.Equals(configurationExpressionText, "Configuration", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(configurationExpressionText, "builder.Configuration", StringComparison.OrdinalIgnoreCase))
         {
+            // For unrecognized receivers (e.g., local aliases), mark as unresolved to be conservative.
+            if (configurationExpressionText is not null)
+            {
+                isUnresolvedConfigurationIndexer = true;
+            }
             return false;
         }
 

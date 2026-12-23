@@ -4,6 +4,7 @@
 using Microsoft.DotNet.Scaffolding.Core.Builder;
 using Microsoft.DotNet.Scaffolding.Core.Helpers;
 using Microsoft.DotNet.Scaffolding.Core.Model;
+using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Internal;
 using Microsoft.DotNet.Scaffolding.TextTemplating;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
@@ -19,6 +20,24 @@ namespace Microsoft.DotNet.Scaffolding.Core.Hosting;
 /// </summary>
 internal static class BlazorEntraScaffolderBuilderExtensions
 {
+    private const string ServerRecipe = "blazorEntraChanges.json";
+    private const string ClientRecipe = "blazorWasmEntraChanges.json";
+
+    internal static IScaffoldBuilder WithEntraServerRecipeCheck(this IScaffoldBuilder builder) =>
+        builder.WithRequiredCodeModificationRecipes(context =>
+        {
+            var settings = (EntraIdSettings)context.Properties[nameof(EntraIdSettings)]!;
+            return [new(ServerRecipe, settings.Project)];
+        });
+
+    internal static IScaffoldBuilder WithEntraClientRecipeCheck(this IScaffoldBuilder builder) =>
+        builder.WithRequiredCodeModificationRecipes(context =>
+            GetEntraClientRecipeProject(context) is string project ? [new(ClientRecipe, project)] : []);
+
+    private static string? GetEntraClientRecipeProject(ScaffolderContext context) =>
+        context.Properties.TryGetValue("BlazorWasmClientProjectPath", out var value) &&
+        value is string project && !string.IsNullOrEmpty(project) ? project : null;
+
     public static IScaffoldBuilder WithValidateAzureCliIdentityStep(this IScaffoldBuilder builder)
     {
         return builder.WithStep<ValidateAzureCliIdentityStep>(config =>
@@ -340,8 +359,6 @@ internal static class BlazorEntraScaffolderBuilderExtensions
             context.Properties.TryGetValue(nameof(EntraIdSettings), out var entraIdSettings);
             EntraIdSettings entraSettings = entraIdSettings as EntraIdSettings ??
                 throw new InvalidOperationException("missing 'EntraIdSettings' in 'ScaffolderContext.Properties'");
-            string? targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(entraSettings?.Project);
-            var codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("blazorEntraChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
             context.Properties.TryGetValue(nameof(EntraIdModel), out var entraIdModel);
             EntraIdModel entraModel = entraIdModel as EntraIdModel ??
                 throw new InvalidOperationException("missing 'EntraIdModel' in 'ScaffolderContext.Properties'");
@@ -350,12 +367,9 @@ internal static class BlazorEntraScaffolderBuilderExtensions
 
 
             //initialize CodeModificationStep's properties
-            if (!string.IsNullOrEmpty(codeModificationFilePath) &&
-                entraSettings is not null &&
-                codeModifierProperties is not null &&
-                entraModel is not null)
+            if (codeModifierProperties is not null)
             {
-                step.CodeModifierConfigPath = codeModificationFilePath;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(context, ServerRecipe);
                 foreach (var kvp in codeModifierProperties)
                 {
                     step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
@@ -387,26 +401,18 @@ internal static class BlazorEntraScaffolderBuilderExtensions
             var step = config.Step;
             var context = config.Context;
             //get needed properties and cast them as needed
-            if (context.Properties.TryGetValue("BlazorWasmClientProjectPath", out var blazorWasmProject) && blazorWasmProject is string clientProjectPath && !string.IsNullOrEmpty(clientProjectPath))
+            if (GetEntraClientRecipeProject(context) is string clientProjectPath)
             {
-                string targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(clientProjectPath);
-                string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("blazorWasmEntraChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
                 step.ProjectPath = clientProjectPath;
                 context.Properties.TryGetValue(nameof(EntraIdModel), out var entraIdModel);
                 EntraIdModel entraModel = entraIdModel as EntraIdModel ??
                     throw new InvalidOperationException("missing 'EntraIdModel' in 'ScaffolderContext.Properties'");
-                context.Properties.TryGetValue(nameof(EntraIdSettings), out var entraIdSettings);
-                EntraIdSettings entraSettings = entraIdSettings as EntraIdSettings ??
-                    throw new InvalidOperationException("missing 'EntraIdSettings' in 'ScaffolderContext.Properties'");
                 config.Context.Properties.TryGetValue(Internal.Constants.StepConstants.CodeModifierProperties, out var codeModifierPropertiesObj);
                 var codeModifierProperties = codeModifierPropertiesObj as Dictionary<string, string>;
                 //initialize CodeModificationStep's properties
-                if (!string.IsNullOrEmpty(codeModificationFilePath) &&
-                    entraSettings is not null &&
-                    codeModifierProperties is not null &&
-                    entraModel is not null)
+                if (codeModifierProperties is not null)
                 {
-                    step.CodeModifierConfigPath = codeModificationFilePath;
+                    step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(context, ClientRecipe);
                     foreach (var kvp in codeModifierProperties)
                     {
                         step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);

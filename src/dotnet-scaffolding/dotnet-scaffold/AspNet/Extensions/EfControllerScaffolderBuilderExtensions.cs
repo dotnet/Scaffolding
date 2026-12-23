@@ -102,16 +102,14 @@ internal static class EfControllerScaffolderBuilderExtensions
             //get needed properties and cast them as needed
             config.Context.Properties.TryGetValue(nameof(EfControllerSettings), out var efControllerSettingsObj);
             var efControllerSettings = efControllerSettingsObj as EfControllerSettings;
-            string targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(efControllerSettings?.Project);
-            string? codeModificationFilePath = GlobalToolFileFinder.FindCodeModificationConfigFile("efControllerChanges.json", System.Reflection.Assembly.GetExecutingAssembly(), targetFrameworkFolder);
+            string codeModificationFilePath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "efControllerChanges.json");
             config.Context.Properties.TryGetValue(nameof(EfControllerModel), out var efControllerModelObj);
             config.Context.Properties.TryGetValue(Internal.Constants.StepConstants.CodeModifierProperties, out var codeModifierPropertiesObj);
             var codeModifierProperties = codeModifierPropertiesObj as Dictionary<string, string>;
             var efControllerModel = efControllerModelObj as EfControllerModel;
 
             //initialize CodeModificationStep's properties
-            if (!string.IsNullOrEmpty(codeModificationFilePath) &&
-                efControllerSettings is not null &&
+            if (efControllerSettings is not null &&
                 codeModifierProperties is not null &&
                 efControllerModel is not null)
             {

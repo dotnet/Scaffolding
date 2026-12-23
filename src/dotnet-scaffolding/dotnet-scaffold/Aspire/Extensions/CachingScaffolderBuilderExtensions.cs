@@ -91,21 +91,10 @@ internal static class CachingScaffolderBuilderExtensions
             if (config.Context.Properties.TryGetValue(nameof(CommandSettings), out var commandSettingsObj) &&
                 commandSettingsObj is CommandSettings commandSettings)
             {
-                // Find the code modification config file for AppHost Redis
-                var codeModificationFilePath = AspireCodeModificationHelper.FindCodeModificationConfigFile("Caching", "redis-apphost.json", System.Reflection.Assembly.GetExecutingAssembly(), commandSettings.AppHostProject);
-                if (!string.IsNullOrEmpty(codeModificationFilePath))
-                {
-                    var step = config.Step;
-                    step.CodeModifierConfigPath = codeModificationFilePath;
-                    step.ProjectPath = commandSettings.AppHostProject;
-                    step.CodeChangeOptions = [];
-                }
-                else
-                {
-                    // Skip step if config file not found
-                    config.Step.SkipStep = true;
-                    return;
-                }
+                var step = config.Step;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "redis-apphost.json");
+                step.ProjectPath = commandSettings.AppHostProject;
+                step.CodeChangeOptions = [];
             }
             else
             {
@@ -123,18 +112,8 @@ internal static class CachingScaffolderBuilderExtensions
             if (config.Context.Properties.TryGetValue(nameof(CommandSettings), out var commandSettingsObj) &&
                 commandSettingsObj is CommandSettings commandSettings)
             {
-                // Choose config file based on type
-                var configName = commandSettings.Type.Equals("redis-with-output-caching", StringComparison.OrdinalIgnoreCase) ? "redis-webapp-oc.json" : "redis-webapp.json";
-                var codeModificationFilePath = AspireCodeModificationHelper.FindCodeModificationConfigFile("Caching", configName, System.Reflection.Assembly.GetExecutingAssembly(), commandSettings.Project);
-                if (string.IsNullOrEmpty(codeModificationFilePath))
-                {
-                    // Skip if config file not found
-                    step.SkipStep = true;
-                    return;
-                }
-
-                // Set code modification details for the project
-                step.CodeModifierConfigPath = codeModificationFilePath;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(
+                    config.Context, AspireCodeModificationHelper.GetRedisProjectRecipe(commandSettings));
                 step.ProjectPath = commandSettings.Project;
                 step.CodeChangeOptions = [];
             }

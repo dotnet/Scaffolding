@@ -246,11 +246,6 @@ internal class ValidateIdentityStep : ScaffoldStep
             return null;
         }
 
-        var varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
-            workspace,
-            projectInfo.ProjectPath,
-            Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
-
         //find DbContext info or create properties for a new one.
         var dbContextClassName = settings.DataContext;
         DbContextInfo dbContextInfo = new();
@@ -316,6 +311,15 @@ internal class ValidateIdentityStep : ScaffoldStep
         }
 
         bool isRazorPages = Directory.Exists(Path.Combine(projectDirectory, "Pages"));
+        var varPreferences = (PreferVarElsewhere: true, PreferVarWhenTypeIsApparent: true, PreferVarForBuiltInTypes: true);
+        if (isRazorPages)
+        {
+            varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
+                workspace,
+                projectInfo.ProjectPath,
+                Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
+        }
+
         IdentityModel scaffoldingModel = new()
         {
             ProjectInfo = projectInfo,

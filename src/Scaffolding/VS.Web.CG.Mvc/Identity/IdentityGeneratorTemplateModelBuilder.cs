@@ -155,12 +155,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             bool hasExistingLayout = DetermineSupportFileLocation(out string supportFileLocation, out string layout);
 
             string boostrapVersion = string.IsNullOrEmpty(_commandlineModel.BootstrapVersion) ? IdentityGenerator.DefaultBootstrapVersion : _commandlineModel.BootstrapVersion;
-            string projectDirectory = Path.GetDirectoryName(_projectContext.ProjectFullPath)
-                ?? throw new InvalidOperationException($"Unable to determine the project directory for '{_projectContext.ProjectFullPath}'.");
-            var varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
-                _workspace,
-                _projectContext.ProjectFullPath,
-                Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
+            var varPreferences = (PreferVarElsewhere: true, PreferVarWhenTypeIsApparent: true, PreferVarForBuiltInTypes: true);
+            bool isRazorPages = IsRazorPagesLayout();
+            if (isRazorPages)
+            {
+                string projectDirectory = Path.GetDirectoryName(_projectContext.ProjectFullPath)
+                    ?? throw new InvalidOperationException($"Unable to determine the project directory for '{_projectContext.ProjectFullPath}'.");
+                varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
+                    _workspace,
+                    _projectContext.ProjectFullPath,
+                    Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
+            }
 
             var templateModel = new IdentityGeneratorTemplateModel2()
             {
@@ -180,7 +185,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 SupportFileLocation = supportFileLocation,
                 HasExistingNonEmptyWwwRoot = HasExistingNonEmptyWwwRootDirectory,
                 BootstrapVersion = boostrapVersion,
-                IsRazorPagesProject = IsRazorPagesLayout(),
+                IsRazorPagesProject = isRazorPages,
                 IsBlazorProject = IsBlazorProjectLayout(),
                 PreferVarElsewhere = varPreferences.PreferVarElsewhere,
                 PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent,

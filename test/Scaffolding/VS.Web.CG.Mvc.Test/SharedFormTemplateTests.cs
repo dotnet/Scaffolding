@@ -167,7 +167,21 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.Contains("asp-items=\"ViewBag.CategoryId\"", fields);
             Assert.Contains("asp-validation-for=\"CategoryId\"", fields);
 
+            AssertFormClasses(create + edit + fields, bootstrapVersion);
             await BuildAndRunGeneratedViews(files);
+        }
+
+        private static void AssertFormClasses(string view, string bootstrapVersion)
+        {
+            string groupClass = bootstrapVersion == "4" ? "form-group" : "mb-3";
+            string labelClass = bootstrapVersion == "4" ? "control-label" : "form-label";
+            Assert.DoesNotContain(bootstrapVersion == "4" ? "mb-3" : "form-group", view);
+            Assert.DoesNotContain(bootstrapVersion == "4" ? "form-label" : "control-label", view);
+            Assert.Contains($"<div class=\"{groupClass}\">", view);
+            Assert.Contains($"<div class=\"{groupClass} form-check\">", view);
+            Assert.Contains($"<label asp-for=\"Name\" class=\"{labelClass}\"></label>", view);
+            Assert.Contains($"<label asp-for=\"CategoryId\" class=\"{labelClass}\"></label>", view);
+            Assert.Contains("class=\"form-check-label\"", view);
         }
 
         private static async Task BuildAndRunGeneratedViews(TemporaryFileProvider files)
@@ -354,15 +368,23 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         }
 
         [Theory]
-        [InlineData("Create")]
-        [InlineData("Edit")]
-        public async Task StandaloneViewKeepsInlineFields(string templateName)
+        [InlineData("Create", null, false)]
+        [InlineData("Edit", null, false)]
+        [InlineData("Create", "4", false)]
+        [InlineData("Edit", "4", false)]
+        [InlineData("Create", "5", false)]
+        [InlineData("Edit", "5", false)]
+        [InlineData("Create", "4", true)]
+        [InlineData("Edit", "4", true)]
+        [InlineData("Create", "5", true)]
+        [InlineData("Edit", "5", true)]
+        public async Task StandaloneViewKeepsInlineFields(string templateName, string bootstrapVersion, bool useNet8Templates)
         {
             using var files = new TemporaryFileProvider();
-            var scaffolder = CreateScaffolder(files.Root, "5");
+            var scaffolder = CreateScaffolder(files.Root, bootstrapVersion ?? "5", useNet8Templates: useNet8Templates);
             var output = Path.Combine(files.Root, "ProductForm.cshtml");
             await scaffolder.GenerateView(
-                new ViewGeneratorModel { ViewName = "ProductForm", TemplateName = templateName },
+                new ViewGeneratorModel { ViewName = "ProductForm", TemplateName = templateName, BootstrapVersion = bootstrapVersion },
                 CreateModel(), output);
 
             var view = File.ReadAllText(output);
@@ -373,6 +395,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             Assert.False(File.Exists(Path.Combine(files.Root, "_FormFields.cshtml")));
             Assert.Equal(templateName == "Edit", view.Contains("type=\"hidden\" asp-for=\"Id\"", StringComparison.Ordinal));
             Assert.Equal(templateName == "Edit", view.Contains("asp-validation-for=\"CategoryId\"", StringComparison.Ordinal));
+            AssertFormClasses(view, bootstrapVersion);
         }
 
         [Theory]
@@ -463,9 +486,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             };
         }
 
-        private static EFModelBasedViewScaffolder CreateScaffolder(string root, string bootstrapVersion, string packageRoot = null)
+        private static EFModelBasedViewScaffolder CreateScaffolder(string root, string bootstrapVersion, string packageRoot = null, bool useNet8Templates = false)
         {
-            var context = CreateProjectContext(root, bootstrapVersion, packageRoot);
+            var context = CreateProjectContext(root, bootstrapVersion, packageRoot, useNet8Templates);
             var application = new ApplicationInfo("TestApp", root);
             var fileSystem = new DefaultFileSystem();
             var compilation = new RoslynCompilationService(application, new DefaultAssemblyLoadContext(), context);
@@ -474,15 +497,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 Mock.Of<IEntityFrameworkService>(), actions, Mock.Of<IServiceProvider>(), Mock.Of<ILogger>(), fileSystem);
         }
 
-        private static CommonProjectContext CreateProjectContext(string root, string bootstrapVersion, string packageRoot = null)
+        private static CommonProjectContext CreateProjectContext(string root, string bootstrapVersion, string packageRoot = null, bool useNet8Templates = false)
         {
-            var repo = new DirectoryInfo(AppContext.BaseDirectory);
-            while (!File.Exists(Path.Combine(repo.FullName, "All.sln")))
-            {
-                repo = repo.Parent ?? throw new DirectoryNotFoundException("Could not locate All.sln.");
-            }
-
-            var source = Path.Combine(repo.FullName, "src", "Scaffolding", "VS.Web.CG.Mvc", "Templates", "ViewGenerator", $"Bootstrap{bootstrapVersion}");
+            var repo = GetRepositoryRoot();
+            var source = useNet8Templates
+                ? Path.Combine(repo.FullName, "src", "dotnet-scaffolding", "dotnet-scaffold", "AspNet", "Templates", "net8.0", "Views", $"Bootstrap{bootstrapVersion}")
+                : Path.Combine(repo.FullName, "src", "Scaffolding", "VS.Web.CG.Mvc", "Templates", "ViewGenerator", $"Bootstrap{bootstrapVersion}");
             var templateRoot = packageRoot ?? root;
             var destination = bootstrapVersion == "4"
                 ? Path.Combine(templateRoot, "Templates", "ViewGenerator_Versioned", "Bootstrap4")
@@ -492,7 +512,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 File.Copy(template, Path.Combine(destination, Path.GetFileName(template)));
             }
-            File.Copy(Path.Combine(source, "..", "Shared", "_FormFields.cshtml"), Path.Combine(destination, "_FormFields.cshtml"));
+            if (!useNet8Templates)
+            {
+                File.Copy(Path.Combine(source, "..", "Shared", "_FormFields.cshtml"), Path.Combine(destination, "_FormFields.cshtml"));
+            }
 
             return new CommonProjectContext
             {
@@ -505,6 +528,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                     .Distinct()
                     .Select(path => new ResolvedReference(Path.GetFileNameWithoutExtension(path), path))
             };
+        }
+
+        private static DirectoryInfo GetRepositoryRoot()
+        {
+            var repo = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!File.Exists(Path.Combine(repo.FullName, "All.sln")))
+            {
+                repo = repo.Parent ?? throw new DirectoryNotFoundException("Could not locate All.sln.");
+            }
+
+            return repo;
         }
 
         private class Product

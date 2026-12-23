@@ -41,6 +41,26 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Templates;
 public class MvcEfControllerTemplateTests
 {
     [Theory]
+    [InlineData(9, "Create")]
+    [InlineData(9, "Edit")]
+    [InlineData(10, "Create")]
+    [InlineData(10, "Edit")]
+    [InlineData(11, "Create")]
+    [InlineData(11, "Edit")]
+    public void MvcView_FormUsesBootstrap5Classes(int version, string action)
+    {
+        string result = RenderMvcView(version, action);
+
+        Assert.DoesNotContain("form-group", result);
+        Assert.DoesNotContain("control-label", result);
+        Assert.Contains("<div class=\"mb-3\">", result);
+        Assert.Contains("<label asp-for=\"Name\" class=\"form-label\"></label>", result);
+        Assert.Contains("<input asp-for=\"Name\" class=\"form-control\" />", result);
+        Assert.Contains("<span asp-validation-for=\"Name\" class=\"text-danger\"></span>", result);
+        Assert.Contains($"<input type=\"submit\" value=\"{(action == "Edit" ? "Save" : "Create")}\" class=\"btn btn-primary\" />", result);
+    }
+
+    [Theory]
     [InlineData(9, "7", "13", 7)]
     [InlineData(9, null, "13", 13)]
     [InlineData(9, null, null, null)]
@@ -150,28 +170,9 @@ public class MvcEfControllerTemplateTests
     [InlineData(11, "Delete")]
     public void MvcView_PostForm_ExplicitlyCarriesEntityKey(int version, string action)
     {
-        ITextTransformation template = (version, action) switch
-        {
-            (9, "Edit") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.Views.Edit(),
-            (9, _) => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.Views.Delete(),
-            (10, "Edit") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.Views.Edit(),
-            (10, _) => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.Views.Delete(),
-            (11, "Edit") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.Views.Edit(),
-            _ => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.Views.Delete()
-        };
-        var controller = CreateProductEfControllerModel();
-        template.Session = new Dictionary<string, object>
-        {
-            ["Model"] = new ViewModel
-            {
-                PageType = action,
-                ModelInfo = controller.ModelInfo,
-                DbContextInfo = controller.DbContextInfo,
-                ProjectInfo = controller.ProjectInfo
-            }
-        };
-        template.Initialize();
-        Assert.Contains($"asp-action=\"{action}\" asp-route-id=\"@Model.ProductId\"", template.TransformText());
+        string result = RenderMvcView(version, action);
+
+        Assert.Contains($"asp-action=\"{action}\" asp-route-id=\"@Model.ProductId\"", result);
     }
 
     [Theory]
@@ -614,6 +615,36 @@ public class MvcEfControllerTemplateTests
     #endregion
 
     #region Helpers
+
+    private static string RenderMvcView(int version, string action)
+    {
+        ITextTransformation template = (version, action) switch
+        {
+            (9, "Create") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.Views.Create(),
+            (9, "Edit") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.Views.Edit(),
+            (9, "Delete") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.Views.Delete(),
+            (10, "Create") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.Views.Create(),
+            (10, "Edit") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.Views.Edit(),
+            (10, "Delete") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.Views.Delete(),
+            (11, "Create") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.Views.Create(),
+            (11, "Edit") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.Views.Edit(),
+            (11, "Delete") => new Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.Views.Delete(),
+            _ => throw new InvalidOperationException($"Unsupported MVC view: {version}/{action}.")
+        };
+        var controller = CreateProductEfControllerModel();
+        template.Session = new Dictionary<string, object>
+        {
+            ["Model"] = new ViewModel
+            {
+                PageType = action,
+                ModelInfo = controller.ModelInfo,
+                DbContextInfo = controller.DbContextInfo,
+                ProjectInfo = controller.ProjectInfo
+            }
+        };
+        template.Initialize();
+        return template.TransformText();
+    }
 
     private static EfControllerModel CreateBlogEfControllerModel()
     {

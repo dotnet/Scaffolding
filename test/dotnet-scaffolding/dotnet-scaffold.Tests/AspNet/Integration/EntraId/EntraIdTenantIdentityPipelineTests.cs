@@ -135,8 +135,8 @@ public class EntraIdTenantIdentityPipelineTests
         var logger = new Mock<ILogger<ValidateAzureCliIdentityStep>>();
         var identity = new MismatchedIdentityStep(logger.Object)
         {
-            TenantId = string.Empty,
-            Username = string.Empty
+            TenantId = "tenant-a",
+            Username = "user@example.com"
         };
         var files = new Mock<IFileSystem>(MockBehavior.Strict);
         var telemetry = Mock.Of<ITelemetryService>();

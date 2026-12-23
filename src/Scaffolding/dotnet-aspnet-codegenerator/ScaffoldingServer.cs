@@ -154,14 +154,14 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             }
         }
 
-        private void StopListening()
+        private void StopListening(bool preserveQueuedConnections = true)
         {
             lock (_shutdownLock)
             {
                 if (!_listenerStopped)
                 {
                     _stopRequested = true;
-                    if (_socket == null && _server.Server.IsBound && _server.Pending())
+                    if (preserveQueuedConnections && _socket == null && _server.Server.IsBound && _server.Pending())
                     {
                         return;
                     }
@@ -257,7 +257,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
                 {
                     if (disposing)
                     {
-                        StopListening();
+                        StopListening(preserveQueuedConnections: false);
                         _socket?.Dispose();
                     }
                     disposedValue = true;

@@ -32,6 +32,26 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
         }
 
         [Fact]
+        public async Task DisposeStopsListeningWithQueuedConnection()
+        {
+            var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            var logger = new RecordingLogger();
+            using var server = new ScaffoldingServer(listener, logger);
+
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, server.Port);
+            Assert.True(listener.Pending());
+
+            server.WaitForExit(TimeSpan.Zero);
+            Assert.True(listener.Pending());
+
+            server.Dispose();
+
+            Assert.False(listener.Server.IsBound);
+        }
+
+        [Fact]
         public async Task WaitForExitFinishesWhenConnectedChildClosesWithoutCompletionMessage()
         {
             var logger = new RecordingLogger();

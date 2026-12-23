@@ -121,18 +121,29 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
         }
 
         [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void AddPackageDependenciesHandlesIdentityOutsidePrimaryPackageFolder(bool identityInFallbackFolder)
+        [InlineData(true, false, false, true)]
+        [InlineData(true, false, false, false)]
+        [InlineData(false, true, false, false)]
+        [InlineData(false, false, false, false)]
+        [InlineData(false, false, true, false)]
+        public void AddPackageDependenciesHandlesIdentityOutsidePrimaryPackageFolder(
+            bool identityInFallbackFolder, bool hasUsableReference, bool hasStaleReference, bool hasSelectedAssembly)
         {
             using var fileProvider = new TemporaryFileProvider();
             var primaryFolder = Directory.CreateDirectory(Path.Combine(fileProvider.Root, "primary")).FullName;
             var fallbackFolder = Directory.CreateDirectory(Path.Combine(fileProvider.Root, "fallback")).FullName;
-            var identityDll = Path.Combine(fallbackFolder, "microsoft.aspnetcore.identity", "2.2.0", "lib", "Microsoft.AspNetCore.Identity.dll");
+            var packageFolder = Path.Combine(fallbackFolder, "microsoft.aspnetcore.identity", "2.2.0");
+            var identityDll = Path.Combine(packageFolder, "lib", "netstandard2.0", "Microsoft.AspNetCore.Identity.dll");
             if (identityInFallbackFolder)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(identityDll));
-                File.WriteAllText(identityDll, string.Empty);
+                var otherAssembly = Path.Combine(packageFolder, "lib", "net461", "Microsoft.AspNetCore.Identity.dll");
+                Directory.CreateDirectory(Path.GetDirectoryName(otherAssembly));
+                File.WriteAllText(otherAssembly, string.Empty);
+                if (hasSelectedAssembly)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(identityDll));
+                    File.WriteAllText(identityDll, string.Empty);
+                }
             }
 
             const string assetsFileName = "project.assets.json";
@@ -140,7 +151,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
                 {
                   "targets": {
                     "net6.0": {
-                      "Microsoft.AspNetCore.Identity/2.2.0": { "type": "package" }
+                      "Microsoft.AspNetCore.Identity/2.2.0": {
+                        "type": "package",
+                        "compile": { "lib/netstandard2.0/Microsoft.AspNetCore.Identity.dll": {} }
+                      }
                     }
                   },
                   "packageFolders": {
@@ -150,18 +164,43 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
                 }
                 """);
             var existingReference = new ResolvedReference("Existing.dll", Path.Combine(fileProvider.Root, "Existing.dll"));
+            var identityReference = new ResolvedReference("Microsoft.AspNetCore.Identity.dll", Path.Combine(fileProvider.Root, "Microsoft.AspNetCore.Identity.dll"));
+            if (hasUsableReference)
+            {
+                File.Copy(typeof(ProjectContextWriterTests).Assembly.Location, identityReference.ResolvedPath);
+            }
             var context = new CommonProjectContext
             {
                 TargetFramework = "net6.0",
                 TargetFrameworkMoniker = ".NETCoreApp,Version=v6.0",
-                CompilationAssemblies = new[] { existingReference }
+                CompilationAssemblies = hasUsableReference || hasStaleReference
+                    ? new[] { existingReference, identityReference }
+                    : new[] { existingReference }
             };
 
-            var result = context.AddPackageDependencies(Path.Combine(fileProvider.Root, assetsFileName));
+            var assetsFile = Path.Combine(fileProvider.Root, assetsFileName);
+            if (!hasSelectedAssembly && !hasUsableReference)
+            {
+                var dependency = Assert.Single(ProjectContextHelper.GetPackageDependencies(assetsFile, context.TargetFramework, context.TargetFrameworkMoniker));
+                Assert.Equal(identityInFallbackFolder, dependency.Resolved);
+                var error = Assert.Throws<InvalidOperationException>(() => context.AddPackageDependencies(assetsFile));
+                Assert.Contains("Microsoft.AspNetCore.Identity", error.Message);
+                Assert.Contains("2.2.0", error.Message);
+                Assert.Contains("dotnet restore", error.Message);
+                if (identityInFallbackFolder)
+                {
+                    Assert.Contains(Path.Combine("lib", "netstandard2.0", "Microsoft.AspNetCore.Identity.dll"), error.Message);
+                }
+                return;
+            }
 
-            Assert.NotNull(result.GetPackage("Microsoft.AspNetCore.Identity"));
+            var result = context.AddPackageDependencies(assetsFile);
+
+            var identity = result.GetPackage("Microsoft.AspNetCore.Identity");
+            Assert.NotNull(identity);
+            Assert.Equal(identityInFallbackFolder, identity.Resolved);
             Assert.Equal(
-                identityInFallbackFolder ? new[] { existingReference.ResolvedPath, identityDll } : new[] { existingReference.ResolvedPath },
+                new[] { existingReference.ResolvedPath, identityInFallbackFolder ? identityDll : identityReference.ResolvedPath },
                 result.CompilationAssemblies.Select(reference => reference.ResolvedPath),
                 OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         }

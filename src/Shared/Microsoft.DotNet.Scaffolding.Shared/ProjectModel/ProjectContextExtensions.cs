@@ -35,8 +35,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
         {
             //get project assets file
             var packageDependencies = ProjectContextHelper.GetPackageDependencies(projectAssetsFile, projectInformation.TargetFramework, projectInformation.TargetFrameworkMoniker);
-            var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies).ToList();
             var compilationList = projectInformation.CompilationAssemblies.ToList();
+            var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies, compilationList);
             compilationList.AddRange(additionalCompilation);
             var newProjectContext = new CommonProjectContext()
             {

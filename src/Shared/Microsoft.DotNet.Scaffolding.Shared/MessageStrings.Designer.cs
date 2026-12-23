@@ -248,6 +248,24 @@ namespace Microsoft.DotNet.Scaffolding.Shared {
                 return ResourceManager.GetString("ProtocolVersionMismatch", resourceCulture);
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized string with restore guidance for a missing scaffolding package.
+        /// </summary>
+        internal static string ScaffoldingPackageNotFound {
+            get {
+                return ResourceManager.GetString("ScaffoldingPackageNotFound", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string with restore guidance for a missing scaffolding assembly.
+        /// </summary>
+        internal static string ScaffoldingAssemblyNotFound {
+            get {
+                return ResourceManager.GetString("ScaffoldingAssemblyNotFound", resourceCulture);
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized string similar to Deleted directory: &apos;{0}&apos;.

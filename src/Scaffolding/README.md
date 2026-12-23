@@ -14,3 +14,8 @@ For more information on ASP.NET scaffolding, see the following tutorials:
 * [Scaffold Identity](https://docs.microsoft.com/aspnet/core/security/authentication/scaffold-identity)
 
 This project is part of ASP.NET Core. You can find samples, documentation and getting started instructions for ASP.NET Core at the [home repository](https://github.com/dotnet/aspnetcore).
+
+Scaffolding uses the selected restore target's compile assemblies for Identity
+and Entity Framework Core packages, or runtime assemblies if no compile DLLs
+are listed. If a required package or assembly cannot be found, run `dotnet
+restore` for the project and try again.

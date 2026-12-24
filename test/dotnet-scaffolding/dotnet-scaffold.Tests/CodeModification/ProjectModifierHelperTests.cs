@@ -45,9 +45,89 @@ public class ProjectModifierHelperTests
             }
         ], semanticModel: model, dbContextNamespace: "Data")!.ToFullString();
 
-        Assert.Contains("AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()", updated);
+        Assert.Contains("AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<", updated);
+        Assert.Contains("AppDbContext>()", updated);
+        Assert.Contains("AppDbContext>()", updated);
         Assert.Equal(!useAspire, updated.Contains("GetConnectionString("));
         Assert.Equal(!useAspire, updated.Contains(".AddDbContext<"));
+    }
+
+    [Fact]
+    public void IdentityRecipe_UsesRenamedBuilderAndQualifiedContext()
+    {
+        var (root, model) = CreateAspireProgram(
+            "webBuilder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");",
+            importContextNamespace: false);
+        var updated = DocumentBuilder.ApplyChangesToMethod(root,
+        [
+            new CodeSnippet
+            {
+                Block = "webBuilder.Services.AddDbContext<AppDbContext>()",
+                CheckBlock = "webBuilder.Services.AddDbContext"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "webBuilder.Services.AddDbContext",
+                Block = "webBuilder.Services.AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()"
+            }
+        ], semanticModel: model, dbContextNamespace: "Data")!.ToFullString();
+
+        Assert.Contains("AddEntityFrameworkStores<global::Data.AppDbContext>()", updated);
+        Assert.DoesNotContain("builder.Services.AddDefaultIdentity", updated);
+        Assert.True(updated.IndexOf("AddEntityFrameworkStores", StringComparison.Ordinal) <
+                    updated.IndexOf("webBuilder.Build()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void IdentityRecipe_InsertsOutsideConditionalAndBeforeBuild()
+    {
+        var (root, model) = CreateAspireProgram(
+            "#if USE_ASPIRE\nbuilder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");\n#else\nbuilder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");\n#endif");
+        var updated = DocumentBuilder.ApplyChangesToMethod(root,
+        [
+            new CodeSnippet
+            {
+                Block = "builder.Services.AddDbContext<AppDbContext>()",
+                CheckBlock = "builder.Services.AddDbContext"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "builder.Services.AddDbContext",
+                Block = "builder.Services.AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()"
+            }
+        ], semanticModel: model, dbContextNamespace: "Data")!.ToFullString();
+
+        var identityIndex = updated.IndexOf("AddEntityFrameworkStores", StringComparison.Ordinal);
+        var buildIndex = updated.IndexOf("builder.Build()", StringComparison.Ordinal);
+        Assert.True(identityIndex >= 0);
+        Assert.True(buildIndex >= 0);
+        Assert.True(identityIndex < buildIndex);
+    }
+
+    [Fact]
+    public void IdentityRecipe_IgnoresAddDbContextTextAndUsesAspireAnchor()
+    {
+        var (root, model) = CreateAspireProgram(
+            "Console.WriteLine(\"builder.Services.AddDbContext\");\nbuilder.AddNpgsqlDbContext<Data.AppDbContext>(\"db\");");
+        var updated = DocumentBuilder.ApplyChangesToMethod(root,
+        [
+            new CodeSnippet
+            {
+                Block = "builder.Services.AddDbContext<AppDbContext>()",
+                CheckBlock = "builder.Services.AddDbContext"
+            },
+            new CodeSnippet
+            {
+                InsertAfter = "builder.Services.AddDbContext",
+                Block = "builder.Services.AddDefaultIdentity<AppUser>().AddEntityFrameworkStores<AppDbContext>()"
+            }
+        ], semanticModel: model, dbContextNamespace: "Data")!.ToFullString();
+
+        var logIndex = updated.IndexOf("Console.WriteLine", StringComparison.Ordinal);
+        var identityIndex = updated.IndexOf("AddEntityFrameworkStores", StringComparison.Ordinal);
+        var buildIndex = updated.IndexOf("builder.Build()", StringComparison.Ordinal);
+        Assert.True(logIndex < identityIndex);
+        Assert.True(identityIndex < buildIndex);
     }
 
     [Theory]
@@ -83,6 +163,7 @@ public class ProjectModifierHelperTests
         {
             var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
             var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);
+            var builderIdentifier = registration.Contains("webBuilder.", StringComparison.Ordinal) ? "webBuilder" : "builder";
             MetadataReference CreateProvider(string assembly, string method)
             {
                 var source = $$"""
@@ -102,9 +183,9 @@ public class ProjectModifierHelperTests
                 using Microsoft.Extensions.Hosting;
                 {{(importContextNamespace ? "using Data;" : "")}}
                 using ContextAlias = Data.AppDbContext;
-                var builder = WebApplication.CreateBuilder(args);
+                var {{builderIdentifier}} = WebApplication.CreateBuilder(args);
                 {{registration}}
-                var app = builder.Build();
+                var app = {{builderIdentifier}}.Build();
                 class WebApplication
                 {
                     public static WebApplication CreateBuilder(string[] args) => new();

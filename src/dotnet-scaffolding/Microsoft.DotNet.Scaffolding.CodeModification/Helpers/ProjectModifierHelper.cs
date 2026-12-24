@@ -474,7 +474,7 @@ internal static class ProjectModifierHelper
             return;
         }
 
-        var updatedSource = ApplyTextReplacements(source, codeChanges);
+        var updatedSource = ApplyTextReplacements(source, codeChanges, filePath);
         if (updatedSource != source)
         {
             File.WriteAllText(filePath, updatedSource);
@@ -496,7 +496,7 @@ internal static class ProjectModifierHelper
         }
 
         var source = (await fileDoc.GetTextAsync()).ToString();
-        var updatedSource = ApplyTextReplacements(source, codeChanges);
+        var updatedSource = ApplyTextReplacements(source, codeChanges, fileDoc.FilePath ?? fileDoc.Name);
         if (updatedSource == source)
         {
             return null;
@@ -520,12 +520,21 @@ internal static class ProjectModifierHelper
         return null;
     }
 
-    private static string ApplyTextReplacements(string source, IEnumerable<CodeSnippet> codeChanges)
+    private static string ApplyTextReplacements(string source, IEnumerable<CodeSnippet> codeChanges, string filePath)
     {
+        var isMarkup = MarkupHelper.IsRazorFile(filePath) || filePath.EndsWith(".html", StringComparison.OrdinalIgnoreCase);
         var trimmedSource = TrimStatement(source);
-        foreach (var change in codeChanges.Where(c => !trimmedSource.Contains(TrimStatement(c.Block))))
+        foreach (var change in codeChanges)
         {
-            if (!string.IsNullOrEmpty(change.CheckBlock) && source.Contains(change.CheckBlock, StringComparison.OrdinalIgnoreCase))
+            var activeSource = isMarkup ? MarkupHelper.MaskComments(filePath, source) : source;
+            var sourceToCheck = isMarkup ? TrimStatement(activeSource) : trimmedSource;
+            var blockToCheck = TrimStatement(isMarkup ? MarkupHelper.MaskComments(filePath, change.Block) : change.Block);
+            // Comment-only blocks still need to be inserted once.
+            var blockExists = isMarkup && blockToCheck.Length == 0
+                ? TrimStatement(source).Contains(TrimStatement(change.Block))
+                : sourceToCheck.Contains(blockToCheck);
+            if (blockExists ||
+                (!string.IsNullOrEmpty(change.CheckBlock) && activeSource.Contains(change.CheckBlock, StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
@@ -533,7 +542,7 @@ internal static class ProjectModifierHelper
             var snippet = change.ReplaceSnippet is null ? string.Empty : string.Join("\n", change.ReplaceSnippet).Replace("\r\n", "\n");
             if (!string.IsNullOrEmpty(snippet))
             {
-                source = ReplaceSnippet(source, snippet, change.Block);
+                source = ReplaceSnippet(source, snippet, change.Block, isMarkup ? activeSource : null);
             }
             else if (change.Prepend)
             {
@@ -548,8 +557,24 @@ internal static class ProjectModifierHelper
         return source;
     }
 
-    private static string ReplaceSnippet(string source, string snippet, string replacement)
+    private static string ReplaceSnippet(string source, string snippet, string replacement, string? activeSource = null)
     {
+        if (activeSource is not null)
+        {
+            var activePattern = string.Join(@"\r?\n", snippet.Split('\n').Select(Regex.Escape));
+            var result = new StringBuilder(source);
+            foreach (var match in Regex.Matches(activeSource, activePattern).Cast<Match>().Reverse())
+            {
+                if (!source.AsSpan(match.Index, match.Length).SequenceEqual(activeSource.AsSpan(match.Index, match.Length)))
+                {
+                    continue;
+                }
+                result.Remove(match.Index, match.Length);
+                result.Insert(match.Index, replacement);
+            }
+            return result.ToString();
+        }
+
         if (!snippet.Contains('\n'))
         {
             return source.Replace(snippet, replacement, StringComparison.Ordinal);

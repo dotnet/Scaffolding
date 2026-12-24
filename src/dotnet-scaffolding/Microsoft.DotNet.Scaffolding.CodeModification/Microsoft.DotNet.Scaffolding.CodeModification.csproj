@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="dotnet-scaffold.Tests" />
+    <InternalsVisibleTo Include="dotnet-scaffold" />
   </ItemGroup>
 
   <ItemGroup>

@@ -356,7 +356,6 @@ public class CodeService : ICodeService, IDisposable
     public async Task<List<ISymbol>> GetAllClassSymbolsAsync()
     {
         EnsureInitialized();
-        List<ISymbol> classSymbols = [];
         if (_compilation is null)
         {
             // Model discovery retains its lightweight source-only fallback below.
@@ -378,27 +377,39 @@ public class CodeService : ICodeService, IDisposable
             }
         }
 
-        List<ISymbol?>? compilationClassSymbols = _compilation?.SyntaxTrees.SelectMany(tree =>
+        return GetClassSymbols(_compilation);
+    }
+
+    /// <summary>
+    /// Discovers class symbols in the compilation used for document operations, including the SDK-resolved
+    /// fallback. Consumers that also bind syntax must use this compilation with the returned symbols.
+    /// </summary>
+    internal async Task<(List<ISymbol> Symbols, Compilation? Compilation)> GetWorkspaceClassSymbolsAsync()
+    {
+        var documents = await GetAllDocumentsAsync();
+        var compilation = documents.Count > 0 ? await documents[0].Project.GetCompilationAsync() : null;
+        var symbols = compilation is not null ? GetClassSymbols(compilation) : await GetAllClassSymbolsAsync();
+        return (symbols, compilation);
+    }
+
+    private static List<ISymbol> GetClassSymbols(Compilation? compilation)
+    {
+        if (compilation is null)
         {
-            var model = _compilation.GetSemanticModel(tree);
+            return [];
+        }
+
+        return compilation.SyntaxTrees.SelectMany(tree =>
+        {
+            var model = compilation.GetSemanticModel(tree);
             return tree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
                 .Select(classSyntax => model.GetDeclaredSymbol(classSyntax))
-                .Where(classSymbol => classSymbol is not null &&
-                                     !classSymbol.MetadataName.StartsWith("<"));    //if the metadata name starts with < it is a compiler generated class
+                .Where(classSymbol => classSymbol is not null && !classSymbol.MetadataName.StartsWith("<"));
         })
-        .Append(_compilation.GetEntryPoint(CancellationToken.None)?.ContainingType)
+        .Append(compilation.GetEntryPoint(CancellationToken.None)?.ContainingType)
         .Distinct(SymbolEqualityComparer.Default)
+        .OfType<ISymbol>()
         .ToList();
-
-        compilationClassSymbols?.ForEach(x =>
-        {
-            if (x is not null)
-            {
-                classSymbols.Add(x);
-            }
-        });
-
-        return classSymbols;
     }
 
     /// <summary>

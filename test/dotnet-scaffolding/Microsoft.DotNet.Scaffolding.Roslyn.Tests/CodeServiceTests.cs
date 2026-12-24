@@ -66,6 +66,35 @@ public class CodeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetWorkspaceClassSymbolsAsync_FallbackWorkspace_ReturnsSymbolsFromWorkspaceCompilation()
+    {
+        File.WriteAllText(Path.Combine(_directory, "Models.cs"),
+            "namespace Models { public class City { } public class AppDbContext { } }");
+        using var service = await CreateFallbackServiceAsync();
+        Assert.IsType<AdhocWorkspace>(await service.GetWorkspaceAsync());
+
+        // Seed the separate source-only compilation that ordinary model discovery caches on fallback.
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var factory = typeof(CodeService).GetMethod("GetFallbackCompilationAsync", privateInstance)!;
+        var lightweightCompilation = await (Task<Compilation>)factory.Invoke(service, null)!;
+        Assert.NotNull(lightweightCompilation);
+        typeof(CodeService).GetField("_compilation", privateInstance)!.SetValue(service, lightweightCompilation);
+        var lightweightSymbols = await service.GetAllClassSymbolsAsync();
+
+        var (symbols, compilation) = await service.GetWorkspaceClassSymbolsAsync();
+        Assert.NotNull(compilation);
+        foreach (var name in new[] { "City", "AppDbContext" })
+        {
+            var lightweightSymbol = Assert.Single(lightweightSymbols, symbol => symbol.Name == name);
+            Assert.False(compilation.ContainsSyntaxTree(Assert.Single(lightweightSymbol.DeclaringSyntaxReferences).SyntaxTree));
+
+            var symbol = Assert.Single(symbols, symbol => symbol.Name == name);
+            Assert.True(compilation.ContainsSyntaxTree(Assert.Single(symbol.DeclaringSyntaxReferences).SyntaxTree));
+            Assert.True(SymbolEqualityComparer.Default.Equals(symbol, compilation.GetTypeByMetadataName($"Models.{name}")));
+        }
+    }
+
+    [Fact]
     public async Task GetWorkspaceAsync_FallbackWorkspace_ReportsProjectResolutionFailure()
     {
         using var service = new CodeService(NullLogger.Instance, Path.Combine(_directory, "Missing.csproj"));

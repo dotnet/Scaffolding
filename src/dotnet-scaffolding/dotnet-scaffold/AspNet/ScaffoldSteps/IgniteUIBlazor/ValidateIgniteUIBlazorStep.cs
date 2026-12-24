@@ -78,8 +78,9 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
 
         context.Properties.Add(nameof(IgniteUIBlazorSettings), settings);
 
-        _logger.LogInformation("Initializing Ignite UI for Blazor scaffolding model...");
-        var model = await GetModelAsync(context, settings);
+        var model = await ScaffoldingModelStatus.RunAsync(_logger,
+            logger => GetModelAsync(context, settings, logger),
+            "Initializing Ignite UI for Blazor scaffolding model...");
         if (model is null)
         {
             _logger.LogError("An error occurred while initializing the Ignite UI for Blazor scaffolding model.");
@@ -136,9 +137,9 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
     /// <summary>
     /// Initializes and returns the <see cref="IgniteUIBlazorModel"/> for scaffolding.
     /// </summary>
-    private async Task<IgniteUIBlazorModel?> GetModelAsync(ScaffolderContext context, IgniteUIBlazorSettings settings)
+    private async Task<IgniteUIBlazorModel?> GetModelAsync(ScaffolderContext context, IgniteUIBlazorSettings settings, ILogger logger)
     {
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         var projectDirectory = Path.GetDirectoryName(projectInfo.ProjectPath);
         if (projectInfo.CodeService is null || string.IsNullOrEmpty(projectDirectory))
@@ -151,7 +152,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
         // ClassAnalyzers.GetProjectInfo above has registered MSBuild.
         if (!IgniteUIBlazorProjectInspector.TryEvaluate(settings.Project, out var projectEvaluation, out var evaluationError))
         {
-            _logger.LogError(evaluationError);
+            logger.LogError(evaluationError);
             return null;
         }
 
@@ -159,7 +160,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
         bool isMauiBlazorHybridProject = !isWebAssemblyProject && projectEvaluation.IsMauiBlazorHybrid;
         if (!isWebAssemblyProject && !isMauiBlazorHybridProject && !projectEvaluation.UsesWebSdk)
         {
-            _logger.LogError(IgniteUIBlazorProjectInspector.GetUnsupportedProjectError(projectEvaluation, hasWebAssemblyClient: false));
+            logger.LogError(IgniteUIBlazorProjectInspector.GetUnsupportedProjectError(projectEvaluation, hasWebAssemblyClient: false));
             return null;
         }
 
@@ -175,7 +176,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
         {
             if (!BlazorWebAssemblyClientProjectResolver.TryGetClient(settings.Project, _fileSystem, out var client, out var error))
             {
-                _logger.LogError(error);
+                logger.LogError(error);
                 return null;
             }
 
@@ -184,10 +185,10 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
                 // The resolver returns fully qualified project paths, so the directory is always available.
                 clientProjectPath = client.Value.ProjectPath;
                 clientImportsFilePath = IgniteUIBlazorHelper.GetClientImportsFilePath(_fileSystem, Path.GetDirectoryName(clientProjectPath)!);
-                _logger.LogInformation($"Found Blazor WebAssembly client project '{clientProjectPath}'; it will be configured as well.");
+                logger.LogInformation($"Found Blazor WebAssembly client project '{clientProjectPath}'; it will be configured as well.");
                 if (!IgniteUIBlazorProjectInspector.TryEvaluate(clientProjectPath, out clientEvaluation, out evaluationError))
                 {
-                    _logger.LogError(evaluationError);
+                    logger.LogError(evaluationError);
                     return null;
                 }
             }
@@ -196,7 +197,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
         var unsupportedProjectError = IgniteUIBlazorProjectInspector.GetUnsupportedProjectError(projectEvaluation, hasWebAssemblyClient: clientEvaluation is not null);
         if (unsupportedProjectError is not null)
         {
-            _logger.LogError(unsupportedProjectError);
+            logger.LogError(unsupportedProjectError);
             return null;
         }
 
@@ -208,7 +209,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
             .ToList();
         if (packageConflictErrors.Count > 0)
         {
-            packageConflictErrors.ForEach(error => _logger.LogError(error));
+            packageConflictErrors.ForEach(error => logger.LogError(error));
             return null;
         }
 
@@ -225,7 +226,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
             (interactivity, var interactivityError) = await BlazorInteractivityAnalyzer.AnalyzeAsync(programDocument, programPath, settings.Project, allowSyntaxFallback: true);
             if (interactivity is null)
             {
-                _logger.LogError(interactivityError);
+                logger.LogError(interactivityError);
                 return null;
             }
 
@@ -236,7 +237,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
             addInteractiveServerSupport = interactivity.UsesRazorComponents && (hasNoInteractivity || interactivity.HasPartialInteractiveServer);
             if (addInteractiveServerSupport && !interactivity.MapsRazorComponents)
             {
-                _logger.LogError(
+                logger.LogError(
                     $"Ignite UI components require an interactive render mode, but '{programPath}' {(hasNoInteractivity ? "configures none" : "configures Interactive Server only partially")} and does not map its components with 'app.MapRazorComponents<App>()', so Interactive Server support cannot be added. " +
                     "Chain '.AddInteractiveServerComponents()' after 'builder.Services.AddRazorComponents()' and '.AddInteractiveServerRenderMode()' after 'app.MapRazorComponents<App>()', then re-run the scaffolder.");
                 return null;
@@ -249,7 +250,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
                 var missing = interactivity.UsesInteractiveWebAssembly
                     ? "'.AddInteractiveWebAssemblyRenderMode()' after 'app.MapRazorComponents<App>()'"
                     : "'.AddInteractiveWebAssemblyComponents()' after 'builder.Services.AddRazorComponents()'";
-                _logger.LogError(
+                logger.LogError(
                     $"Ignite UI components require an interactive render mode, but '{programPath}' configures Interactive WebAssembly only partially. " +
                     $"Chain {missing}, then re-run the scaffolder.");
                 return null;
@@ -257,29 +258,29 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
 
             if (addInteractiveServerSupport)
             {
-                _logger.LogInformation(hasNoInteractivity
+                logger.LogInformation(hasNoInteractivity
                     ? "This Blazor Web App has no interactive render mode configured; Interactive Server support will be added to Program.cs. Existing pages keep their render modes."
                     : $"This Blazor Web App configures Interactive Server only partially; '{(interactivity.UsesInteractiveServer ? "AddInteractiveServerRenderMode()" : "AddInteractiveServerComponents()")}' will be added to Program.cs. Existing pages keep their render modes.");
             }
         }
 
         var hostPagePath = IgniteUIBlazorHelper.FindHostPage(_fileSystem, projectDirectory);
-        var (theme, themeVariant) = ResolveTheme(settings, hostPagePath);
+        var (theme, themeVariant) = ResolveTheme(settings, hostPagePath, logger);
         var stylesheetPath = IgniteUIBlazorHelper.GetThemeStylesheetPath(theme, themeVariant);
         if (hostPagePath is null)
         {
             // The remaining setup still runs; the theme step then fails and reports the <link> to add manually.
-            _logger.LogWarning($"Could not find a host page ({string.Join(", ", IgniteUIBlazorHelper.HostPageCandidates)}) in '{projectDirectory}'. The theme stylesheet cannot be linked automatically.");
+            logger.LogWarning($"Could not find a host page ({string.Join(", ", IgniteUIBlazorHelper.HostPageCandidates)}) in '{projectDirectory}'. The theme stylesheet cannot be linked automatically.");
         }
 
         // The service registration is required, so its code modification configs must be available before anything changes.
         var codeModificationConfigPath = FindCodeModificationConfig(
             settings.Project,
-            IgniteUIBlazorScaffolderBuilderExtensions.GetCodeModificationConfigFileName(isWebAssemblyProject, isMauiBlazorHybridProject));
+            IgniteUIBlazorScaffolderBuilderExtensions.GetCodeModificationConfigFileName(isWebAssemblyProject, isMauiBlazorHybridProject), logger);
         string? clientCodeModificationConfigPath = null;
         if (codeModificationConfigPath is null ||
             (clientProjectPath is not null &&
-             (clientCodeModificationConfigPath = FindCodeModificationConfig(clientProjectPath, IgniteUIBlazorScaffolderBuilderExtensions.WasmCodeModificationConfigFileName)) is null))
+             (clientCodeModificationConfigPath = FindCodeModificationConfig(clientProjectPath, IgniteUIBlazorScaffolderBuilderExtensions.WasmCodeModificationConfigFileName, logger)) is null))
         {
             return null;
         }
@@ -291,7 +292,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
         Dictionary<string, string> themeCodeModifierProperties = [];
         if (hostPagePath is not null)
         {
-            themeCodeModificationConfigPath = FindCodeModificationConfig(settings.Project, IgniteUIBlazorScaffolderBuilderExtensions.ThemeCodeModificationConfigFileName);
+            themeCodeModificationConfigPath = FindCodeModificationConfig(settings.Project, IgniteUIBlazorScaffolderBuilderExtensions.ThemeCodeModificationConfigFileName, logger);
             if (themeCodeModificationConfigPath is null)
             {
                 return null;
@@ -338,7 +339,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
     /// Finds the code modification config that registers the Ignite UI services in <paramref name="projectPath"/>,
     /// for the project's target framework. Logs an error when the config is missing from the tool installation.
     /// </summary>
-    private string? FindCodeModificationConfig(string projectPath, string configFileName)
+    private string? FindCodeModificationConfig(string projectPath, string configFileName, ILogger logger)
     {
         var targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(projectPath);
         var configPath = GlobalToolFileFinder.FindCodeModificationConfigFile(
@@ -347,7 +348,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
             targetFrameworkFolder);
         if (string.IsNullOrEmpty(configPath))
         {
-            _logger.LogError(
+            logger.LogError(
                 $"Unable to find the code modification configuration '{configFileName}' for {targetFrameworkFolder}, which registers the Ignite UI for Blazor services in '{projectPath}'. " +
                 "The dotnet-scaffold installation may be incomplete; reinstall the tool and re-run the scaffolder.");
             return null;
@@ -361,7 +362,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
     /// value of the Ignite UI theme already linked in the host page, so a re-run does not change the app's appearance;
     /// without a linked theme the defaults (bootstrap, light) apply.
     /// </summary>
-    private (string Theme, string ThemeVariant) ResolveTheme(IgniteUIBlazorSettings settings, string? hostPagePath)
+    private (string Theme, string ThemeVariant) ResolveTheme(IgniteUIBlazorSettings settings, string? hostPagePath, ILogger logger)
     {
         if ((settings.Theme is not null && settings.ThemeVariant is not null) ||
             hostPagePath is null ||
@@ -375,7 +376,7 @@ internal class ValidateIgniteUIBlazorStep : ScaffoldStep
         var kept = settings.Theme is null && settings.ThemeVariant is null ? $"theme '{theme}' ({themeVariant})"
             : settings.Theme is null ? $"theme '{theme}'"
             : $"theme variant '{themeVariant}'";
-        _logger.LogInformation(
+        logger.LogInformation(
             $"Keeping the Ignite UI {kept} already linked in '{Path.GetFileName(hostPagePath)}'. " +
             $"Pass {AspNetConstants.CliOptions.IgniteUIThemeOption} / {AspNetConstants.CliOptions.IgniteUIThemeVariantOption} to change it.");
         return (theme, themeVariant);

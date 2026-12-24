@@ -88,8 +88,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         }
 
         //initialize RazorPageModel
-        _logger.LogInformation("Initializing scaffolding model...");
-        var razorPageModel = await GetRazorPageModelAsync(context, razorPagesSettings);
+        var razorPageModel = await ScaffoldingModelStatus.RunAsync(_logger, logger => GetRazorPageModelAsync(context, razorPagesSettings, logger));
         if (razorPageModel is null)
         {
             _logger.LogError("An error occurred.");
@@ -190,9 +189,10 @@ internal class ValidateRazorPagesStep : ScaffoldStep
     /// <param name="context">The scaffolder context.</param>
     /// <param name="settings">The validated CRUD settings.</param>
     /// <returns>A task that represents the asynchronous operation, with the RazorPageModel as the result.</returns>
-    private async Task<RazorPageModel?> GetRazorPageModelAsync(ScaffolderContext context, CrudSettings settings)
+    /// <param name="logger">Logger for model initialization diagnostics.</param>
+    private async Task<RazorPageModel?> GetRazorPageModelAsync(ScaffolderContext context, CrudSettings settings, ILogger logger)
     {
-        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
+        ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         var projectDirectory = Path.GetDirectoryName(projectInfo.ProjectPath);
         if (projectInfo is null || projectInfo.CodeService is null || string.IsNullOrEmpty(projectDirectory))
@@ -206,7 +206,7 @@ internal class ValidateRazorPagesStep : ScaffoldStep
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'") ;
+            logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
         else
@@ -214,10 +214,10 @@ internal class ValidateRazorPagesStep : ScaffoldStep
             modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
         }
 
-        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
+        var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, logger);
         if (!validateModelInfoResult)
         {
-            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
+            logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");
             return null;
         }
 

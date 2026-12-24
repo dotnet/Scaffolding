@@ -140,7 +140,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
                 fileProvider.Add(Path.Combine("App", "App.csproj"), """
                     <Project Sdk="Microsoft.NET.Sdk">
                       <PropertyGroup>
-                        <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+                        <TargetFrameworks>net10.0;net11.0</TargetFrameworks><ProjectAssetsFile Condition="'$(TargetFramework)' == 'net11.0'">$(MSBuildProjectExtensionsPath)net11.0/project.assets.json</ProjectAssetsFile>
                       </PropertyGroup>
                     </Project>
                     """);
@@ -154,8 +154,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
 
                 var paths = MsBuildProjectContextBuilder.EvaluateProjectPaths(projectPath, "Debug", new ConsoleLogger(), "net11.0");
 
-                Assert.Equal(Path.Combine(customIntermediate, "project.assets.json"), paths.AssetsFile, ignoreCase: true);
-                Assert.True(File.Exists(paths.AssetsFile));
+                Assert.Equal(Path.Combine(customIntermediate, "net11.0", "project.assets.json"), paths.AssetsFile, ignoreCase: true);
+                Assert.True(File.Exists(Path.Combine(customIntermediate, "project.assets.json")));
                 Assert.False(Directory.Exists(Path.Combine(projectDirectory, "obj")));
             }
         }

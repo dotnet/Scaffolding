@@ -25,6 +25,10 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                     new object[] {"NameSpace with spaces","NameSpace_with_spaces"},
                     new object[] {"Namespace-with-hyphens","Namespace_with_hyphens"},
                     new object[] {"9.0namespace.numb3r3d","_9._0namespace.numb3r3d"},
+                    new object[] {"class","_class"},
+                    new object[] {"Demo.namespace.int","Demo._namespace._int"},
+                    new object[] {"Demo.Class.className","Demo.Class.className"},
+                    new object[] {"Demo.async.record","Demo.async.record"},
                     new object[] {"","_"},
                     new object[] {"    ","_"},
                     new object[] { "prénom", "prénom" }
@@ -53,7 +57,16 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
                     new object[] {$"{sep}Valid{sep}NameSpace", "prefix", "prefix.Valid.NameSpace"},
                     new object[] {$"Valid{sep}Name.Space", "prefix", "prefix.Valid.Name.Space"},
                     new object[] {$"..{sep}..{sep}name.space", null, "name.space"},
-                    new object[] {$"..{sep}..{sep}", null, "_"}
+                    new object[] {$"..{sep}..{sep}", null, "_"},
+                    new object[] {"Valid/NameSpace", null, "Valid.NameSpace"},
+                    new object[] {"Valid/NameSpace", "prefix", "prefix.Valid.NameSpace"},
+                    new object[] {$"Valid{sep}Nested/NameSpace", "prefix", "prefix.Valid.Nested.NameSpace"},
+                    new object[] {"/Valid/Name-Space/9NameSpace/", "prefix", "prefix.Valid.Name_Space._9NameSpace"},
+                    new object[] {"Pages/class", "Demo", "Demo.Pages._class"},
+                    new object[] {$"Pages{sep}class", "Demo", "Demo.Pages._class"},
+                    new object[] {$"Pages{sep}class/namespace", "Demo", "Demo.Pages._class._namespace"},
+                    new object[] {"Pages/class", "namespace.Demo", "_namespace.Demo.Pages._class"},
+                    new object[] {"class/Pages", null, "_class.Pages"}
                 };
             }
         }

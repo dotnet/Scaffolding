@@ -19,7 +19,7 @@ namespace TestProject
             _context = context;
         }
 
-        public Car Car { get; set; }
+        public global::Library1.Models.Car Car { get; set; }
 
         public async Task<IActionResult> OnGetAsync(string id)
         {

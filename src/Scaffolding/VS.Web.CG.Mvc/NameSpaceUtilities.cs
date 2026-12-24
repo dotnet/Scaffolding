@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
@@ -20,7 +21,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 }
                 result = result + chars[i];
             }
-            if (Char.IsDigit(result[0]))
+            if (Char.IsDigit(result[0]) || SyntaxFacts.GetKeywordKind(result) != SyntaxKind.None)
             {
                 result = "_" + result;
             }
@@ -29,6 +30,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 
         /// <summary>
         /// Converts a namespace name to a safe namespace name.
+        /// Prefixes digit-leading and reserved-keyword segments with an underscore.
         /// </summary>
         public static string GetSafeNamespaceName(string namespaceName)
         {
@@ -61,7 +63,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
         public static string GetSafeNamespaceFromPath(string path, string namespacePrefix = null)
         {
             ArgumentNullException.ThrowIfNull(path);
-            var namespaceName = path.Replace(Path.DirectorySeparatorChar, '.');
+            var namespaceName = path.Replace(Path.DirectorySeparatorChar, '.')
+                .Replace(Path.AltDirectorySeparatorChar, '.');
             if (!string.IsNullOrEmpty(namespacePrefix))
             {
                 namespaceName = namespacePrefix + "." + namespaceName;

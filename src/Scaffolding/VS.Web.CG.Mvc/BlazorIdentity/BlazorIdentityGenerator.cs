@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.DotNet.Scaffolding.Shared;
@@ -150,6 +151,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             AddStaticFiles(blazorTemplateModel);
             AddReadmeFile(blazorTemplateModel.BaseOutputPath);
             await ModifyFilesAsync(blazorTemplateModel);
+            AddComponentImports(blazorTemplateModel);
         }
 
         internal void AddReadmeFile(string outputPath)
@@ -160,8 +162,45 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             Logger.LogMessage($"Added Blazor identity file : {fileName}");
         }
 
+        private void AddComponentImports(BlazorIdentityModel model)
+        {
+            var sourceDirectory = Path.Combine(AppInfo.ApplicationBasePath, "Components");
+            var outputDirectory = Path.Combine(model.BaseOutputPath, "Components");
+            var relativePath = Path.GetRelativePath(sourceDirectory, outputDirectory);
+            if (relativePath != ".." && !relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) &&
+                !Path.IsPathRooted(relativePath))
+            {
+                return;
+            }
+
+            var sourcePath = Path.Combine(sourceDirectory, "_Imports.razor");
+            var outputPath = Path.Combine(outputDirectory, "_Imports.razor");
+            if (FileSystem.FileExists(sourcePath) && !FileSystem.FileExists(outputPath))
+            {
+                FileSystem.CreateDirectory(outputDirectory);
+                FileSystem.WriteAllText(outputPath, FileSystem.ReadAllText(sourcePath));
+                Logger.LogMessage($"Added Blazor identity file : {outputPath}");
+            }
+        }
+
         internal async Task<BlazorIdentityModel> ValidateAndBuild(BlazorIdentityCommandLineModel commandlineModel)
         {
+            var selectedProject = Workspace.CurrentSolution.Projects.FirstOrDefault(project =>
+                string.Equals(project.FilePath, ProjectContext.ProjectFullPath, StringComparison.OrdinalIgnoreCase))
+                ?? throw new InvalidOperationException($"Unable to find the selected project '{ProjectContext.ProjectFullPath}' in the workspace.");
+            var parseOptions = selectedProject.ParseOptions as CSharpParseOptions
+                ?? throw new InvalidOperationException($"Unable to determine C# parse options for '{ProjectContext.ProjectFullPath}'.");
+            if (BlazorProjectHelper.IsClassicBlazorServer(
+                selectedProject.Documents.Where(document => document.FilePath is not null).Select(document => document.FilePath),
+                parseOptions, FileSystem.ReadAllText))
+            {
+                throw new InvalidOperationException(
+                    "Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server hosting (AddServerSideBlazor/MapBlazorHub) is not supported. " +
+                    "Migrate to the Blazor Web App hosting model with AddRazorComponents and MapRazorComponents before scaffolding Identity: " +
+                    "https://learn.microsoft.com/aspnet/core/migration/70-80#blazor");
+            }
+
+            await GetRequiredRoutesDocumentAsync(ReadCodeModifierConfig());
             commandlineModel.DatabaseProvider = ModelMetadataUtilities.ValidateDatabaseProvider(commandlineModel.DatabaseProviderString, Logger, isIdentity: true);
             ValidateRequiredDependencies(commandlineModel.DatabaseProvider);
             if (string.IsNullOrEmpty(commandlineModel.RootNamespace) || RoslynUtilities.IsValidNamespace(commandlineModel.RootNamespace))
@@ -172,11 +211,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
             var rootIdentityNamespace = $"{commandlineModel.RootNamespace}.Components.Account";
             // For WASM/Auto Global Blazor projects, MainLayout lives in the client project (e.g. BlazorApp1.Client).
-            // For Blazor Server projects, it lives directly under Components/Layout/ in the server project.
-            var mainLayoutInServerProject = Path.Combine(AppInfo.ApplicationBasePath, "Components", "Layout", "MainLayout.razor");
-            var layoutNamespace = FileSystem.FileExists(mainLayoutInServerProject)
-                ? $"{commandlineModel.RootNamespace}.Components.Layout.MainLayout"
-                : $"{commandlineModel.RootNamespace}.Client.Layout.MainLayout";
+            var layoutNamespace = BlazorProjectHelper.GetServerLayoutNamespace(
+                AppInfo.ApplicationBasePath, commandlineModel.RootNamespace, FileSystem.FileExists, FileSystem.ReadAllText)
+                ?? $"{commandlineModel.RootNamespace}.Client.Layout.MainLayout";
             var defaultDbContextNamespace = $"{commandlineModel.RootNamespace}.Data";
             var defaultUserNamespace = $"{commandlineModel.RootNamespace}.Data";
             var blazorIdentityModel = new BlazorIdentityModel
@@ -327,7 +364,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                 blazorIdentityModel.FilesToGenerate = AllBlazorIdentityFiles.Keys.ToList();
             }
 
-            blazorIdentityModel.BaseOutputPath = Path.Combine(AppInfo.ApplicationBasePath, commandlineModel.RelativeFolderPath);
+            blazorIdentityModel.BaseOutputPath = Path.Combine(AppInfo.ApplicationBasePath, commandlineModel.RelativeFolderPath ?? string.Empty);
             return blazorIdentityModel;
         }
 
@@ -363,21 +400,81 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             }
         }
 
-        internal async Task ModifyFilesAsync(BlazorIdentityModel blazorIdentityModel)
+        private async Task<Document> GetRequiredRoutesDocumentAsync(CodeModifierConfig config)
+        {
+            var project = Workspace.CurrentSolution.Projects.FirstOrDefault(p => p.AssemblyName.Equals(ProjectContext.AssemblyName, StringComparison.OrdinalIgnoreCase));
+            var routesPaths = project is null ? Array.Empty<string>() :
+                FileSystem.EnumerateFiles(AppInfo.ApplicationBasePath, "*.razor", SearchOption.AllDirectories)
+                    .Where(path => Path.GetFileName(path).Equals("Routes.razor", StringComparison.OrdinalIgnoreCase) &&
+                        !BlazorProjectHelper.IsBuildArtifact(AppInfo.ApplicationBasePath, path))
+                    .Take(2).ToArray();
+            if (routesPaths.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    "Unable to locate Routes.razor. Blazor Identity scaffolding requires this router component in the server project to configure AuthorizeRouteView. " +
+                    "Rename your router component to Routes.razor and update its references before retrying.");
+            }
+
+            if (routesPaths.Length > 1)
+            {
+                throw new InvalidOperationException(
+                    "Multiple Routes.razor files were found. Keep a single Routes.razor router component in the server project before retrying Blazor Identity scaffolding.");
+            }
+
+            var filePath = routesPaths[0];
+            var document = project.AddDocument(filePath, FileSystem.ReadAllText(filePath));
+            var routesConfig = config.Files.First(file => file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase));
+            var updatedDocument = await ProjectModifierHelper.ModifyDocumentText(document, routesConfig.Replacements) ?? document;
+            var updatedText = BlazorProjectHelper.RemoveRazorComments((await updatedDocument.GetTextAsync()).ToString());
+            if (!ContainsComponent(updatedText, "AuthorizeRouteView") || ContainsComponent(updatedText, "RouteView"))
+            {
+                throw new InvalidOperationException(
+                    $"Unable to configure AuthorizeRouteView in '{filePath}'. Use the standard Blazor Web App routing markup " +
+                    "or configure AuthorizeRouteView manually before retrying.");
+            }
+
+            return document;
+        }
+
+        private static bool ContainsComponent(string text, string name)
+        {
+            var openingTag = $"<{name}";
+            var index = text.IndexOf(openingTag, StringComparison.Ordinal);
+            while (index >= 0)
+            {
+                var end = index + openingTag.Length;
+                if (end == text.Length || char.IsWhiteSpace(text[end]) || text[end] is '>' or '/')
+                {
+                    return true;
+                }
+
+                index = text.IndexOf(openingTag, end, StringComparison.Ordinal);
+            }
+
+            return false;
+        }
+
+        private static CodeModifierConfig ReadCodeModifierConfig()
         {
             var assembly = Assembly.GetExecutingAssembly();
             var resourceName = "blazorIdentityChanges.json";
             var jsonText = ProjectModelHelper.GetManifestResource(assembly, resourceName);
-            CodeModifierConfig minimalApiChangesConfig = null;
             try
             {
-                minimalApiChangesConfig = JsonSerializer.Deserialize<CodeModifierConfig>(jsonText);
+                var config = JsonSerializer.Deserialize<CodeModifierConfig>(jsonText);
+                return config?.Files is not null ? config
+                    : throw new InvalidOperationException($"Missing file configuration in {resourceName}.");
             }
             catch (JsonException ex)
             {
-                Logger.LogMessage($"Error deserializing {resourceName}. {ex.Message}");
+                throw new InvalidOperationException($"Error deserializing {resourceName}.", ex);
             }
+        }
 
+        internal async Task ModifyFilesAsync(BlazorIdentityModel blazorIdentityModel)
+        {
+            var minimalApiChangesConfig = ReadCodeModifierConfig();
+            var routesDocument = await GetRequiredRoutesDocumentAsync(minimalApiChangesConfig);
             //Getting Program.cs document
             var programCsFile = minimalApiChangesConfig.Files.FirstOrDefault(x => x.FileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase));
             await ModifyProgramCsAsync(programCsFile, blazorIdentityModel);
@@ -388,7 +485,13 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
             var project = Workspace.CurrentSolution.Projects.FirstOrDefault(p => p.AssemblyName.Equals(ProjectContext.AssemblyName, StringComparison.OrdinalIgnoreCase));
             foreach (var file in otherFiles)
             {
-                var fileDoc = project.GetDocumentFromName(file.FileName, FileSystem);
+                var fileDoc = file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase)
+                    ? routesDocument
+                    : project.GetDocumentFromName(file.FileName, FileSystem);
+                if (fileDoc is null)
+                {
+                    continue;
+                }
                 await DocumentBuilder.ApplyTextReplacements(file, fileDoc, new CodeChangeOptions(), FileSystem);
                 if (file.FileName.Equals("Routes.razor", StringComparison.OrdinalIgnoreCase) &&
                     FileSystem.FileExists(fileDoc.Name))
@@ -478,8 +581,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     // Files in Pages and Shared folders are Razor components, others are C# files
                     string extension = templateName.StartsWith("Pages", StringComparison.OrdinalIgnoreCase) ||
                                        templateName.StartsWith("Shared", StringComparison.OrdinalIgnoreCase) ? ".razor" : ".cs";
-                    string templateNameWithNamespace = $"{templateModel.BlazorIdentityNamespace}.{templateName}";
-                    string templatePath = StringUtil.ToPath(templateNameWithNamespace, templateModel.BaseOutputPath, ProjectContext.RootNamespace);
+                    string templatePath = Path.Combine(BlazorIdentityHelper.GetIdentityComponentsPath(templateModel.BaseOutputPath),
+                        templateName.Replace('.', Path.DirectorySeparatorChar));
                     string templatedFilePath = $"{templatePath}{extension}";
                     var folderName = Path.GetDirectoryName(templatedFilePath);
                     if (!FileSystem.DirectoryExists(folderName))
@@ -490,6 +593,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
                     templatedString = StringUtil.NormalizeLineEndings(templatedString);
                     if (!FileSystem.FileExists(templatedFilePath))
                     {
+                        if (extension == ".razor")
+                        {
+                            var componentNamespace = $"{templateModel.BlazorIdentityNamespace}.{templateName.Substring(0, templateName.LastIndexOf('.'))}";
+                            templatedString = $"@namespace {componentNamespace}{Environment.NewLine}{templatedString}";
+                        }
+
                         FileSystem.WriteAllText(templatedFilePath, templatedString);
                         Logger.LogMessage($"Added Blazor identity file : {templatedFilePath}");
                     }
@@ -561,7 +670,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Blazor
 
         private void AddStaticFiles(BlazorIdentityModel templateModel)
         {
-            var identityComponentsAccountPath = Path.Combine(templateModel.BaseOutputPath, "Components", "Account");
+            var identityComponentsAccountPath = BlazorIdentityHelper.GetIdentityComponentsPath(templateModel.BaseOutputPath);
             if (!FileSystem.DirectoryExists(identityComponentsAccountPath))
             {
                 FileSystem.CreateDirectory(identityComponentsAccountPath);

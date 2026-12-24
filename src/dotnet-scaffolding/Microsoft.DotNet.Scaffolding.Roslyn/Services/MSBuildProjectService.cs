@@ -3,6 +3,7 @@
 
 using Microsoft.Build.Evaluation;
 using Microsoft.Build.Exceptions;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Roslyn.Helpers;
 
 namespace Microsoft.DotNet.Scaffolding.Roslyn.Services;
@@ -23,6 +24,70 @@ public class MSBuildProjectService : IMSBuildProjectService
     public MSBuildProjectService(string projectPath)
     {
         _projectPath = projectPath;
+    }
+
+    /// <summary>
+    /// Evaluates Compile items and C# parse options for the project's lowest target framework without running targets.
+    /// </summary>
+    /// <param name="sourceFiles">Absolute paths of the evaluated Compile items, or an empty list on failure.</param>
+    /// <param name="parseOptions">Parse options using the evaluated language version and preprocessor symbols.</param>
+    /// <param name="error">The evaluation or compiler-option diagnostic on failure, or null on success.</param>
+    /// <returns>True when project evaluation and parse-option validation succeed.</returns>
+    public bool TryGetCSharpSources(
+        out IReadOnlyList<string> sourceFiles,
+        out CSharpParseOptions parseOptions,
+        out string? error)
+    {
+        sourceFiles = [];
+        parseOptions = CSharpParseOptions.Default;
+        try
+        {
+            using var projects = new ProjectCollection();
+            var project = new Project(_projectPath, null, null, projects);
+            var targetFramework = MSBuildProjectServiceHelper.GetLowestTargetFramework(project);
+            if (!string.IsNullOrEmpty(targetFramework))
+            {
+                project.SetGlobalProperty("TargetFramework", targetFramework);
+                project.ReevaluateIfNecessary();
+            }
+
+            var options = CSharpParseOptions.Default;
+            var languageVersion = project.GetPropertyValue("LangVersion");
+            if (!string.IsNullOrEmpty(languageVersion))
+            {
+                if (!LanguageVersionFacts.TryParse(languageVersion, out var version))
+                {
+                    error = $"Invalid C# language version '{languageVersion}' in '{_projectPath}'.";
+                    return false;
+                }
+
+                options = options.WithLanguageVersion(version);
+            }
+
+            var constants = project.GetPropertyValue("DefineConstants");
+            if (!string.IsNullOrEmpty(constants))
+            {
+                options = options.WithPreprocessorSymbols(
+                    constants.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            }
+
+            var errors = options.Errors.Where(diagnostic => diagnostic.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToArray();
+            if (errors.Length > 0)
+            {
+                error = string.Join(Environment.NewLine, errors.Select(diagnostic => diagnostic.ToString()));
+                return false;
+            }
+
+            sourceFiles = project.GetItems("Compile").Select(item => item.GetMetadataValue("FullPath")).ToArray();
+            parseOptions = options;
+            error = null;
+            return true;
+        }
+        catch (InvalidProjectFileException ex)
+        {
+            error = ex.Message;
+            return false;
+        }
     }
 
     public string? GetLowestTargetFramework(bool refresh = false)

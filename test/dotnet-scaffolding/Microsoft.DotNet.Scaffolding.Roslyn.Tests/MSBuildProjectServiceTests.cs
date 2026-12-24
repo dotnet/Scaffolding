@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Xunit;
 
@@ -51,6 +52,47 @@ public class MSBuildProjectServiceTests : IDisposable
             error);
         Assert.Equal("../RelocatedClient", properties["ClientDirectory"]);
         Assert.Equal("true", properties["IncludeClient"]);
+    }
+
+    [Fact]
+    public void TryGetCSharpSources_UsesTargetFrameworkImportsExclusionsAndParseOptions()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "Samples"));
+        File.WriteAllText(Path.Combine(_directory, "Hosting.cs"), "builder.Services.AddServerSideBlazor();");
+        File.WriteAllText(Path.Combine(_directory, "Samples", "Excluded.cs"), "app.MapRazorComponents<App>();");
+        var linkedSource = Path.Combine(_directory, "Linked.cs");
+        File.WriteAllText(linkedSource, "app.MapBlazorHub();");
+        File.WriteAllText(Path.Combine(_directory, "Sources.props"), """
+            <Project>
+              <ItemGroup>
+                <Compile Include="**/*.cs" />
+                <Compile Remove="Samples/**/*.cs;Linked.cs" />
+                <Compile Include="$(MSBuildThisFileDirectory)Linked.cs" Condition="'$(TargetFramework)' == 'net8.0'" />
+              </ItemGroup>
+              <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+                <DefineConstants>CLASSIC_HOSTING;CUSTOM_SYMBOL</DefineConstants>
+                <LangVersion>preview</LangVersion>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(_projectPath, """
+            <Project>
+              <PropertyGroup><TargetFrameworks>net9.0;net8.0</TargetFrameworks></PropertyGroup>
+              <Import Project="Sources.props" />
+            </Project>
+            """);
+
+        var service = new MSBuildProjectService(_projectPath);
+
+        Assert.True(service.TryGetCSharpSources(out var sources, out var options, out var error), error);
+        Assert.Equal(2, sources.Count);
+        Assert.Contains(Path.Combine(_directory, "Hosting.cs"), sources);
+        Assert.Contains(linkedSource, sources);
+        Assert.DoesNotContain(Path.Combine(_directory, "Samples", "Excluded.cs"), sources);
+        Assert.Contains("CLASSIC_HOSTING", options.PreprocessorSymbolNames);
+        Assert.Contains("CUSTOM_SYMBOL", options.PreprocessorSymbolNames);
+        Assert.Equal(LanguageVersion.Preview, options.LanguageVersion);
+        Assert.False(Directory.Exists(Path.Combine(_directory, "obj")));
     }
 
     [Fact]
@@ -104,6 +146,9 @@ public class MSBuildProjectServiceTests : IDisposable
         Assert.Contains(expectedDiagnostic, error);
         Assert.False(service.TryGetEvaluatedItems(["PackageReference"], out var items, out error));
         Assert.Empty(items);
+        Assert.Contains(expectedDiagnostic, error);
+        Assert.False(service.TryGetCSharpSources(out var sources, out _, out error));
+        Assert.Empty(sources);
         Assert.Contains(expectedDiagnostic, error);
 
         File.WriteAllText(_projectPath, "<Project />");

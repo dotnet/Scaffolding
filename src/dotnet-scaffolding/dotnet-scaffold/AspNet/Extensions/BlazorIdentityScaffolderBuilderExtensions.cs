@@ -115,31 +115,16 @@ internal static class BlazorIdentityScaffolderBuilderExtensions
 
             if (blazorIdentityModel.ProjectInfo is null || string.IsNullOrEmpty(blazorIdentityModel.ProjectInfo.ProjectPath))
             {
-                step.SkipStep = true;
-                return;
+                throw new InvalidOperationException("Unable to generate Blazor Identity files: the project path is unavailable.");
             }
 
             var allBlazorIdentityFiles = templateFolderUtilities.GetAllT4TemplatesForTargetFramework(["BlazorIdentity"], blazorIdentityModel.ProjectInfo.ProjectPath);
             var applicationUserFile = templateFolderUtilities.GetAllT4TemplatesForTargetFramework(["Files"], blazorIdentityModel.ProjectInfo.ProjectPath)
                 .FirstOrDefault(x => Path.GetFileName(x).Equals("ApplicationUser.tt", StringComparison.OrdinalIgnoreCase));
-            var blazorIdentityProperties = BlazorIdentityHelper.GetTextTemplatingProperties(allBlazorIdentityFiles, blazorIdentityModel);
-            var applicationUserProperty = BlazorIdentityHelper.GetApplicationUserTextTemplatingProperty(applicationUserFile, blazorIdentityModel);
-            if (applicationUserProperty is not null)
-            {
-                blazorIdentityProperties = blazorIdentityProperties.Append(applicationUserProperty);
-            }
-
-            if (blazorIdentityProperties is not null && blazorIdentityProperties.Any())
-            {
-                step.TextTemplatingProperties = blazorIdentityProperties;
-                step.DisplayName = "Blazor identity files";
-                step.Overwrite = blazorIdentityModel.Overwrite;
-            }
-            else
-            {
-                step.SkipStep = true;
-                return;
-            }
+            step.TextTemplatingProperties = BlazorIdentityHelper.GetRequiredTextTemplatingProperties(
+                allBlazorIdentityFiles, applicationUserFile, blazorIdentityModel);
+            step.DisplayName = "Blazor identity files";
+            step.Overwrite = blazorIdentityModel.Overwrite;
         });
 
         return builder;

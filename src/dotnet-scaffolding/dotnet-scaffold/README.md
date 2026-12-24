@@ -37,6 +37,29 @@ flow stops with an error instead of showing an empty project picker. Run
 that do not require a project can still run from an empty directory.
 Solution entries that point to missing project files are ignored.
 
+### Blazor Identity hosting
+
+Blazor Identity scaffolding requires a Blazor Web App. Classic Blazor Server
+apps using `AddServerSideBlazor` or `MapBlazorHub` are rejected before dependency
+restore, package installation, or source changes. Targeting .NET 8 or later
+alone does not change the hosting model.
+Hosting registrations are checked in the selected project's evaluated `Compile`
+items, including extension methods and linked sources, with its language version
+and preprocessor symbols. Excluded files and unrelated nested samples do not
+affect detection. Multi-targeted projects use the lowest target framework.
+Server layouts in `Components/Layout/MainLayout.razor` take precedence over
+`Shared/MainLayout.razor`;
+layout namespace directives and inherited `_Imports.razor` directives are respected.
+Global WebAssembly/Auto apps whose router and layout live in the client project
+retain the client layout, even when a Shared layout also exists on the server.
+[Migrate to a Blazor Web App](https://learn.microsoft.com/aspnet/core/migration/70-80#blazor)
+using `AddRazorComponents` and `MapRazorComponents` before retrying.
+
+The command reports a failure if the packaged templates needed for the login
+UI or `ApplicationUser` are unavailable; it does not silently skip those files.
+Reinstall the tool from a complete package before retrying, and review any
+changes made by earlier steps as described below.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

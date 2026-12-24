@@ -34,8 +34,10 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.EfController
     string dbContextName = Model.DbContextInfo.DbContextClassName;
     string entitySetName = string.IsNullOrWhiteSpace(Model.DbContextInfo.EntitySetVariableName) ? modelName : Model.DbContextInfo.EntitySetVariableName;
     string modelNamespace = Model.ModelInfo.ModelNamespace;
-    string modelTypeName = string.IsNullOrEmpty(modelNamespace) ? $"global::{modelName}" : $"global::{modelNamespace}.{modelName}";
-    string dbContextTypeName = string.IsNullOrEmpty(dbContextNamespace) ? $"global::{dbContextName}" : $"global::{dbContextNamespace}.{dbContextName}";
+    string modelTypeName = Model.ModelInfo.ModelTypeReference ??
+        (string.IsNullOrEmpty(modelNamespace) ? $"global::{modelName}" : $"global::{modelNamespace}.{modelName}");
+    string dbContextTypeName = Model.DbContextInfo.RegistrationTypeName ??
+        (string.IsNullOrEmpty(dbContextNamespace) ? $"global::{dbContextName}" : $"global::{dbContextNamespace}.{dbContextName}");
     string primaryKeyName = Model.ModelInfo.PrimaryKeyName;
     string routeParameterName = "id";
     string primaryKeyTypeName = Model.ModelInfo.PrimaryKeyTypeName;

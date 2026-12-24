@@ -24,6 +24,38 @@ public class ValidateEfControllerStepTests
     private readonly Mock<ITelemetryService> _telemetry = new();
     private readonly string _projectPath = Path.Combine("test", "TestProject.csproj");
 
+    [Theory]
+    [InlineData("ApplicationDbContext")]
+    [InlineData("Library.Data.ApplicationDbContext")]
+    public void ValidateSettings_QualifiedDataContext_IsPreserved(string dataContext)
+    {
+        var step = CreateStep("MoviesController");
+        step.DataContext = dataContext;
+
+        var settings = step.ValidateEfControllerSettings(addViews: true);
+
+        Assert.NotNull(settings);
+        Assert.Equal(dataContext, settings.DataContext);
+    }
+
+    [Theory]
+    [InlineData("DbContext")]
+    [InlineData("Library..Context")]
+    [InlineData(".Library.Context")]
+    [InlineData("Library.Context.")]
+    [InlineData("Library.123Context")]
+    [InlineData("Library/Context")]
+    public void ValidateSettings_InvalidDataContext_PreservesDefaultBehavior(string dataContext)
+    {
+        var step = CreateStep("MoviesController");
+        step.DataContext = dataContext;
+
+        var settings = step.ValidateEfControllerSettings(addViews: true);
+
+        Assert.NotNull(settings);
+        Assert.Equal(Constants.NewDbContext, settings.DataContext);
+    }
+
     [Fact]
     public void ValidateSettings_FormattingCharacter_IsRejectedBeforeDerivingViewFolder()
     {

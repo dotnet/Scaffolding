@@ -37,6 +37,28 @@ flow stops with an error instead of showing an empty project picker. Run
 that do not require a project can still run from an empty directory.
 Solution entries that point to missing project files are ignored.
 
+### Referenced EF controller types
+
+EF controller scaffolders accept namespace-qualified model and DbContext names
+from referenced projects. Generated controllers retain globally qualified type
+references, while action and variable names continue to use simple model names.
+Inaccessible referenced classes do not make an otherwise unique public type
+ambiguous. Controllers require a readable instance primary key, but validate
+other properties only when generating MVC views. Unrelated private or static
+properties do not prevent controller-only scaffolding.
+Escaped namespaces retain their C# spelling in generated code and use CLR
+metadata names for type lookup. When multiple DbSets match a model, scaffolding
+selects a readable set even if an unreadable one is declared first.
+Controller-only validation checks the selected primary-key property, not hidden
+base properties with the same name. Inaccessible context members do not hide
+readable inherited DbSets. Inserted DbSets retain nested model type names.
+
+If MSBuild workspace loading fails, source discovery and validation share a
+fallback compilation using restored package compile assets from
+`obj\project.assets.json`. Restore the project before scaffolding; missing
+package assets are reported rather than silently accepting unresolved EF types.
+The fallback still discovers only the target project's source files.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

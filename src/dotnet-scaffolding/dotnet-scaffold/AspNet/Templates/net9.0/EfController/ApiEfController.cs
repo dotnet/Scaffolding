@@ -27,10 +27,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
         {
 
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelInfo.ModelTypeReference ?? modelName;
     string modelNameLowerVariant = modelName.ToLowerInvariant();
     string pluralModel = Model.ModelInfo.ModelTypePluralName.ToUpperInvariant();
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
-    string dbContextName = Model.DbContextInfo.DbContextClassName;
+    string dbContextName = Model.DbContextInfo.RegistrationTypeName ?? Model.DbContextInfo.DbContextClassName;
     string entitySetName = Model.DbContextInfo.EntitySetVariableName ?? modelName;
     string modelNamespace = Model.ModelInfo.ModelNamespace;
     string primaryKeyName = Model.ModelInfo.PrimaryKeyName;
@@ -68,7 +69,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
             this.Write(" context)\r\n    {\r\n        _context = context;\r\n    }\r\n\r\n    // GET: api/");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
             this.Write("\r\n    [HttpGet]\r\n    public async Task<ActionResult<IEnumerable<");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(">>> Get");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
             this.Write("()\r\n    {\r\n        return await _context.");
@@ -78,7 +79,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
             this.Write("/5\r\n    [HttpGet(\"{");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
             this.Write("}\")]\r\n    public async Task<ActionResult<");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(">> Get");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
             this.Write("(");
@@ -108,7 +109,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
             this.Write("? ");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
             this.Write(", ");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerVariant));
             this.Write(")\r\n    {\r\n        if (");
@@ -132,11 +133,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
             this.Write("\r\n    // To protect from overposting attacks, see https://go.microsoft.com/fwlink" +
                     "/?linkid=2123754\r\n    [HttpPost]\r\n    public async Task<ActionResult<");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(">> Post");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
             this.Write("(");
-            this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
+            this.Write(this.ToStringHelper.ToStringWithCulture(modelTypeName));
             this.Write(" ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerVariant));
             this.Write(")\r\n    {\r\n        _context.");

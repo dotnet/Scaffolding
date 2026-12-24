@@ -2,11 +2,15 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
+using Microsoft.DotNet.Scaffolding.Roslyn.Services;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Models;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -46,6 +50,85 @@ public class AddDbSetToExistingContextStepTests : IDisposable
         string path = Path.Combine(_tempDir, "ApplicationDbContext.cs");
         File.WriteAllText(path, content);
         return path;
+    }
+
+    [Theory]
+    [InlineData("namespace @event { public class Product { public int Id { get; set; } } }", "global::@event.Product")]
+    [InlineData("namespace Library { public class Container { public class Product { public int Id { get; set; } } } }",
+        "global::Library.Container.Product")]
+    public async Task ExecuteAsync_InsertsDbSetUsingResolvedModelType(string modelSource, string expectedType)
+    {
+        var path = WriteContextFile($$"""
+            {{modelSource}}
+            namespace Library { public class Context { } }
+            """);
+        using var service = new CodeService(NullLogger.Instance, Path.Combine(_tempDir, "Missing.csproj"));
+        var modelSymbol = (await service.GetAllClassSymbolsAsync()).Single(symbol => symbol.Name == "Product");
+        _context.Properties[nameof(EfControllerModel)] = new EfControllerModel
+        {
+            ControllerType = "MVC",
+            ControllerName = "ProductsController",
+            ControllerOutputPath = _tempDir,
+            DbContextInfo = new DbContextInfo
+            {
+                DbContextClassName = "Context",
+                DbContextClassPath = path,
+                RegistrationTypeName = "global::Library.Context",
+                EntitySetVariableName = "Product"
+            },
+            ModelInfo = ClassAnalyzers.GetModelClassInfo(modelSymbol),
+            ProjectInfo = new ProjectInfo(null) { CodeService = service }
+        };
+        _context.Properties[nameof(DbContextProperties)] = new DbContextProperties
+        {
+            DbContextPath = path,
+            DbSetStatement = "public DbSet<@event.Product> Product { get; set; } = default!;"
+        };
+
+        Assert.True(await CreateStep().ExecuteAsync(_context));
+
+        Assert.Contains($"global::Microsoft.EntityFrameworkCore.DbSet<{expectedType}> Product", File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_ExistingControllerContext_FailsWhenExactDeclarationCannotBeEdited(bool missingFile)
+    {
+        var path = Path.Combine(_tempDir, "Context.cs");
+        const string original = "namespace Library { public class Product { public int Id { get; set; } } }";
+        if (!missingFile)
+        {
+            File.WriteAllText(path, original);
+        }
+        using var service = new CodeService(NullLogger.Instance, Path.Combine(_tempDir, "Missing.csproj"));
+        var contextInfo = new DbContextInfo
+        {
+            DbContextClassName = "Context",
+            DbContextClassPath = path,
+            RegistrationTypeName = "global::Library.Context",
+            EntitySetVariableName = "Product"
+        };
+        _context.Properties[nameof(EfControllerModel)] = new EfControllerModel
+        {
+            ControllerType = "MVC",
+            ControllerName = "ProductsController",
+            ControllerOutputPath = _tempDir,
+            DbContextInfo = contextInfo,
+            ModelInfo = new ModelInfo { ModelFullName = "Library.Product" },
+            ProjectInfo = new ProjectInfo(null) { CodeService = service }
+        };
+        _context.Properties[nameof(DbContextProperties)] = new DbContextProperties
+        {
+            DbContextPath = path,
+            DbSetStatement = "public DbSet<Library.Product> Product { get; set; } = default!;"
+        };
+
+        Assert.False(await CreateStep().ExecuteAsync(_context));
+        if (!missingFile)
+        {
+            Assert.Equal(original, File.ReadAllText(path));
+        }
     }
 
     // -----------------------------------------------------------------------

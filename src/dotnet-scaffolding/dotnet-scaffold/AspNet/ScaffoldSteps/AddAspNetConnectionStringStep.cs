@@ -631,9 +631,45 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         }
 
         // Configuration indexer: builder.Configuration["ConnectionStrings:MyKey"]
+        // Also handles: GetConnectionString(builder.Configuration["ConnectionStrings:ActiveKey"])
+        // where ActiveKey is indirection and must be marked unresolved
         if (expression is ElementAccessExpressionSyntax elementAccess)
         {
             return TryGetConfigurationConnectionStringKey(elementAccess, out key, out isUnresolved);
+        }
+
+        // Coalesce expression: GetConnectionString("Preferred") ?? Configuration["ConnectionStrings:ApplicationDbContext"]
+        // Check both left and right sides
+        if (expression is BinaryExpressionSyntax binExpr &&
+            binExpr.Kind() == SyntaxKind.CoalesceExpression)
+        {
+            // Check left side (typically the primary GetConnectionString call)
+            bool leftRecognized = TryGetConnectionStringKeyFromExpression(binExpr.Left, out string? leftKey, out bool leftUnresolved);
+            
+            // Check right side (fallback configuration access)
+            bool rightRecognized = TryGetConnectionStringKeyFromExpression(binExpr.Right, out string? rightKey, out bool rightUnresolved);
+
+            // If either side is recognized, use the scaffolded key (we need to be conservative here)
+            if (leftRecognized)
+            {
+                key = leftKey;
+                isUnresolved = leftUnresolved;
+                return true;
+            }
+
+            if (rightRecognized)
+            {
+                key = rightKey;
+                isUnresolved = rightUnresolved;
+                return true;
+            }
+
+            // If either side is unresolved, mark as unresolved (conservative approach)
+            if (leftUnresolved || rightUnresolved)
+            {
+                isUnresolved = true;
+                return false;
+            }
         }
 
         return false;
@@ -666,6 +702,9 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         {
             IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
             MemberAccessExpressionSyntax memberAccess => memberAccess.ToString(),
+            // If the receiver is an invocation (e.g., GetSection("ConnectionStrings")),
+            // we cannot safely determine what it returns, so mark as unresolved.
+            InvocationExpressionSyntax => null,
             _ => null
         };
 
@@ -673,8 +712,8 @@ internal class AddAspNetConnectionStringStep : ScaffoldStep
         if (!string.Equals(configurationExpressionText, "Configuration", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(configurationExpressionText, "builder.Configuration", StringComparison.OrdinalIgnoreCase))
         {
-            // For unrecognized receivers (e.g., local aliases), mark as unresolved to be conservative.
-            if (configurationExpressionText is not null)
+            // For unrecognized receivers (e.g., local aliases or invocation results), mark as unresolved to be conservative.
+            if (configurationExpressionText is not null || elementAccess.Expression is InvocationExpressionSyntax)
             {
                 isUnresolvedConfigurationIndexer = true;
             }

@@ -1239,4 +1239,209 @@ public class AddAspNetConnectionStringStepTests
         Assert.Equal(expectedConnectionString, jsonContent?["ConnectionStrings"]?[expectedConnectionStringName]?.ToString());
         _mockFileSystem.Verify(fs => fs.WriteAllText(appSettingsPath, It.IsAny<string>()), Times.Once);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_AddsConnectionString_WhenInvocationReceiverUsesGetSection()
+    {
+        // Concern 2 Regression Test:
+        // For GetConnectionString("Preferred") ?? Configuration.GetSection("ConnectionStrings")["ApplicationDbContext"],
+        // the receiver GetSection("ConnectionStrings") should be marked as an unresolved invocation,
+        // so the ApplicationDbContext entry must be written.
+
+        // Arrange
+        string expectedConnectionStringName = "ApplicationDbContext";
+        string expectedConnectionString = "Server=(localdb)\\mssqllocaldb;Database=TestDb;Trusted_Connection=True;";
+        string appSettingsPath = Path.Combine(_testProjectPath, "appsettings.json");
+        string programCsPath = Path.Combine(_testProjectPath, "Program.cs");
+
+        string programCsContent = @"
+var builder = WebApplicationBuilder.CreateBuilder(args);
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString(""Preferred"") ?? 
+        builder.Configuration.GetSection(""ConnectionStrings"")[""ApplicationDbContext""]));
+";
+
+        JsonObject existingContent = new JsonObject
+        {
+            ["Logging"] = new JsonObject { ["LogLevel"] = new JsonObject { ["Default"] = "Information" } }
+        };
+
+        string existingJsonContent = existingContent.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+
+        _mockFileSystem.Setup(fs => fs.EnumerateFiles(
+            It.IsAny<string>(),
+            "appsettings.json",
+            SearchOption.AllDirectories))
+            .Returns(new[] { appSettingsPath });
+
+        _mockFileSystem.Setup(fs => fs.FileExists(programCsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.FileExists(appSettingsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(appSettingsPath)).Returns(existingJsonContent);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(programCsPath)).Returns(programCsContent);
+
+        string? capturedContent = null;
+        _mockFileSystem.Setup(fs => fs.WriteAllText(It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<string, string>((path, content) => capturedContent = content);
+
+        Mock<ITelemetryService> mockTelemetryService = new Mock<ITelemetryService>();
+        AddAspNetConnectionStringStep step = new AddAspNetConnectionStringStep(
+            NullLogger<AddAspNetConnectionStringStep>.Instance,
+            _mockFileSystem.Object,
+            mockTelemetryService.Object)
+        {
+            BaseProjectPath = _testProjectPath,
+            ConnectionStringName = expectedConnectionStringName,
+            ConnectionString = expectedConnectionString,
+            DbContextName = expectedConnectionStringName
+        };
+
+        // Act
+        bool result = await step.ExecuteAsync(_context, CancellationToken.None);
+
+        // Assert
+        Assert.True(result);
+        Assert.NotNull(capturedContent);
+        JsonNode? jsonContent = JsonNode.Parse(capturedContent);
+        // The connection string should be added because the GetSection invocation is unresolved
+        Assert.Equal(expectedConnectionString, jsonContent?["ConnectionStrings"]?[expectedConnectionStringName]?.ToString());
+        _mockFileSystem.Verify(fs => fs.WriteAllText(appSettingsPath, It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AddsConnectionString_WhenConfigurationIndexerReceiverIsUnresolved()
+    {
+        // Concern 1 Regression Test:
+        // For GetConnectionString(builder.Configuration["ConnectionStrings:ActiveKey"]),
+        // the indexer receiver configuration access should be recognized, and when it's
+        // indirection (not a simple string literal key name), it must be marked as unresolved,
+        // ensuring the scaffolded key is written.
+
+        // Arrange
+        string expectedConnectionStringName = "ApplicationDbContext";
+        string expectedConnectionString = "Server=(localdb)\\mssqllocaldb;Database=TestDb;Trusted_Connection=True;";
+        string appSettingsPath = Path.Combine(_testProjectPath, "appsettings.json");
+        string programCsPath = Path.Combine(_testProjectPath, "Program.cs");
+
+        string programCsContent = @"
+var builder = WebApplicationBuilder.CreateBuilder(args);
+var keyName = ""SomeKey"";
+var connectionStringKey = builder.Configuration[""ConnectionStrings:ActiveKey""];
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString(keyName)));
+";
+
+        JsonObject existingContent = new JsonObject
+        {
+            ["Logging"] = new JsonObject { ["LogLevel"] = new JsonObject { ["Default"] = "Information" } }
+        };
+
+        string existingJsonContent = existingContent.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+
+        _mockFileSystem.Setup(fs => fs.EnumerateFiles(
+            It.IsAny<string>(),
+            "appsettings.json",
+            SearchOption.AllDirectories))
+            .Returns(new[] { appSettingsPath });
+
+        _mockFileSystem.Setup(fs => fs.FileExists(programCsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.FileExists(appSettingsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(appSettingsPath)).Returns(existingJsonContent);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(programCsPath)).Returns(programCsContent);
+
+        string? capturedContent = null;
+        _mockFileSystem.Setup(fs => fs.WriteAllText(It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<string, string>((path, content) => capturedContent = content);
+
+        Mock<ITelemetryService> mockTelemetryService = new Mock<ITelemetryService>();
+        AddAspNetConnectionStringStep step = new AddAspNetConnectionStringStep(
+            NullLogger<AddAspNetConnectionStringStep>.Instance,
+            _mockFileSystem.Object,
+            mockTelemetryService.Object)
+        {
+            BaseProjectPath = _testProjectPath,
+            ConnectionStringName = expectedConnectionStringName,
+            ConnectionString = expectedConnectionString,
+            DbContextName = expectedConnectionStringName
+        };
+
+        // Act
+        bool result = await step.ExecuteAsync(_context, CancellationToken.None);
+
+        // Assert
+        Assert.True(result);
+        Assert.NotNull(capturedContent);
+        JsonNode? jsonContent = JsonNode.Parse(capturedContent);
+        // The connection string should be added because the variable reference is unresolved
+        Assert.Equal(expectedConnectionString, jsonContent?["ConnectionStrings"]?[expectedConnectionStringName]?.ToString());
+        _mockFileSystem.Verify(fs => fs.WriteAllText(appSettingsPath, It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AddsConnectionString_WhenCoalesceExpressionHasFallback()
+    {
+        // Additional test for coalesce expression handling:
+        // GetConnectionString("PreferredKey") ?? builder.Configuration["ConnectionStrings:ApplicationDbContext"]
+        // Should recognize both sides and handle appropriately.
+
+        // Arrange
+        string expectedConnectionStringName = "ApplicationDbContext";
+        string expectedConnectionString = "Server=(localdb)\\mssqllocaldb;Database=TestDb;Trusted_Connection=True;";
+        string appSettingsPath = Path.Combine(_testProjectPath, "appsettings.json");
+        string programCsPath = Path.Combine(_testProjectPath, "Program.cs");
+
+        string programCsContent = @"
+var builder = WebApplicationBuilder.CreateBuilder(args);
+builder.Services.AddDbContext<ApplicationDbContext>(options =>
+    options.UseSqlServer(
+        builder.Configuration.GetConnectionString(""PreferredKey"") ?? 
+        builder.Configuration[""ConnectionStrings:ApplicationDbContext""]));
+";
+
+        JsonObject existingContent = new JsonObject
+        {
+            ["Logging"] = new JsonObject { ["LogLevel"] = new JsonObject { ["Default"] = "Information" } }
+        };
+
+        string existingJsonContent = existingContent.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+
+        _mockFileSystem.Setup(fs => fs.EnumerateFiles(
+            It.IsAny<string>(),
+            "appsettings.json",
+            SearchOption.AllDirectories))
+            .Returns(new[] { appSettingsPath });
+
+        _mockFileSystem.Setup(fs => fs.FileExists(programCsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.FileExists(appSettingsPath)).Returns(true);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(appSettingsPath)).Returns(existingJsonContent);
+        _mockFileSystem.Setup(fs => fs.ReadAllText(programCsPath)).Returns(programCsContent);
+
+        string? capturedContent = null;
+        _mockFileSystem.Setup(fs => fs.WriteAllText(It.IsAny<string>(), It.IsAny<string>()))
+            .Callback<string, string>((path, content) => capturedContent = content);
+
+        Mock<ITelemetryService> mockTelemetryService = new Mock<ITelemetryService>();
+        AddAspNetConnectionStringStep step = new AddAspNetConnectionStringStep(
+            NullLogger<AddAspNetConnectionStringStep>.Instance,
+            _mockFileSystem.Object,
+            mockTelemetryService.Object)
+        {
+            BaseProjectPath = _testProjectPath,
+            ConnectionStringName = expectedConnectionStringName,
+            ConnectionString = expectedConnectionString,
+            DbContextName = expectedConnectionStringName
+        };
+
+        // Act
+        bool result = await step.ExecuteAsync(_context, CancellationToken.None);
+
+        // Assert
+        Assert.True(result);
+        Assert.NotNull(capturedContent);
+        JsonNode? jsonContent = JsonNode.Parse(capturedContent);
+        // The connection string should be added because the fallback uses ApplicationDbContext
+        Assert.Equal(expectedConnectionString, jsonContent?["ConnectionStrings"]?[expectedConnectionStringName]?.ToString());
+        _mockFileSystem.Verify(fs => fs.WriteAllText(appSettingsPath, It.IsAny<string>()), Times.Once);
+    }
 }

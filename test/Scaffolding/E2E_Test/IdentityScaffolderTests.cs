@@ -17,8 +17,22 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
         {
         }
 
-        [SkippableFact]
-        public void TestIdentityGenerator()
+        [SkippableTheory]
+        [InlineData("4", false, false, false)]
+        [InlineData("4", false, false, true)]
+        [InlineData("4", false, true, false)]
+        [InlineData("4", true, false, false)]
+        [InlineData("4", true, true, false)]
+        [InlineData("5", false, false, false)]
+        [InlineData("5", false, false, true)]
+        [InlineData("5", false, true, false)]
+        [InlineData("5", true, false, false)]
+        [InlineData("5", true, true, false)]
+        public void TestIdentityGenerator(
+            string bootstrapVersion,
+            bool preferVarElsewhere,
+            bool preferVarWhenTypeIsApparent,
+            bool preferVarForBuiltInTypes)
         {
             string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");
             Skip.If(string.IsNullOrEmpty(runSkippableTests));
@@ -27,6 +41,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
             {
                 new MsBuildProjectSetupHelper().SetupProjectsForIdentityScaffolder(fileProvider, Output);
                 TestProjectPath = Path.Combine(fileProvider.Root, "Root");
+                File.WriteAllText(
+                    Path.Combine(TestProjectPath, ".editorconfig"),
+                    $"root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = {preferVarElsewhere.ToString().ToLowerInvariant()}:suggestion\ncsharp_style_var_when_type_is_apparent = {preferVarWhenTypeIsApparent.ToString().ToLowerInvariant()}:suggestion\ncsharp_style_var_for_built_in_types = {preferVarForBuiltInTypes.ToString().ToLowerInvariant()}:suggestion\n");
                 var args = new string[]
                 {
                     "-p",
@@ -35,10 +52,37 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                     Configuration,
                     "identity",
                     "--generateLayout",
+                    "--bootstrapVersion",
+                    bootstrapVersion,
                     "-f"
                 };
 
                 Scaffold(args, TestProjectPath);
+
+                string registerModelPath = Path.Combine(TestProjectPath, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs");
+                string registerModelContent = File.ReadAllText(registerModelPath);
+                Assert.Contains(
+                    $"{(preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityResult")} result = await _userManager.CreateAsync(user, Input.Password);",
+                    registerModelContent);
+                string userType = bootstrapVersion == "4"
+                    ? preferVarWhenTypeIsApparent ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityUser"
+                    : preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityUser";
+                Assert.Contains($"{userType} user = ", registerModelContent);
+                Assert.Contains(
+                    $"{(preferVarForBuiltInTypes ? "var" : "string")} code = await _userManager.GenerateEmailConfirmationTokenAsync(user);",
+                    registerModelContent);
+                Assert.Contains(
+                    $"{(preferVarForBuiltInTypes ? "var" : "string")} callbackUrl = Url.Page(",
+                    registerModelContent);
+                if (bootstrapVersion == "5")
+                {
+                    Assert.Contains(
+                        $"{(preferVarForBuiltInTypes ? "var" : "string")} userId = await _userManager.GetUserIdAsync(user);",
+                        registerModelContent);
+                }
+                Assert.Contains(
+                    $"{(preferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError")} error in result.Errors",
+                    registerModelContent);
 
                 string layoutPath = Path.Combine(TestProjectPath, "Pages", "Shared", "_Layout.cshtml");
                 string layoutContent = File.ReadAllText(layoutPath);

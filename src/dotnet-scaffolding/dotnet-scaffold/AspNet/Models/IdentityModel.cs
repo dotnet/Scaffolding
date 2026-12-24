@@ -59,6 +59,18 @@ internal class IdentityModel
     /// </summary>
     public bool UsesInteractiveWebAssembly { get; set; }
     /// <summary>
+    /// Gets or sets whether local variables with non-apparent types should use var.
+    /// </summary>
+    public bool PreferVarElsewhere { get; set; }
+    /// <summary>
+    /// Gets or sets whether local variables with apparent types should use var.
+    /// </summary>
+    public bool PreferVarWhenTypeIsApparent { get; set; }
+    /// <summary>
+    /// Gets or sets whether local variables with built-in types should use var.
+    /// </summary>
+    public bool PreferVarForBuiltInTypes { get; set; }
+    /// <summary>
     /// Gets or sets the Blazor WebAssembly client project path.
     /// </summary>
     public string? BlazorWebAssemblyClientProjectPath { get; set; }

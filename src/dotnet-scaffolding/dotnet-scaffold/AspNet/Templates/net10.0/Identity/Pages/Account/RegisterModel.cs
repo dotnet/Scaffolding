@@ -108,18 +108,25 @@ using ");
                     "public async Task<IActionResult> OnPostAsync(string? returnUrl = null)\r\n    {\r\n " +
                     "       returnUrl ??= Url.Content(\"~/\");\r\n        ExternalLogins = (await _signIn" +
                     "Manager.GetExternalAuthenticationSchemesAsync()).ToList();\r\n        if (ModelSta" +
-                    "te.IsValid)\r\n        {\r\n            var user = CreateUser();\r\n\r\n            awai" +
+                    "te.IsValid)\r\n        {\r\n            ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "global::" + (string.IsNullOrEmpty(Model.UserClassNamespace) ? string.Empty : Model.UserClassNamespace + ".") + Model.UserClassName));
+            this.Write(" user = CreateUser();\r\n\r\n            awai" +
                     "t _userStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);\r\n     " +
                     "       await _emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None" +
-                    ");\r\n            var result = await _userManager.CreateAsync(user, Input.Password" +
-                    ");\r\n\r\n            if (result.Succeeded)\r\n            {\r\n                _logger." +
-                    "LogInformation(\"User created a new account with password.\");\r\n\r\n                " +
-                    "var userId = await _userManager.GetUserIdAsync(user);\r\n                var code " +
-                    "= await _userManager.GenerateEmailConfirmationTokenAsync(user);\r\n               " +
+                    ");\r\n            ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityResult"));
+            this.Write(" result = await _userManager.CreateAsync(user, Input.Password);\r\n\r\n            if (result.Succeeded)\r\n            {\r\n                _logger." +
+                    "LogInformation(\"User created a new account with password.\");\r\n\r\n                ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarForBuiltInTypes ? "var" : "string"));
+            this.Write(" userId = await _userManager.GetUserIdAsync(user);\r\n                ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarForBuiltInTypes ? "var" : "string"));
+            this.Write(" code = await _userManager.GenerateEmailConfirmationTokenAsync(user);\r\n               " +
                     " code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));\r\n            " +
-                    "    var callbackUrl = Url.Page(\r\n                    \"/Account/ConfirmEmail\",\r\n " +
+                    "    ");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarForBuiltInTypes ? "var" : "string"));
+            this.Write(" callbackUrl = Url.Page(\r\n                    \"/Account/ConfirmEmail\",\r\n " +
                     "                   pageHandler: null,\r\n                    values: new { area = " +
-                    "\"Identity\", userId = userId, code = code, returnUrl = returnUrl },\r\n            " +
+                    "                   \"Identity\", userId = userId, code = code, returnUrl = returnUrl },\r\n            " +
                     "        protocol: Request.Scheme)!;\r\n\r\n                await _emailSender.SendEm" +
                     "ailAsync(Input.Email, \"Confirm your email\",\r\n                    $\"Please confir" +
                     "m your account by <a href=\'{HtmlEncoder.Default.Encode(callbackUrl)}\'>clicking h" +
@@ -128,8 +135,9 @@ using ");
                     "onfirmation\", new { email = Input.Email, returnUrl = returnUrl });\r\n            " +
                     "    }\r\n                else\r\n                {\r\n                    await _signI" +
                     "nManager.SignInAsync(user, isPersistent: false);\r\n                    return Loc" +
-                    "alRedirect(returnUrl);\r\n                }\r\n            }\r\n            foreach (v" +
-                    "ar error in result.Errors)\r\n            {\r\n                ModelState.AddModelEr" +
+                    "alRedirect(returnUrl);\r\n                }\r\n            }\r\n            foreach (");
+            this.Write(this.ToStringHelper.ToStringWithCulture(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError"));
+            this.Write(" error in result.Errors)\r\n            {\r\n                ModelState.AddModelEr" +
                     "ror(string.Empty, error.Description);\r\n            }\r\n        }\r\n\r\n        // If" +
                     " we got this far, something failed, redisplay form\r\n        return Page();\r\n    " +
                     "}\r\n\r\n    private ");

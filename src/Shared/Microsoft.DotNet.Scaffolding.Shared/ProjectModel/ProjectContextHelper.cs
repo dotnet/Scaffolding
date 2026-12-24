@@ -22,7 +22,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared
         private const string DependencyProperty = "dependencies";
         private const string TypeProperty = "type";
 
-        internal static IEnumerable<DependencyDescription> GetPackageDependencies(string projectAssetsFile, string tfm, string tfmMoniker)
+        internal static IEnumerable<DependencyDescription> GetPackageDependencies(
+            string projectAssetsFile, string tfm, string tfmMoniker, ISet<string> existingAssemblyNames = null)
         {
             IList<DependencyDescription> packageDependencies = new List<DependencyDescription>();
             if (!string.IsNullOrEmpty(projectAssetsFile) && File.Exists(projectAssetsFile) && !string.IsNullOrEmpty(tfm))
@@ -56,11 +57,11 @@ namespace Microsoft.DotNet.Scaffolding.Shared
 
                                 if (targets.TryGetProperty(targetFramework, out var packages))
                                 {
-                                    packageDependencies = DeserializePackages(packages, packageFolderPath, targetFrameworkMoniker);
+                                    packageDependencies = DeserializePackages(packages, packageFolderPath, targetFrameworkMoniker, existingAssemblyNames);
                                 }
                                 else if (targets.TryGetProperty(targetFrameworkMoniker, out var legacyPackages))
                                 {
-                                    packageDependencies = DeserializePackages(legacyPackages, packageFolderPath, targetFrameworkMoniker);
+                                    packageDependencies = DeserializePackages(legacyPackages, packageFolderPath, targetFrameworkMoniker, existingAssemblyNames);
                                 }
                             }
                         }
@@ -74,26 +75,64 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             return packageDependencies;
         }
 
-        internal static IEnumerable<ResolvedReference> GetScaffoldingAssemblies(IEnumerable<DependencyDescription> dependencies)
+        internal static IEnumerable<ResolvedReference> GetScaffoldingAssemblies(
+            IEnumerable<DependencyDescription> dependencies, ISet<string> existingAssemblyNames)
         {
             var compilationAssemblies = new List<ResolvedReference>();
             foreach (var item in dependencies)
             {
                 //only add Microsoft.EntityFrameworkCore.* or Microsoft.AspNetCore.Identity.* assemblies. Any others might be duplicates which cause in-memory compilation errors and those are the assemblies we care about.
-                if (item.Name.ContainsIgnoreCase(EntityFrameworkCore) || item.Name.ContainsIgnoreCase(AspNetCoreIdentity))
+                if (item.Type == DependencyType.Package &&
+                    (item.Name.ContainsIgnoreCase(EntityFrameworkCore) || item.Name.ContainsIgnoreCase(AspNetCoreIdentity)))
                 {
-                    var name = $"{item.Name}.dll";
-                    //costly search but we're only doing it a handful of times.
-                    var file = Directory.GetFiles(item.Path, name, SearchOption.AllDirectories).FirstOrDefault();
-                    if (file != null)
+                    foreach (var asset in item.CompilationAssets)
                     {
-                        var resolvedPath = file.ToString();
-                        var reference = new ResolvedReference(name, resolvedPath);
-                        compilationAssemblies.Add(reference);
+                        var name = Path.GetFileName(asset);
+                        if (existingAssemblyNames.Contains(GetAssemblyName(name)))
+                        {
+                            continue;
+                        }
+
+                        if (!item.Resolved)
+                        {
+                            throw new InvalidOperationException(string.Format(MessageStrings.ScaffoldingPackageNotFound, item.Name, item.Version));
+                        }
+
+                        var resolvedPath = GetExistingAssetPath(item.Path, asset);
+                        if (resolvedPath == null)
+                        {
+                            throw new InvalidOperationException(string.Format(MessageStrings.ScaffoldingAssemblyNotFound, asset, item.Name, item.Version));
+                        }
+
+                        compilationAssemblies.Add(new ResolvedReference(name, resolvedPath));
                     }
                 }
             }
             return compilationAssemblies;
+        }
+
+        internal static ISet<string> GetExistingAssemblyNames(IEnumerable<ResolvedReference> references)
+        {
+            return new HashSet<string>(
+                references.Where(reference => File.Exists(reference.ResolvedPath))
+                    .Select(reference => GetAssemblyName(reference.Name)),
+                StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static string GetExistingAssetPath(string packagePath, string asset)
+        {
+            var resolvedPath = Path.GetFullPath(Path.Combine(packagePath, asset));
+            var relativePath = Path.GetRelativePath(Path.GetFullPath(packagePath), resolvedPath);
+            return !Path.IsPathRooted(relativePath) &&
+                !relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
+                File.Exists(resolvedPath) ? resolvedPath : null;
+        }
+
+        private static string GetAssemblyName(string name)
+        {
+            return name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                ? Path.GetFileNameWithoutExtension(name)
+                : name;
         }
 
         internal static string GetPath(string nugetPath, Tuple<string, string> nameAndVersion)
@@ -101,8 +140,21 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             string path = string.Empty;
             if (!string.IsNullOrEmpty(nugetPath) && !string.IsNullOrEmpty(nameAndVersion.Item1) && !string.IsNullOrEmpty(nameAndVersion.Item2))
             {
-                path = Path.Combine(nugetPath, nameAndVersion.Item1, nameAndVersion.Item2);
-                path = Directory.Exists(path) ? path : Path.Combine(nugetPath, nameAndVersion.Item1.ToLower(), nameAndVersion.Item2);
+                var lowerName = nameAndVersion.Item1.ToLowerInvariant();
+                path = Path.Combine(nugetPath, lowerName, nameAndVersion.Item2.ToLowerInvariant());
+                if (!Directory.Exists(path))
+                {
+                    var originalPath = Path.Combine(nugetPath, nameAndVersion.Item1, nameAndVersion.Item2);
+                    var mixedCasePath = Path.Combine(nugetPath, lowerName, nameAndVersion.Item2);
+                    if (Directory.Exists(originalPath))
+                    {
+                        path = originalPath;
+                    }
+                    else if (Directory.Exists(mixedCasePath))
+                    {
+                        path = mixedCasePath;
+                    }
+                }
             }
 
             return path;
@@ -122,17 +174,20 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             return nameAndVersion;
         }
 
-        internal static IList<DependencyDescription> DeserializePackages(JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker)
+        internal static IList<DependencyDescription> DeserializePackages(
+            JsonElement packages, JsonElement packageFolderPath, string targetFrameworkMoniker, ISet<string> existingAssemblyNames = null)
         {
             IList<DependencyDescription> packageDependencies = new List<DependencyDescription>();
+            var packageFolders = packageFolderPath.EnumerateObject()
+                .Select(folder => folder.Name)
+                .Where(folder => !string.IsNullOrEmpty(folder))
+                .ToArray();
             var packagesEnumerator = packages.EnumerateObject();
             //populate are our own List<DependencyDescription> of all the dependencies we find.
             foreach (var package in packagesEnumerator)
             {
                 var fullName = package.Name;
-                //get default nuget package path.
-                var path = packageFolderPath.EnumerateObject().Any() ? packageFolderPath.EnumerateObject().First().Name : string.Empty;
-                if (!string.IsNullOrEmpty(fullName) && !string.IsNullOrEmpty(path) && package.Value.TryGetProperty(TypeProperty, out var type))
+                if (!string.IsNullOrEmpty(fullName) && package.Value.TryGetProperty(TypeProperty, out var type))
                 {
                     //fullName is in the format {Package Name}/{Version} for example "System.Text.MoreText/2.1.1" Split into tuple.
                     Tuple<string, string> nameAndVersion = GetName(fullName);
@@ -145,13 +200,29 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                             DependencyTypeEnum = dependencyType;
                         }
 
-                        string packagePath = GetPath(path, nameAndVersion);
+                        var compilationAssets = Array.Empty<string>();
+                        if (DependencyTypeEnum == DependencyType.Package &&
+                            (nameAndVersion.Item1.ContainsIgnoreCase(EntityFrameworkCore) || nameAndVersion.Item1.ContainsIgnoreCase(AspNetCoreIdentity)))
+                        {
+                            var compileAssets = GetAssemblyAssets(package.Value, "compile");
+                            compilationAssets = compileAssets.Length > 0
+                                ? compileAssets
+                                : GetAssemblyAssets(package.Value, "runtime");
+                        }
+
+                        var requiredAssets = compilationAssets.Where(asset =>
+                            existingAssemblyNames?.Contains(GetAssemblyName(Path.GetFileName(asset))) != true).ToArray();
+                        var packagePath = GetPackagePath(packageFolders, nameAndVersion, requiredAssets);
                         DependencyDescription dependency = new DependencyDescription(nameAndVersion.Item1,
                                                                                         nameAndVersion.Item2,
-                                                                                        Directory.Exists(packagePath) ? packagePath : string.Empty,
+                                                                                        packagePath ?? string.Empty,
                                                                                         targetFrameworkMoniker,
                                                                                         DependencyTypeEnum,
-                                                                                        true);
+                                                                                        DependencyTypeEnum != DependencyType.Package || packagePath != null)
+                        {
+                            CompilationAssets = compilationAssets
+                        };
+
                         if (package.Value.TryGetProperty(DependencyProperty, out var dependencies))
                         {
                             var dependenciesList = dependencies.EnumerateObject();
@@ -171,6 +242,39 @@ namespace Microsoft.DotNet.Scaffolding.Shared
             }
 
             return packageDependencies;
+        }
+
+        private static string GetPackagePath(IEnumerable<string> folders, Tuple<string, string> nameAndVersion, string[] requiredAssets)
+        {
+            string firstExistingPath = null;
+            foreach (var folder in folders)
+            {
+                var packagePath = GetPath(folder, nameAndVersion);
+                if (!Directory.Exists(packagePath))
+                {
+                    continue;
+                }
+
+                firstExistingPath ??= packagePath;
+                if (requiredAssets.All(asset => GetExistingAssetPath(packagePath, asset) != null))
+                {
+                    return packagePath;
+                }
+            }
+
+            // Retain a known directory so a missing assembly is reported separately from a missing package.
+            return firstExistingPath;
+        }
+
+        private static string[] GetAssemblyAssets(JsonElement package, string propertyName)
+        {
+            return package.TryGetProperty(propertyName, out var assets)
+                ? assets.EnumerateObject()
+                    .Select(asset => asset.Name)
+                    .Where(path => path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    .Select(path => path.Replace('/', Path.DirectorySeparatorChar))
+                    .ToArray()
+                : Array.Empty<string>();
         }
 
         /// <summary>

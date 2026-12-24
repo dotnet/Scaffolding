@@ -33,10 +33,11 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
 
         public static IProjectContext AddPackageDependencies(this IProjectContext projectInformation, string projectAssetsFile)
         {
-            //get project assets file
-            var packageDependencies = ProjectContextHelper.GetPackageDependencies(projectAssetsFile, projectInformation.TargetFramework, projectInformation.TargetFrameworkMoniker);
-            var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies).ToList();
             var compilationList = projectInformation.CompilationAssemblies.ToList();
+            var existingAssemblyNames = ProjectContextHelper.GetExistingAssemblyNames(compilationList);
+            var packageDependencies = ProjectContextHelper.GetPackageDependencies(
+                projectAssetsFile, projectInformation.TargetFramework, projectInformation.TargetFrameworkMoniker, existingAssemblyNames);
+            var additionalCompilation = ProjectContextHelper.GetScaffoldingAssemblies(packageDependencies, existingAssemblyNames);
             compilationList.AddRange(additionalCompilation);
             var newProjectContext = new CommonProjectContext()
             {

@@ -13,6 +13,8 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
     {
         private readonly List<Dependency> _dependencies;
 
+        internal IReadOnlyList<string> CompilationAssets { get; set; } = Array.Empty<string>();
+
         /// <summary/>
         /// <param name="name">Name of the dependency.</param>
         /// <param name="version">Version of the dependency.</param>

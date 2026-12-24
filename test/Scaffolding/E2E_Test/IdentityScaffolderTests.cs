@@ -160,6 +160,44 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
         }
 
         [SkippableFact]
+        public void TestIdentityGenerator_WithContextInReferencedProject()
+        {
+            Skip.If(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests")));
+
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                new MsBuildProjectSetupHelper().SetupProjectsForIdentityScaffolder(fileProvider, Output, contextInReferencedProject: true);
+                TestProjectPath = Path.Combine(fileProvider.Root, "Root");
+                var args = new[]
+                {
+                    "-p", Path.Combine(TestProjectPath, "Test.csproj"),
+                    "-c", Configuration,
+                    "identity",
+                    "--dbContext", "Test.Data.MyApplicationDbContext",
+                    "--files", "Account.Login"
+                };
+
+                Scaffold(args, TestProjectPath);
+
+                var identityPath = Path.Combine(TestProjectPath, "Areas", "Identity");
+                Assert.True(File.Exists(Path.Combine(identityPath, "Pages", "Account", "Login.cshtml.cs")));
+                Assert.Empty(Directory.GetFiles(TestProjectPath, "MyApplicationDbContext.cs", SearchOption.AllDirectories));
+                Assert.DoesNotContain("AddDbContext", File.ReadAllText(Path.Combine(identityPath, "IdentityHostingStartup.cs")));
+                var startup = File.ReadAllText(Path.Combine(TestProjectPath, "Startup.cs"));
+                Assert.Contains("AddIdentityCore<", startup);
+                Assert.Contains("AddEntityFrameworkStores<global::Test.Data.MyApplicationDbContext>", startup);
+
+                var result = Command.CreateDotNet("build", new[] { "-c", Configuration })
+                    .WithEnvironmentVariable("DOTNET_SKIP_FIRST_TIME_EXPERIENCE", "true")
+                    .InWorkingDirectory(TestProjectPath)
+                    .OnErrorLine(l => Output.WriteLine(l))
+                    .OnOutputLine(l => Output.WriteLine(l))
+                    .Execute();
+                Assert.True(result.ExitCode == 0, $"Build failed with exit code: {result.ExitCode}");
+            }
+        }
+
+        [SkippableFact]
         public void TestIdentityGenerator_IndividualFiles()
         {
             string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");

@@ -27,7 +27,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared
         {
             lock (_syncObject)
             {
-                if (level == LogMessageLevel.Error)
+                if (level == LogMessageLevel.Error || level == LogMessageLevel.Warning)
                 {
                     Console.Error.WriteLine(message);
                 }

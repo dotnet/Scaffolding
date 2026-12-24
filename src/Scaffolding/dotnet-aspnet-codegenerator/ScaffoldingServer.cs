@@ -22,9 +22,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
         private TcpListener _server;
         private Socket _socket;
         private BinaryWriter _writer;
-        private BinaryReader _reader;
         private ILogger _logger;
         private Thread _readerThread;
+        private readonly object _shutdownLock = new object();
+        private volatile bool _listenerStopped;
+        private bool _stopRequested;
 
         public static ScaffoldingServer Listen(ILogger logger)
         {
@@ -48,16 +50,46 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         public void Accept()
         {
-            _readerThread = new Thread(async () =>
+            var listener = _server.Server;
+            _readerThread = new Thread(() =>
             {
-                _socket = await _server.AcceptSocketAsync();
+                Socket socket;
+                try
+                {
+                    socket = listener.Accept();
+                }
+                catch (Exception ex) when (ex is SocketException || ex is ObjectDisposedException)
+                {
+                    if (!_listenerStopped)
+                    {
+                        _logger.LogMessage(ex.Message, LogMessageLevel.Error);
+                    }
+                    return;
+                }
 
-                var stream = new NetworkStream(_socket);
-                _writer = new BinaryWriter(stream);
-                _reader = new BinaryReader(stream);
+                using var connection = socket;
+                NetworkStream stream;
+                lock (_shutdownLock)
+                {
+                    if (disposedValue)
+                    {
+                        return;
+                    }
+                    stream = new NetworkStream(socket);
+                    _socket = socket;
+                    if (_stopRequested)
+                    {
+                        StopListening();
+                    }
+                }
 
-                // Read incoming messages on the background thread
-                ReadMessages();
+                using (stream)
+                using (var writer = new BinaryWriter(stream))
+                using (var reader = new BinaryReader(stream))
+                {
+                    _writer = writer;
+                    ReadMessages(socket, reader);
+                }
             })
             { IsBackground = true };
 
@@ -115,20 +147,65 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         public void WaitForExit(TimeSpan timeout)
         {
-            if (_readerThread == null)
+            StopListening();
+            if (_readerThread != null && !_readerThread.Join(timeout))
             {
-                return;
+                _logger.LogMessage("Timed out waiting for scaffolding messages to finish.", LogMessageLevel.Warning);
             }
-            _readerThread.Join(timeout.Milliseconds);
         }
 
-        private void ReadMessages()
+        private void StopListening(bool preserveQueuedConnections = true)
         {
+            lock (_shutdownLock)
+            {
+                if (!_listenerStopped)
+                {
+                    _stopRequested = true;
+                    if (preserveQueuedConnections && _socket == null && _server.Server.IsBound && _server.Pending())
+                    {
+                        return;
+                    }
+
+                    _listenerStopped = true;
+                    _server.Stop();
+                }
+            }
+        }
+
+        private void ReadMessages(Socket socket, BinaryReader reader)
+        {
+            Span<byte> frameStart = stackalloc byte[1];
             while (true)
             {
+                string rawMessage;
                 try
                 {
-                    var rawMessage = _reader.ReadString();
+                    // ReadString cannot distinguish EOF before a frame from EOF inside one.
+                    if (socket.Receive(frameStart, SocketFlags.Peek) == 0)
+                    {
+                        break;
+                    }
+
+                    rawMessage = reader.ReadString();
+                }
+                catch (EndOfStreamException ex)
+                {
+                    _logger.LogMessage($"Incomplete scaffolding message: {ex.Message}", LogMessageLevel.Warning);
+                    break;
+                }
+                catch (FormatException ex)
+                {
+                    _logger.LogMessage($"Invalid scaffolding message length: {ex.Message}", LogMessageLevel.Warning);
+                    break;
+                }
+                catch (Exception ex) when (ex is IOException || ex is SocketException || ex is ObjectDisposedException)
+                {
+                    _logger.LogMessage(ex.Message, LogMessageLevel.Warning);
+                    break;
+                }
+
+                try
+                {
                     var message = JsonConvert.DeserializeObject<Message>(rawMessage);
                     if (ShouldStopListening(message))
                     {
@@ -174,17 +251,17 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         protected virtual void Dispose(bool disposing)
         {
-            if (!disposedValue)
+            lock (_shutdownLock)
             {
-                if (disposing)
+                if (!disposedValue)
                 {
-                    _server.Stop();
-                    _writer?.Dispose();
-                    _reader?.Dispose();
-                    _socket?.Dispose();
+                    if (disposing)
+                    {
+                        StopListening(preserveQueuedConnections: false);
+                        _socket?.Dispose();
+                    }
+                    disposedValue = true;
                 }
-
-                disposedValue = true;
             }
         }
         public void Dispose()

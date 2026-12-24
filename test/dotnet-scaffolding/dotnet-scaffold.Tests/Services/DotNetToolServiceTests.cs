@@ -36,8 +36,28 @@ public class DotNetToolServiceTests
 
         var commands = _service.GetCommands(tool, envVars);
 
-        Assert.Contains(commands, command => command.Name == "blazor-empty");
-        Assert.Contains(commands, command => command.Name == "caching");
+        Assert.Contains(commands, command => command.Name == "blazor-empty" && command.CommandGroup == "aspnet" && command.MinimumDotNetVersion is null);
+        Assert.Contains(commands, command => command.Name == "entra-id" && command.MinimumDotNetVersion == 10);
+        Assert.All(new[] { "caching", "database", "storage" }, name =>
+            Assert.Contains(commands, command => command.Name == name && command.CommandGroup == "aspire" && command.MinimumDotNetVersion == 9));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"CommandGroup\":null")]
+    [InlineData(",\"CommandGroup\":\"\"")]
+    [InlineData(",\"CommandGroup\":\"vendor\"")]
+    [InlineData(",\"CommandGroup\":42")]
+    public void GetCommands_BuiltInCommandWithInvalidCommandGroupIsRejected(string commandGroupProperty)
+    {
+        var logger = new RecordingLogger();
+        string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[]"
+            + commandGroupProperty
+            + "}]";
+        var service = new ResultDotNetToolService(logger, 0, output, "");
+
+        Assert.Empty(service.GetCommands(CreateUnavailableTool("Microsoft.dotnet-scaffold", false)));
+        Assert.Contains("test-command", Assert.Single(logger.Messages));
     }
 
     [Theory]
@@ -105,6 +125,7 @@ public class DotNetToolServiceTests
         var command = Assert.Single(commands);
         Assert.Equal(tool.Command, command.Key);
         Assert.Equal("test-command", command.Value.Name);
+        Assert.Null(command.Value.CommandGroup);
 
         var invocations = service.Invocations.ToArray();
         Assert.Equal(isGlobalTool ? 1 : 2, invocations.Length);
@@ -116,6 +137,29 @@ public class DotNetToolServiceTests
         var metadataInvocation = invocations[^1];
         Assert.Equal(isGlobalTool ? tool.Command : "dotnet", Path.GetFileNameWithoutExtension(metadataInvocation.FileName));
         Assert.Equal(isGlobalTool ? "get-commands" : $"{tool.Command} get-commands", metadataInvocation.Arguments);
+    }
+
+    [Theory]
+    [InlineData("[\"vendor\"]")]
+    [InlineData("{\"name\":\"vendor\"}")]
+    [InlineData("42")]
+    public void GetCommands_ThirdPartyUnexpectedMetadataTypesDoNotBreakDiscovery(string value)
+    {
+        var logger = new RecordingLogger();
+        string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[],\"CommandGroup\":"
+            + value
+            + ",\"MinimumDotNetVersion\":"
+            + (value == "42" ? "\"9\"" : value)
+            + "}]";
+        var service = new ResultDotNetToolService(logger, 0, output, "");
+
+        var commands = service.GetCommands(CreateUnavailableTool("Contoso.Scaffolder", true));
+
+        var command = Assert.Single(commands);
+        Assert.Equal("test-command", command.Name);
+        Assert.Null(command.CommandGroup);
+        Assert.Null(command.MinimumDotNetVersion);
+        Assert.Empty(logger.Messages);
     }
 
     [Theory]
@@ -197,7 +241,7 @@ public class DotNetToolServiceTests
                 "tool list -g" => globalToolList,
                 "tool restore" => string.Empty,
                 _ when arguments.EndsWith("get-commands", StringComparison.Ordinal) => """
-                    [{"Name":"test-command","DisplayName":"Test command","DisplayCategories":["All"],"Parameters":[]}]
+                    [{"Name":"test-command","DisplayName":"Test command","DisplayCategories":["All"],"CommandGroup":"aspnet","Parameters":[]}]
                     """,
                 _ => throw new InvalidOperationException($"Unexpected tool invocation: {runner._psi.FileName} {arguments}")
             };

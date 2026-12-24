@@ -4,6 +4,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.DotNet.Scaffolding.Core.CommandLine;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Internal.CliHelpers;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
@@ -93,6 +94,26 @@ internal class DotNetToolService : IDotNetToolService
             _logger.LogError("Command discovery returned null instead of a command list for tool '{PackageName}'.", dotnetTool.PackageName);
         }
 
+        // Only the built-in tool's commands can be executed in-process.
+        if (IsDotNetScaffoldTool(dotnetTool))
+        {
+            commands?.RemoveAll(command =>
+            {
+                if (command.CommandGroup is FullHelpStrings.AspNetCategoryName or FullHelpStrings.AspireCategoryName)
+                {
+                    return false;
+                }
+
+                _logger.LogError("Rejected built-in command '{CommandName}' with missing or unrecognized command group '{CommandGroup}'.",
+                    command.Name, command.CommandGroup);
+                return true;
+            });
+        }
+        else
+        {
+            commands?.ForEach(command => command.CommandGroup = null);
+        }
+
         return commands ?? [];
     }
 
@@ -174,7 +195,7 @@ internal class DotNetToolService : IDotNetToolService
     protected virtual int ExecuteAndCaptureOutput(DotnetCliRunner runner, out string? stdOut, out string? stdErr)
         => runner.ExecuteAndCaptureOutput(out stdOut, out stdErr);
 
-    private static bool IsDotNetScaffoldTool(DotNetToolInfo tool)
+    internal static bool IsDotNetScaffoldTool(DotNetToolInfo tool)
         => tool.PackageName.Equals(DotNetScaffoldPackageName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>

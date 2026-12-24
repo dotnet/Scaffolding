@@ -41,6 +41,8 @@ public class ScaffoldBuilder(string name) : IScaffoldBuilder
     internal HashSet<string> Categories => _categories;
     // Gets the description of the scaffolder
     internal string? Description => _description;
+    // Gets or sets the lowest .NET major version the scaffolder supports
+    internal int? MinimumDotNetVersion { get; set; }
     // Gets the options for the scaffolder
     internal IEnumerable<ScaffolderOption> Options => _options;
     // Gets the step preparers for the scaffolder
@@ -118,7 +120,10 @@ public class ScaffoldBuilder(string name) : IScaffoldBuilder
         }
 
         var logger = serviceProvider.GetService<ILogger<Scaffolder>>() ?? NullLogger<Scaffolder>.Instance;
-        return new Scaffolder(Name, DisplayName, Categories.ToList(), Description, _options, steps, _stepPreparers, logger, _examples);
+        return new Scaffolder(Name, DisplayName, Categories.ToList(), Description, _options, steps, _stepPreparers, logger, _examples)
+        {
+            MinimumDotNetVersion = MinimumDotNetVersion
+        };
     }
 
     /// <summary>

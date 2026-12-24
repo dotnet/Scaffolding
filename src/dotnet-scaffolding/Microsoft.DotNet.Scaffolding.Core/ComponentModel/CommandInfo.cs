@@ -1,6 +1,10 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 
 /// <summary>
@@ -25,6 +29,20 @@ internal class CommandInfo
     public required List<string> DisplayCategories { get; init; }
 
     /// <summary>
+    /// Gets or sets the built-in CLI command group (such as 'aspnet' or 'aspire') used to execute this command.
+    /// A <see langword="null"/> value means the command is executed by invoking its external tool.
+    /// </summary>
+    [JsonConverter(typeof(CommandGroupJsonConverter))]
+    public string? CommandGroup { get; set; }
+
+    /// <summary>
+    /// Gets or sets the lowest .NET major version of a target project that the command supports.
+    /// A <see langword="null"/> value means the command is not restricted by target framework.
+    /// </summary>
+    [JsonConverter(typeof(MinimumDotNetVersionJsonConverter))]
+    public int? MinimumDotNetVersion { get; set; }
+
+    /// <summary>
     /// Gets or sets the description of the command.
     /// </summary>
     public string? Description { get; set; }
@@ -33,4 +51,61 @@ internal class CommandInfo
     /// Gets the parameters accepted by this command.
     /// </summary>
     public required Parameter[] Parameters { get; init; }
+}
+
+// Third-party tools may emit unrelated values under these names, which must not break their discovery.
+internal sealed class MinimumDotNetVersionJsonConverter : JsonConverter<int?>
+{
+    public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int version))
+        {
+            return version;
+        }
+
+        reader.Skip();
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, int? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteNumberValue(value.Value);
+        }
+    }
+}
+
+internal sealed class CommandGroupJsonConverter : JsonConverter<string?>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            return reader.GetString();
+        }
+
+        if (reader.TokenType != JsonTokenType.Null)
+        {
+            reader.Skip();
+        }
+
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(value);
+        }
+    }
 }

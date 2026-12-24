@@ -32,7 +32,7 @@ internal static class CommandLineExtensions
             foreach (var scaffolder in categoryWithScaffolder.Value)
             {
                 categoryCommand.Subcommands.Add(scaffolder.ToCommand());
-                commandInfo.Add(scaffolder.ToCommandInfo());
+                commandInfo.Add(scaffolder.ToCommandInfo(categoryCommand.Name));
             }
             rootCommand.Subcommands.Add(categoryCommand);
         }
@@ -130,14 +130,17 @@ internal static class CommandLineExtensions
     /// Converts a scaffolder to a CommandInfo object for metadata.
     /// </summary>
     /// <param name="scaffolder">The scaffolder.</param>
+    /// <param name="commandGroup">The CLI command group the scaffolder is registered under.</param>
     /// <returns>The command info.</returns>
-    private static CommandInfo ToCommandInfo(this IScaffolder scaffolder)
+    private static CommandInfo ToCommandInfo(this IScaffolder scaffolder, string commandGroup)
     {
         var commandInfo = new CommandInfo
         {
             Name = scaffolder.Name,
             DisplayName = scaffolder.DisplayName,
             DisplayCategories = scaffolder.Categories.ToList(),
+            CommandGroup = commandGroup,
+            MinimumDotNetVersion = (scaffolder as Scaffolder)?.MinimumDotNetVersion,
             Description = scaffolder.Description,
             Parameters = scaffolder.Options.Select(o => o.ToParameter()).ToArray()
         };

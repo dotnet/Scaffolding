@@ -50,18 +50,36 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
                 var template = GetOptionTemplate(nullSafeOptionAttribute);
                 var optionType = isBoolProperty ? CommandOptionType.NoValue : CommandOptionType.SingleValue;
 
-                var option = command.Option(template, nullSafeOptionAttribute.Description ?? "", optionType);
+                CommandOption option = command.Option(template, nullSafeOptionAttribute.Description ?? "", optionType);
+                CommandOption aliasOption = null;
+
+                if (!string.IsNullOrWhiteSpace(nullSafeOptionAttribute.Alias) &&
+                    !string.Equals(nullSafeOptionAttribute.Alias, option.LongName, StringComparison.Ordinal))
+                {
+                    aliasOption = command.Option("--" + nullSafeOptionAttribute.Alias, nullSafeOptionAttribute.Description ?? "", optionType);
+                }
 
                 _valueAccessor = () =>
                 {
+                    var hasOptionValue = option.HasValue();
+                    var hasAliasValue = aliasOption != null && aliasOption.HasValue();
+
                     if (isBoolProperty)
                     {
-                        return option.HasValue() ? true : (nullSafeOptionAttribute.DefaultValue ?? false);
+                        return hasOptionValue || hasAliasValue ? true : (nullSafeOptionAttribute.DefaultValue ?? false);
                     }
-                    else
+
+                    if (hasOptionValue)
                     {
-                        return option.HasValue() ? option.Value() : (nullSafeOptionAttribute.DefaultValue ?? "");
+                        return option.Value();
                     }
+
+                    if (hasAliasValue)
+                    {
+                        return aliasOption.Value();
+                    }
+
+                    return nullSafeOptionAttribute.DefaultValue ?? "";
                 };
             }
             else

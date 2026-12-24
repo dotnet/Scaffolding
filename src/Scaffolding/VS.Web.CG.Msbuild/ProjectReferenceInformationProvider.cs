@@ -81,6 +81,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
         private static ProjectReferenceInformation GetProjectInformation(Project project)
         {
             var compileItems = project.GetItems("Compile").Select(i => i.EvaluatedInclude);
+            var razorComponentItems = GetRazorComponentItems(project);
             var fullPath = project.FullPath;
             var name = project.GetProperty("ProjectName")
                 ?.EvaluatedValue
@@ -97,9 +98,48 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
             {
                 ProjectName = name,
                 AssemblyName = assemblyName,
+                RazorComponentItems = razorComponentItems.ToList(),
+                ScopedCssItems = GetScopedCssItems(project).ToList(),
                 CompilationItems = compileItems.ToList(),
                 FullPath = fullPath
             };
+        }
+
+        private static IEnumerable<string> GetRazorComponentItems(Project project)
+        {
+            // References are evaluated without running Razor targets, so target-time item changes are not visible.
+            return GetRazorComponentItems(
+                project.GetItems("RazorComponent").Select(item => item.EvaluatedInclude),
+                project.GetItems("Content").Select(item => item.EvaluatedInclude),
+                project.GetPropertyValue("EnableDefaultRazorComponentItems"));
+        }
+
+        internal static IEnumerable<string> GetRazorComponentItems(
+            IEnumerable<string> razorComponentItems,
+            IEnumerable<string> contentItems,
+            string enableDefaultRazorComponentItems)
+        {
+            if (!string.Equals(enableDefaultRazorComponentItems, "true", StringComparison.OrdinalIgnoreCase))
+            {
+                return razorComponentItems;
+            }
+
+            return razorComponentItems.Concat(contentItems
+                .Where(path => string.Equals(Path.GetExtension(path), ".razor", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        internal static IEnumerable<string> GetScopedCssItems(IEnumerable<string> noneItems, IEnumerable<string> contentItems)
+        {
+            return (noneItems ?? Enumerable.Empty<string>())
+                .Concat(contentItems ?? Enumerable.Empty<string>())
+                .Where(path => path.EndsWith(".razor.css", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static IEnumerable<string> GetScopedCssItems(Project project)
+        {
+            return GetScopedCssItems(
+                project.GetItems("None").Select(item => item.EvaluatedInclude),
+                project.GetItems("Content").Select(item => item.EvaluatedInclude));
         }
     }
 }

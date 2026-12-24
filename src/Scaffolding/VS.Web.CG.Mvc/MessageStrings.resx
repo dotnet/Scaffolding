@@ -159,6 +159,30 @@
   <data name="InstallPackagesForScaffoldingIdentity" xml:space="preserve">
     <value>Install the following packages to your project for scaffolding identity: {0}</value>
   </data>
+  <data name="BlazorIdentityFileAmbiguous" xml:space="preserve">
+    <value>The required Blazor Identity modification file '{0}' was found only in directly referenced projects: {1}. This project layout is not currently supported. Blazor Identity scaffolding currently requires '{0}' in the target project. No files were generated.</value>
+  </data>
+  <data name="BlazorIdentityFileInReferencedProjectNotSupported" xml:space="preserve">
+    <value>The required Blazor Identity modification file '{0}' was found in referenced project '{1}', but generated Identity components belong to target project '{2}'. This project layout is not currently supported because modifying the referenced file would create invalid cross-project component references. No files were generated.</value>
+  </data>
+  <data name="BlazorIdentityRequiredFileNotFound" xml:space="preserve">
+    <value>Could not find the required Blazor Identity modification file '{0}' in the target project '{1}' or any directly referenced project. No files were generated.</value>
+  </data>
+  <data name="BlazorIdentityTargetProjectNotFound" xml:space="preserve">
+    <value>Could not find the target project '{0}' in the current workspace. No files were generated.</value>
+  </data>
+  <data name="BlazorIdentityTargetFilesAmbiguous" xml:space="preserve">
+    <value>Multiple files named '{0}' were found in the target project '{1}': {2}. Blazor Identity scaffolding requires exactly one such file in the target project. No files were generated.</value>
+  </data>
+  <data name="BlazorIdentityEvaluatedItemsUnavailable" xml:space="preserve">
+    <value>Evaluated {0} metadata is unavailable for project '{1}'. Falling back to a folder-based search for '{2}'. This can happen with an older Microsoft.VisualStudio.Web.CodeGeneration.Design package or code generator tool.</value>
+  </data>
+  <data name="BlazorIdentityOptionalFileSharedWithReferencedProject" xml:space="preserve">
+    <value>The optional Blazor Identity modification file '{0}' at '{1}' is also included by directly referenced project(s): {2}. Skipping the optional Blazor Identity modification for '{0}'.</value>
+  </data>
+  <data name="BlazorIdentityOptionalFilesAmbiguous" xml:space="preserve">
+    <value>Multiple files named '{0}' were found in the target project '{1}': {2}. Skipping the optional Blazor Identity modification for '{0}'.</value>
+  </data>
   <data name="InstallPackageMessage" xml:space="preserve">
     <value>Install the following packages to your project:</value>
   </data>

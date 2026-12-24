@@ -70,6 +70,15 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc {
         }
         
         /// <summary>
+        ///   Looks up a localized string with instructions for adding the Identity login partial to a layout.
+        /// </summary>
+        internal static string AddLoginPartialToLayout {
+            get {
+                return ResourceManager.GetString("AddLoginPartialToLayout", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Added Endpoints : &apos;{0}&apos;..
         /// </summary>
         internal static string AddedEndpoints {

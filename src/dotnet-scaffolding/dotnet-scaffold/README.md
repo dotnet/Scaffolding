@@ -37,6 +37,26 @@ flow stops with an error instead of showing an empty project picker. Run
 that do not require a project can still run from an empty directory.
 Solution entries that point to missing project files are ignored.
 
+### Identity navigation
+
+MVC and Razor Pages Identity scaffolding creates a missing `_LoginPartial.cshtml`
+beside the application's shared layout, preserving any existing login partial.
+If the layout does not already render it, `--overwrite` is required to insert
+`<partial name="_LoginPartial" />` inside the standard collapsible navigation bar.
+Login links follow the navigation list for normal flex rows and precede it for
+`flex-sm-row-reverse` layouts, keeping them inside the mobile menu.
+Existing partial tags and Razor HTML-helper renders, including explicit
+expressions and render calls inside control blocks, are preserved without
+requiring a layout overwrite. Quotes and apostrophes in ordinary HTML text do
+not prevent navigation integration.
+
+Missing layouts skip navigation integration with a diagnostic; Identity scaffolding
+continues. Unsupported layouts and required layout edits without `--overwrite` fail
+before installing packages or generating Identity files. Add the partial inside a
+custom layout's navigation manually before retrying; unsupported layouts are never
+rewritten. Navigation files are written only after Identity generation and code
+changes succeed. Blazor Identity is unchanged.
+
 ### Existing template files and failures
 
 When a template file already exists, scaffolding compares its decoded text,

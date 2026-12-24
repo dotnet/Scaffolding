@@ -19,13 +19,15 @@ internal class ProjectModifier
     private readonly string _projectPath;
     private readonly CodeModifierConfig _codeModifierConfig;
     private readonly IList<string> _codeChangeOptions;
+    private readonly string? _dbContextNamespace;
 
     public ProjectModifier(
         string projectPath,
         ICodeService codeService,
         ILogger consoleLogger,
         CodeModifierConfig codeModifierConfig,
-        IList<string> codeChangeOptions)
+        IList<string> codeChangeOptions,
+        string? dbContextNamespace = null)
     {
         _codeService = codeService;
         _consoleLogger = consoleLogger ?? throw new ArgumentNullException(nameof(consoleLogger));
@@ -33,6 +35,7 @@ internal class ProjectModifier
         _projectPath = projectPath;
         _codeModifierConfig = codeModifierConfig;
         _codeChangeOptions = codeChangeOptions;
+        _dbContextNamespace = dbContextNamespace;
     }
 
     public async Task<bool> RunAsync()
@@ -239,7 +242,7 @@ internal class ProjectModifier
             return fileDoc;
         }
 
-        DocumentBuilder documentBuilder = new(fileDoc, file, options, _consoleLogger);
+        DocumentBuilder documentBuilder = new(fileDoc, file, options, _consoleLogger, _dbContextNamespace);
         return await documentBuilder.RunAsync();
     }
 }

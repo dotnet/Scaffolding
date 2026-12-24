@@ -12,6 +12,32 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools.Test
     public class TargetInstallerTests
     {
         [Fact]
+        public void TargetInstallationUsesBuiltToolAssets()
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                var projectPath = Path.Combine(fileProvider.Root, "test.csproj");
+                File.WriteAllText(
+                    projectPath,
+                    "<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup></Project>");
+
+                var installer = new TargetInstaller(new ConsoleLogger());
+                installer.EnsureTargetImported(projectPath, "Debug", fileProvider.Root);
+                var targetsLocation = Path.GetDirectoryName(typeof(TargetInstaller).Assembly.Location);
+                Assert.True(File.Exists(Path.Combine(targetsLocation, "buildMultiTargeting", "microsoft.visualstudio.web.codegeneration.tools.targets")));
+
+                var context = new MsBuildProjectContextBuilder(
+                    projectPath,
+                    targetsLocation,
+                    workingDirectory: fileProvider.Root).Build();
+
+                Assert.Equal(projectPath, context.ProjectFullPath);
+                Assert.Equal("net11.0", context.TargetFramework);
+                Assert.NotEmpty(context.CompilationAssemblies);
+            }
+        }
+
+        [Fact]
         public void TargetInstallationReportsProjectEvaluationDiagnostic()
         {
             var workingDirectory = Directory.CreateTempSubdirectory();

@@ -28,6 +28,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test.Tes
 
         public EnumFlagsType EnumFlagsProperty { get; set; }
 
+        public EnumType? NullableEnumProperty { get; set; }
+
+        public EnumFlagsType? NullableEnumFlagsProperty { get; set; }
+
         [ScaffoldColumn(true)]
         public string ExplicitScaffoldProperty { get; set; }
 

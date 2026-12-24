@@ -16,7 +16,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore.Test
             var metadata = new CodeModelMetadata(typeof(Product));
 
             //Act && Assert
-            Assert.Equal(9, metadata.Properties.Length);
+            Assert.Equal(11, metadata.Properties.Length);
             Assert.Empty(metadata.PrimaryKeys);
             Assert.Empty(metadata.Navigations);
             //Arrange

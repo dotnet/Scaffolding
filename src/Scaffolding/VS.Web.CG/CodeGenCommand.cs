@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.VisualStudio.Web.CodeGeneration.Core;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration
 {
@@ -50,12 +51,24 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             }
             catch (Exception ex)
             {
-                while (ex is TargetInvocationException)
+                var summaryException = ex;
+                while (summaryException is TargetInvocationException && summaryException.InnerException != null)
                 {
-                    ex = ex.InnerException;
+                    summaryException = summaryException.InnerException;
                 }
-                _logger.LogMessage(ex.Message, LogMessageLevel.Error);
-                _logger.LogMessage(ex.StackTrace);
+                _logger.LogMessage(summaryException.Message, LogMessageLevel.Error);
+                if (summaryException is CodeGeneratorCreationException)
+                {
+                    if (_logger is not ConsoleLogger { IsTracing: true })
+                    {
+                        _logger.LogMessage(MessageStrings.EnableTracingMessage);
+                    }
+                }
+                else
+                {
+                    _logger.LogMessage(summaryException.StackTrace);
+                }
+                _logger.LogMessage(ex.ToString(), LogMessageLevel.Trace);
             }
             return 0;
         }

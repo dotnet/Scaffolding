@@ -30,6 +30,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
         private Dictionary<string, AssemblyMetadata> _cache = new Dictionary<string, AssemblyMetadata>();
         private readonly ILogger _logger;
         private readonly AnalyzerAssemblyLoader _analyzerLoader;
+        private readonly List<string> _sourceGeneratorFailures = new();
 
         public RoslynWorkspace(IProjectContext projectInformation,
             string configuration = "debug")
@@ -98,7 +99,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
             var analyzerReferences = new List<AnalyzerFileReference>();
             if (context.Analyzers != null)
             {
-                foreach (var analyzerPath in context.Analyzers.Where(p => File.Exists(p) && !IsExcludedAnalyzer(p)))
+                foreach (var analyzerPath in context.Analyzers.Where(File.Exists))
                 {
                     var reference = new AnalyzerFileReference(analyzerPath, _analyzerLoader);
                     reference.AnalyzerLoadFailed += OnAnalyzerLoadFailed;
@@ -132,6 +133,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
         {
             var project = CurrentSolution.GetProject(id);
             var generators = analyzerReferences.SelectMany(r => r.GetGenerators(project.Language)).ToArray();
+            ThrowIfSourceGeneratorsFailed();
             if (generators.Length == 0)
             {
                 return;
@@ -154,6 +156,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
             {
                 ReportSourceGeneratorFailure(diagnostic.ToString());
             }
+
+            ThrowIfSourceGeneratorsFailed();
 
             foreach (var generatedSource in runResult.Results.SelectMany(result => result.GeneratedSources))
             {
@@ -180,22 +184,27 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
 
             var analyzerPath = (sender as AnalyzerFileReference)?.FullPath;
             var typeName = string.IsNullOrEmpty(e.TypeName) ? string.Empty : $" (type '{e.TypeName}')";
+            var detail = e.ErrorCode == AnalyzerLoadFailureEventArgs.FailureErrorCode.ReferencesNewerCompiler
+                ? $"It references Roslyn {e.ReferencedCompilerVersion}, but scaffolding uses {typeof(Compilation).Assembly.GetName().Version}."
+                : e.Exception?.Message ?? e.Message;
             ReportSourceGeneratorFailure(
-                $"Unable to load source generator '{analyzerPath}'{typeName}: {e.Exception?.Message ?? e.Message}");
+                $"Unable to load source generator '{analyzerPath}'{typeName}: {detail}");
         }
 
         private void ReportSourceGeneratorFailure(string message)
         {
-            // Error level: ConsoleLogger does not print warnings, and generated code from this generator will be missing.
+            _sourceGeneratorFailures.Add(message);
             _logger?.LogMessage(message, LogMessageLevel.Error);
         }
 
-        // The Razor SDK generator compiles .cshtml/.razor files. Scaffolding never relied on those generated
-        // types, and running it here would only add cost and risk to the in-memory compilation.
-        private static bool IsExcludedAnalyzer(string analyzerPath)
+        private void ThrowIfSourceGeneratorsFailed()
         {
-            var segment = Path.DirectorySeparatorChar + "Microsoft.NET.Sdk.Razor" + Path.DirectorySeparatorChar;
-            return analyzerPath.Contains(segment, StringComparison.OrdinalIgnoreCase);
+            if (_sourceGeneratorFailures.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    "Unable to compile the project in memory because source generation failed." + Environment.NewLine +
+                    string.Join(Environment.NewLine, _sourceGeneratorFailures.Distinct()));
+            }
         }
 
         private static DocumentInfo CreateDocumentInfo(ProjectId projectId, string file)

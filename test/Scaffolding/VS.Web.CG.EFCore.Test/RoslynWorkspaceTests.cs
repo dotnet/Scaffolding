@@ -143,15 +143,15 @@ using Microsoft.CodeAnalysis;
 public class SequencedGenerator : ISourceGenerator
 {
     private static int _run;
-    private static readonly DiagnosticDescriptor Failure = new DiagnosticDescriptor(
-        ""GEN001"", ""Run marker"", ""Generator run {0}"", ""Test"", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor Warning = new DiagnosticDescriptor(
+        ""GEN001"", ""Run marker"", ""Generator run {0}"", ""Test"", DiagnosticSeverity.Warning, true);
 
     public void Initialize(GeneratorInitializationContext context) { }
 
     public void Execute(GeneratorExecutionContext context)
     {
         var run = Interlocked.Increment(ref _run);
-        context.ReportDiagnostic(Diagnostic.Create(Failure, Location.None, run));
+        context.ReportDiagnostic(Diagnostic.Create(Warning, Location.None, run));
         context.AddSource(""Run.g.cs"", ""namespace Runs { public class Run"" + run + "" { } }"");
     }
 }";
@@ -184,6 +184,18 @@ public class SequencedGenerator : ISourceGenerator
         public async Task CompilationIncludesSourceGeneratorOutput()
         {
             var generatorPath = EmitAssembly("AdditionalFileGenerator", AdditionalFileGeneratorSource, "generator");
+
+            var compilation = await CreateCompilationAsync("Generated.GroupId", new[] { generatorPath });
+
+            Assert.NotNull(compilation.GetTypeByMetadataName("Generated.GroupId"));
+            AssertNoErrors(compilation);
+        }
+
+        [Fact]
+        public async Task CompilationRunsRazorSdkGeneratorsWithoutProjectAssembly()
+        {
+            var generatorPath = EmitAssembly("RazorGenerator", AdditionalFileGeneratorSource,
+                Path.Combine("Sdks", "Microsoft.NET.Sdk.Razor", "source-generators"));
 
             var compilation = await CreateCompilationAsync("Generated.GroupId", new[] { generatorPath });
 
@@ -239,16 +251,29 @@ public class SequencedGenerator : ISourceGenerator
         }
 
         [Fact]
-        public async Task MissingGeneratorDependencyIsReported()
+        public async Task GeneratorLoadsColocatedCompilerExtension()
+        {
+            var dependencyPath = EmitAssembly("Microsoft.CodeAnalysis.OptionalExtension", DependencySource, "generator");
+            var generatorPath = EmitAssembly("DependentGenerator", DependentGeneratorSource, "generator", dependencyPath);
+
+            var compilation = await CreateCompilationAsync("FromDependency.GroupId", new[] { generatorPath });
+
+            Assert.NotNull(compilation.GetTypeByMetadataName("FromDependency.GroupId"));
+            AssertNoErrors(compilation);
+        }
+
+        [Fact]
+        public async Task MissingGeneratorDependencyStopsCompilation()
         {
             var dependencyPath = EmitAssembly("GeneratorDependency", DependencySource, "dependency");
             var generatorPath = EmitAssembly("DependentGenerator", DependentGeneratorSource, "generator", dependencyPath);
             File.Delete(dependencyPath);
             var logger = new RecordingLogger();
 
-            var compilation = await CreateCompilationAsync("FromDependency.GroupId", new[] { generatorPath }, logger: logger);
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CreateCompilationAsync("FromDependency.GroupId", new[] { generatorPath }, logger: logger));
 
-            Assert.Null(compilation.GetTypeByMetadataName("FromDependency.GroupId"));
+            Assert.Contains("GeneratorDependency", exception.Message);
             Assert.Contains(logger.Messages, m => m.Level == LogMessageLevel.Error
                 && m.Text.Contains(generatorPath)
                 && m.Text.Contains("GeneratorDependency"));
@@ -268,13 +293,15 @@ public class SequencedGenerator : ISourceGenerator
         }
 
         [Fact]
-        public async Task GeneratorExecutionFailureIsReported()
+        public async Task GeneratorExecutionFailureStopsCompilation()
         {
             var generatorPath = EmitAssembly("ThrowingGenerator", ThrowingGeneratorSource, "generator");
             var logger = new RecordingLogger();
 
-            await CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger);
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger));
 
+            Assert.Contains("CS8785", exception.Message);
             var message = Assert.Single(logger.Messages, m => m.Level == LogMessageLevel.Error);
             Assert.Contains("CS8785", message.Text);
             Assert.Contains("ThrowingGenerator", message.Text);
@@ -282,13 +309,15 @@ public class SequencedGenerator : ISourceGenerator
         }
 
         [Fact]
-        public async Task GeneratorInitializationFailureIsReported()
+        public async Task GeneratorInitializationFailureStopsCompilation()
         {
             var generatorPath = EmitAssembly("InitializationFailureGenerator", InitializationFailureGeneratorSource, "generator");
             var logger = new RecordingLogger();
 
-            await CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger);
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger));
 
+            Assert.Contains("CS8784", exception.Message);
             var message = Assert.Single(logger.Messages, m => m.Level == LogMessageLevel.Error);
             Assert.Contains("CS8784", message.Text);
             Assert.Contains("InitializationFailureGenerator", message.Text);
@@ -296,18 +325,27 @@ public class SequencedGenerator : ISourceGenerator
         }
 
         [Fact]
-        public async Task GeneratorDiagnosticsMatchTheOutputAddedToTheWorkspace()
+        public async Task GeneratorWarningDoesNotDiscardOutputOrRerunGenerator()
         {
             var generatorPath = EmitAssembly("SequencedGenerator", SequencedGeneratorSource, "generator");
-            var logger = new RecordingLogger();
 
-            var compilation = await CreateCompilationAsync("Unused", new[] { generatorPath }, logger: logger);
+            var compilation = await CreateCompilationAsync("Unused", new[] { generatorPath });
 
             Assert.NotNull(compilation.GetTypeByMetadataName("Runs.Run1"));
             Assert.Null(compilation.GetTypeByMetadataName("Runs.Run2"));
-            var message = Assert.Single(logger.Messages, m => m.Level == LogMessageLevel.Error);
-            Assert.Contains("GEN001", message.Text);
-            Assert.Contains("Generator run 1", message.Text);
+        }
+
+        [Fact]
+        public async Task GeneratorErrorStopsCompilationEvenWhenItEmitsSource()
+        {
+            var generatorPath = EmitAssembly("SequencedGenerator",
+                SequencedGeneratorSource.Replace("DiagnosticSeverity.Warning", "DiagnosticSeverity.Error"), "generator");
+
+            var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                CreateCompilationAsync("Unused", new[] { generatorPath }));
+
+            Assert.Contains("GEN001", exception.Message);
+            Assert.Contains("Generator run 1", exception.Message);
         }
 
         private async Task<Compilation> CreateCompilationAsync(

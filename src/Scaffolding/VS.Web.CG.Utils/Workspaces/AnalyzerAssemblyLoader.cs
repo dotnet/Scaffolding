@@ -9,6 +9,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.Loader;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
 {
@@ -21,6 +22,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
     {
         private static readonly StringComparer FilePathComparer =
             Path.DirectorySeparatorChar == '\\' ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+        private static readonly HashSet<string> SharedCompilerAssemblies = new(StringComparer.OrdinalIgnoreCase)
+        {
+            typeof(Compilation).Assembly.GetName().Name,
+            typeof(CSharpCompilation).Assembly.GetName().Name,
+        };
 
         private readonly ConcurrentDictionary<string, AnalyzerLoadContext> _contexts =
             new ConcurrentDictionary<string, AnalyzerLoadContext>(FilePathComparer);
@@ -88,7 +95,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Utils
                 return null;
             }
 
-            if (dependencyName.StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase))
+            if (SharedCompilerAssemblies.Contains(dependencyName))
             {
                 try
                 {

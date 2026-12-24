@@ -80,6 +80,13 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                                     }");
                                 }
                             });
+                            context.RegisterSourceOutput(context.AdditionalTextsProvider, (output, file) =>
+                            {
+                                if (System.IO.Path.GetFileName(file.Path) == "FailGenerator.txt")
+                                {
+                                    throw new System.InvalidOperationException("Test generator failed.");
+                                }
+                            });
                         }
                     }
                     """);
@@ -94,6 +101,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                       </PropertyGroup>
                       <Import Project="{System.Security.SecurityElement.Escape(versions)}" />
                       <ItemGroup>
+                        <AdditionalFiles Include="FailGenerator.txt" Condition="Exists('FailGenerator.txt')" />
                         <ProjectReference Include="../generator/Generator.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
                         <PackageReference Include="{DesignPackageId}" Version="{DesignPackageVersion}" />
                         <PackageReference Include="Microsoft.AspNetCore.Identity.UI" Version="$(MicrosoftAspNetCoreIdentityUIPackageVersion)" />
@@ -118,8 +126,13 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                         public partial class AppUser : Microsoft.AspNetCore.Identity.IdentityUser
                         {
                             public partial bool TryGetId(out int id);
+                            public static System.Type ComponentType => typeof(GeneratedComponent);
                         }
                     }
+                    """);
+                File.WriteAllText(Path.Combine(consumer, "GeneratedComponent.razor"), """
+                    @namespace Sample
+                    <p>Generated component</p>
                     """);
                 await AddTestFeedAsync(directory.FullName, feed);
                 await RunDotNetAsync(consumer, "build");
@@ -136,6 +149,14 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                 Assert.True(File.Exists(login), $"Identity scaffolding must write the login page:\n{output}");
                 Assert.Contains("SignInManager<AppUser>", File.ReadAllText(login + ".cs"));
                 Assert.False(File.Exists(Path.Combine(consumer, "Data", "AppUser.cs")));
+
+                File.WriteAllText(Path.Combine(consumer, "FailGenerator.txt"), string.Empty);
+                var failureOutput = await RunDotNetAsync(consumer, 1, tool, "identity", "--userClass", "Sample.AppUser",
+                    "--databaseProvider", "sqlite", "--bootstrapVersion", "4", "--files", "Account.Register", "--no-build");
+
+                Assert.Contains("CS8785", failureOutput);
+                Assert.Contains("Test generator failed.", failureOutput);
+                Assert.False(File.Exists(Path.Combine(consumer, "Areas", "Identity", "Pages", "Account", "Register.cshtml")));
             }
             finally
             {
@@ -254,7 +275,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             return Path.Combine(ResolveDirectoryPath(parent), directory.Name);
         }
 
-        private static async Task<string> RunDotNetAsync(string workingDirectory, params string[] args)
+        private static Task<string> RunDotNetAsync(string workingDirectory, params string[] args) =>
+            RunDotNetAsync(workingDirectory, 0, args);
+
+        private static async Task<string> RunDotNetAsync(string workingDirectory, int expectedExitCode, params string[] args)
         {
             var startInfo = new ProcessStartInfo(DotNetMuxer.MuxerPathOrDefault())
             {
@@ -291,7 +315,8 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             }
 
             var log = $"{await output}\n{await error}";
-            Assert.True(process.ExitCode == 0, $"dotnet {string.Join(" ", args)} exited with {process.ExitCode}:\n{log}");
+            Assert.True(process.ExitCode == expectedExitCode,
+                $"dotnet {string.Join(" ", args)} exited with {process.ExitCode}, expected {expectedExitCode}:\n{log}");
             return log;
         }
 

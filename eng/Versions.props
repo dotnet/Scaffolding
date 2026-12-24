@@ -74,6 +74,8 @@
     <SpectreConsoleFlowVersion>0.5.638</SpectreConsoleFlowVersion>
     <SpectreConsoleVersion>0.47.0</SpectreConsoleVersion>
     <MicrosoftCodeAnalysisVersion>5.9.0</MicrosoftCodeAnalysisVersion>
+    <!-- The .NET 11 SDK source generators reference Roslyn 5.12 or later. -->
+    <MicrosoftCodeAnalysisVersion Condition="'$(TargetFramework)' == 'net11.0'">5.14.0-1.26564.101</MicrosoftCodeAnalysisVersion>
     <!-- Roslyn 5.9's MSBuild workspace assets require .NET 10 or later. -->
     <MicrosoftCodeAnalysisVersion Condition="'$(TargetFramework)' == 'net8.0' or '$(TargetFramework)' == 'net9.0'">5.3.0</MicrosoftCodeAnalysisVersion>
     <!-- Shared and dotnet-scaffolding projects are in the same dependency graph. Keep their central Roslyn pins aligned. -->
@@ -159,5 +161,6 @@
     <MicrosoftIdentityClientExtensionsMsalVersion>4.73.1</MicrosoftIdentityClientExtensionsMsalVersion>
     <NuGetProjectModelVersion>7.9.0</NuGetProjectModelVersion>
     <SystemSecurityCryptographyProtectedDataVersion>10.0.8</SystemSecurityCryptographyProtectedDataVersion>
+    <SystemSecurityCryptographyProtectedDataVersion Condition="'$(TargetFramework)' == 'net11.0'">10.0.10</SystemSecurityCryptographyProtectedDataVersion>
   </PropertyGroup>
 </Project>

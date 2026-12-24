@@ -212,7 +212,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.View
                 ReferenceScriptLibraries = viewGeneratorModel.ReferenceScriptLibraries,
                 ModelMetadata = modelTypeAndContextModel?.ContextProcessingResult?.ModelMetadata,
                 JQueryVersion = "1.10.2", //Todo,
-                NullableEnabled = _projectContext.Nullable
+                NullableEnabled = _projectContext.Nullable,
+                BootstrapVersion = viewGeneratorModel.BootstrapVersion
             };
 
             return templateModel;

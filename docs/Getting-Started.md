@@ -44,6 +44,10 @@ do not apply when views are not requested.
 
 When scaffolding an MVC controller with Entity Framework and views, `dotnet scaffold` places all five CRUD views under `Views/{controller name}`, removing the trailing `Controller` suffix case-insensitively. For example, model `Order` and controller `OrdersController` generate `Views/Orders`, while generated model references remain `Order`. Standalone view scaffolding continues to use the model name for its folder.
 
+MVC Create/Edit forms generated for Bootstrap 5 use `mb-3` for field and submit-button spacing
+and `form-label` for labels. Explicit Bootstrap 4 scaffolding retains `form-group` and
+`control-label`. Existing views and project-local template overrides are not migrated.
+
 1. Open the `all.sln` solution in a separate instance of Visual Studio.
 2. Set any breakpoints you want to hit.
 3. Before running the install script, add the following line near the top of the project you want to debug (e.g., `dotnet-scaffold-aspnet`, etc.):

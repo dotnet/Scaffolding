@@ -52,9 +52,9 @@ foreach (var property in entityProperties)
     var inputClass = Model.GetInputClassType(propertyShortTypeName);
     var inputTag = Model.GetInputTagType(propertyShortTypeName);
 
-            this.Write("            <div class=\"form-group\">\r\n                <label asp-for=\"");
+            this.Write("            <div class=\"mb-3\">\r\n                <label asp-for=\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelPropertyName));
-            this.Write("\" class=\"control-label\"></label>\r\n                <");
+            this.Write("\" class=\"form-label\"></label>\r\n                <");
             this.Write(this.ToStringHelper.ToStringWithCulture(inputTag));
             this.Write(" asp-for=\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelPropertyName));
@@ -66,7 +66,7 @@ foreach (var property in entityProperties)
 
 }
 
-            this.Write(@"            <div class=""form-group"">
+            this.Write(@"            <div class=""mb-3"">
                 <input type=""submit"" value=""Save"" class=""btn btn-primary"" />
             </div>
         </form>

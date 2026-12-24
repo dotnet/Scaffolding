@@ -61,8 +61,8 @@
 
                 if (property.IsForeignKey)
                 {
-            @:<div class="form-group">
-                @:<label asp-for="@property.PropertyName" class="control-label"></label>
+            @:<div class="mb-3">
+                @:<label asp-for="@property.PropertyName" class="form-label"></label>
                 @:<select asp-for="@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName"></select>
                 @:<span asp-validation-for="@property.PropertyName" class="text-danger"></span>
             @:</div>
@@ -72,7 +72,7 @@
                 bool isCheckbox = property.TypeName.Equals("System.Boolean");
                 if (isCheckbox)
                 {
-            @:<div class="form-group form-check">
+            @:<div class="mb-3 form-check">
                 @:<label class="form-check-label">
                     @:<input class="form-check-input" asp-for="@property.PropertyName" /> @@Html.DisplayNameFor(model => model.@GetValueExpression(property))
                 @:</label>
@@ -80,24 +80,24 @@
                 }
                 else if (property.IsEnum && !property.IsEnumFlags)
                 {
-            @:<div class="form-group">
-                @:<label asp-for="@property.PropertyName" class="control-label"></label>
+            @:<div class="mb-3">
+                @:<label asp-for="@property.PropertyName" class="form-label"></label>
                 @:<select asp-for="@property.PropertyName" class="form-control"></select>
                 @:<span asp-validation-for="@property.PropertyName" class="text-danger"></span>
             @:</div>
                 }
                 else if (property.IsMultilineText)
                 {
-            @:<div class="form-group">
-                @:<label asp-for="@property.PropertyName" class="control-label"></label>
+            @:<div class="mb-3">
+                @:<label asp-for="@property.PropertyName" class="form-label"></label>
                 @:<textarea asp-for="@property.PropertyName" class="form-control"></textarea>
                 @:<span asp-validation-for="@property.PropertyName" class="text-danger"></span>
             @:</div>
                 }
                 else
                 {
-            @:<div class="form-group">
-                @:<label asp-for="@property.PropertyName" class="control-label"></label>
+            @:<div class="mb-3">
+                @:<label asp-for="@property.PropertyName" class="form-label"></label>
                 @:<input asp-for="@property.PropertyName" class="form-control" />
                 @:<span asp-validation-for="@property.PropertyName" class="text-danger"></span>
             @:</div>
@@ -111,7 +111,7 @@
             }
         }
     }
-            <div class="form-group">
+            <div class="mb-3">
                 <input type="submit" value="Save" class="btn btn-primary" />
             </div>
         </form>

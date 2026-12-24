@@ -3,6 +3,8 @@
 @{
     bool? isEdit = Model.IsEditForm;
     string inlineIndent = isEdit.HasValue ? "            " : string.Empty;
+    string groupClass = Model.BootstrapVersion == "4" ? "form-group" : "mb-3";
+    string labelClass = Model.BootstrapVersion == "4" ? "control-label" : "form-label";
     if (!isEdit.HasValue)
     {
 @:@@model @Model.ViewDataTypeName
@@ -50,8 +52,8 @@
 
         if (property.IsForeignKey)
         {
-@:@indent<div class="form-group">
-@:@indent    <label asp-for="@property.PropertyName" class="control-label"></label>
+@:@indent<div class="@groupClass">
+@:@indent    <label asp-for="@property.PropertyName" class="@labelClass"></label>
 @:@indent    <select asp-for="@property.PropertyName" class="form-control" asp-items="ViewBag.@property.PropertyName"></select>
             if (isEdit == true || (!isEdit.HasValue && onEdit))
             {
@@ -72,7 +74,7 @@
         }
         else if (property.TypeName == "System.Boolean")
         {
-@:@indent<div class="form-group form-check">
+@:@indent<div class="@groupClass form-check">
 @:@indent    <label class="form-check-label">
 @:@indent        <input class="form-check-input" asp-for="@property.PropertyName" /> @@Html.DisplayNameFor(model => model.@property.PropertyName)
 @:@indent    </label>
@@ -80,8 +82,8 @@
         }
         else
         {
-@:@indent<div class="form-group">
-@:@indent    <label asp-for="@property.PropertyName" class="control-label"></label>
+@:@indent<div class="@groupClass">
+@:@indent    <label asp-for="@property.PropertyName" class="@labelClass"></label>
             if (property.IsEnum && !property.IsEnumFlags)
             {
 @:@indent    <select asp-for="@property.PropertyName" class="form-control"></select>

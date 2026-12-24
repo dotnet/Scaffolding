@@ -79,9 +79,27 @@
             }
             else if (navigationLookup.TryGetValue(item.Name, out INavigationMetadata navigation))
             {
-            <td>
-                @@Html.DisplayFor(modelItem => item.@GetValueExpression(navigation).@navigation.DisplayPropertyName)
-            </td>
+                if (navigation is NavigationMetadata collectionNavigation && collectionNavigation.IsCollection)
+                {
+                    string countPkName = GetPrimaryKeyName();
+                    string countExpression = $"(ViewData[\"{navigation.AssociationPropertyName}Count\"] as System.Collections.IDictionary)?[item] ?? (item.{GetValueExpression(navigation)}?.Count() ?? 0)";
+                    @:<td>
+                    if (countPkName != null)
+                    {
+                        @:<a asp-action="Details" asp-route-id="@@item.@countPkName">@@(@countExpression)</a>
+                    }
+                    else
+                    {
+                        @:@@(@countExpression)
+                    }
+                    @:</td>
+                }
+                else
+                {
+                <td>
+                    @@Html.DisplayFor(modelItem => item.@GetValueExpression(navigation).@navigation.DisplayPropertyName)
+                </td>
+                }
             }
         }
         string pkName = GetPrimaryKeyName();
@@ -129,7 +147,7 @@
 
     string GetValueExpression(INavigationMetadata navigation)
     {
-        return navigation.AssociationPropertyName;
+        return EscapeCSharpIdentifier(navigation.AssociationPropertyName);
     }
 
     string GetEnumerableTypeExpression(string typeName)

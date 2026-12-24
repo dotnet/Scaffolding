@@ -1,4 +1,5 @@
-@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase
+﻿@inherits Microsoft.VisualStudio.Web.CodeGeneration.Templating.RazorTemplateBase
+@using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore
 @using System.Collections.Generic
 @using System.Linq
 using System;
@@ -24,7 +25,11 @@ using Microsoft.EntityFrameworkCore;
     var inlineIncludes = "";
     foreach (var property in relatedProperties.Values)
     {
-        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, property.AssociationPropertyName);
+        inlineIncludes += string.Format("{0}                .Include({1} => {1}.{2})", Environment.NewLine, lambdaVar, EscapeCSharpIdentifier((string)property.AssociationPropertyName));
+    }
+    if (Model.ModelMetadata is ModelMetadata metadata && metadata.UseSplitQuery)
+    {
+        inlineIncludes += Environment.NewLine + "                .AsSplitQuery()";
     }
 
     foreach (var namespaceName in Model.RequiredNamespaces)

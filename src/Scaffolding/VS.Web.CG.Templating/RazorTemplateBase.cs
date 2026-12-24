@@ -7,6 +7,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration.Templating
 {
@@ -17,6 +18,17 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Templating
         public dynamic Model { get; set; }
 
         public abstract Task ExecuteAsync();
+
+        /// <summary>
+        /// Escapes a C# identifier when emitting it as code.
+        /// </summary>
+        protected static string EscapeCSharpIdentifier(string identifier)
+        {
+            return SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None ||
+                SyntaxFacts.GetContextualKeywordKind(identifier) != SyntaxKind.None
+                ? "@" + identifier
+                : identifier;
+        }
 
         public async Task<string> ExecuteTemplate()
         {

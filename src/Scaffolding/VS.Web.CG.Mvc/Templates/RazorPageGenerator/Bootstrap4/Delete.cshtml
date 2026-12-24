@@ -66,9 +66,31 @@
         <dt class="col-sm-2">
             @@Html.DisplayNameFor(model => model.@(Model.ModelTypeName).@GetValueExpression(navigation))
         </dt>
+        if (navigation is NavigationMetadata collectionNavigation && collectionNavigation.IsCollection)
+        {
+            var collectionExpression = "Model." + Model.ModelTypeName + "." + GetValueExpression(navigation);
+            @:<dd class="col-sm-10">
+                @:@@(@(collectionExpression)?.Count() ?? 0)
+            if (navigation.DisplayPropertyName != null)
+            {
+                @:@@if (@collectionExpression != null)
+                @:{
+                    @:<ul>
+                    @:@@foreach (var relatedItem in @collectionExpression)
+                    @:{
+                        @:<li>@@Html.DisplayFor(modelItem => relatedItem.@navigation.DisplayPropertyName)</li>
+                    @:}
+                    @:</ul>
+                @:}
+            }
+            @:</dd>
+        }
+        else
+        {
         <dd class="col-sm-10">
             @@Html.DisplayFor(model => model.@(Model.ModelTypeName).@GetValueExpression(navigation).@navigation.DisplayPropertyName)
         </dd>
+        }
         }
     }
     @:</dl>
@@ -100,6 +122,6 @@
 
     string GetValueExpression(INavigationMetadata navigation)
     {
-        return navigation.AssociationPropertyName;
+        return EscapeCSharpIdentifier(navigation.AssociationPropertyName);
     }
 }

@@ -5,6 +5,7 @@
 <#@  import namespace="System.Linq" #>
 <#
     string modelName = Model.ModelInfo.ModelTypeName;
+    string modelTypeName = Model.ModelTypeFullName ?? modelName;
     string modelNameCapitalized = Model.ModelInfo.ModelTypeNameCapitalized;
     string dbContextNamespace = string.IsNullOrEmpty(Model.DbContextInfo.DbContextNamespace) ? string.Empty : Model.DbContextInfo.DbContextNamespace;
     string dbContextName = Model.DbContextInfo.DbContextClassName;
@@ -50,7 +51,7 @@ public class CreateModel : PageModel
     }
 
     [BindProperty]
-    public <#= modelName #> <#= modelNameCapitalized #> { get; set; } = default!;
+    public <#= modelTypeName #> <#= modelNameCapitalized #> { get; set; } = default!;
 
     // To protect from overposting attacks, see https://aka.ms/RazorPagesCRUD.
     public async Task<IActionResult> OnPostAsync()

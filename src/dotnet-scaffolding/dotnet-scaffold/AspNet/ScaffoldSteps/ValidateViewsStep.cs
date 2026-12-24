@@ -72,7 +72,7 @@ internal class ValidateViewsStep : ScaffoldStep
             context.Properties.Add(nameof(CrudSettings), viewSettings);
         }
 
-        var viewModel = await GetViewModelAsync(context, viewSettings);
+        var viewModel = await GetViewModelAsync(context, viewSettings, cancellationToken);
         if (viewModel is null)
         {
             _logger.LogError("An error occurred: 'ViewModel' instance could not be obtained");
@@ -125,13 +125,30 @@ internal class ValidateViewsStep : ScaffoldStep
         };
     }
 
+    // Called only after local project initialization has registered MSBuild.
+    private async Task<ReferencedProjectLookupResult?> ResolveAtBoundaryAsync(string projectPath, string modelName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var targetFramework = new Microsoft.DotNet.Scaffolding.Roslyn.Services.MSBuildProjectService(Path.GetFullPath(projectPath)).GetLowestTargetFramework();
+            var result = await ReferencedProjectModelResolver.ResolveAsync(projectPath, modelName, null, _logger, cancellationToken, targetFramework: targetFramework);
+            return result.Model;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Build.Exceptions.InvalidProjectFileException)
+        {
+            _logger.LogError(ex, "Referenced project lookup failed for {Project}", projectPath);
+        }
+        return null;
+    }
+
     /// <summary>
     /// Initializes and returns the ViewModel for scaffolding.
     /// </summary>
     /// <param name="context">Scaffolder context.</param>
     /// <param name="settings">CrudSettings object containing the settings for scaffolding.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Task that represents the asynchronous operation, with a ViewModel result if successful, null otherwise.</returns>
-    private async Task<ViewModel?> GetViewModelAsync(ScaffolderContext context, CrudSettings settings)
+    private async Task<ViewModel?> GetViewModelAsync(ScaffolderContext context, CrudSettings settings, CancellationToken cancellationToken)
     {
         ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
@@ -144,6 +161,13 @@ internal class ValidateViewsStep : ScaffoldStep
         ModelInfo? modelInfo = null;
         var allClasses = await projectInfo.CodeService.GetAllClassSymbolsAsync();
         var modelClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(settings.Model, StringComparison.OrdinalIgnoreCase));
+        if (modelClassSymbol is null && !string.IsNullOrEmpty(settings.Model))
+        {
+            var result = await ResolveAtBoundaryAsync(settings.Project, settings.Model,
+                cancellationToken);
+            modelClassSymbol = result?.Status == ReferencedProjectLookupStatus.Found ? result.Symbol : null;
+        }
+
         if (string.IsNullOrEmpty(settings.Model) || modelClassSymbol is null)
         {
             _logger.LogError($"Invalid {AspNetConstants.CliOptions.ModelCliOption} '{settings.Model}'");

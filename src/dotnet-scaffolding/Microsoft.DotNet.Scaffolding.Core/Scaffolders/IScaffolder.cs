@@ -46,4 +46,16 @@ public interface IScaffolder
     /// <param name="context">The context for the scaffolder execution.</param>
     /// <returns>True if every required step succeeded; otherwise, false. Skipped steps and failures with <see cref="Steps.ScaffoldStep.ContinueOnError"/> enabled do not fail the operation.</returns>
     Task<bool> ExecuteAsync(ScaffolderContext context);
+
+    /// <summary>
+    /// Executes the scaffolder with cancellation support.
+    /// </summary>
+    /// <param name="context">The context for the scaffolder execution.</param>
+    /// <param name="cancellationToken">Cancellation token for the operation.</param>
+    /// <returns>True if every required step succeeded; otherwise, false.</returns>
+    Task<bool> ExecuteAsync(ScaffolderContext context, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ExecuteAsync(context);
+    }
 }

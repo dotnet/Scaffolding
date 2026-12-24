@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Core.Steps;
+using Microsoft.DotNet.Scaffolding.Internal.CliHelpers;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
@@ -91,7 +92,7 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
 
         //initialize MinimalApiModel
         _logger.LogInformation("Initializing scaffolding model...");
-        var blazorCrudModel = await GetBlazorCrudModelAsync(context, blazorCrudSettings);
+        var blazorCrudModel = await GetBlazorCrudModelAsync(context, blazorCrudSettings, cancellationToken);
         if (blazorCrudModel is null)
         {
             _logger.LogError("An error occurred.");
@@ -122,7 +123,14 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
         }
 
         context.Properties.Add(Constants.StepConstants.CodeModifierProperties, codeModifierProperties);
-        var additionalCodeChanges = await BlazorCrudHelper.GetBlazorCrudCodeChangesAsync(blazorCrudModel);
+        var (additionalCodeChanges, analysisError) = await BlazorCrudHelper.GetBlazorCrudCodeChangesAsync(blazorCrudModel);
+        if (additionalCodeChanges is null)
+        {
+            _logger.LogError("{Error}", analysisError);
+            _telemetryService.TrackEvent(new ValidateScaffolderTelemetryEvent(nameof(ValidateBlazorCrudStep), context.Scaffolder.DisplayName, result: false));
+            return false;
+        }
+
         if (additionalCodeChanges.Count != 0)
         {
             var allCodeChangesString = string.Join(",", additionalCodeChanges);
@@ -199,9 +207,24 @@ internal class ValidateBlazorCrudStep : ScaffoldStep
     /// </summary>
     /// <param name="context">The scaffolder context.</param>
     /// <param name="settings">The CRUD settings containing user input.</param>
+    /// <param name="cancellationToken">Cancellation token for project preparation.</param>
     /// <returns>A task representing the asynchronous operation, with a result containing the BlazorCrudModel, or null if initialization fails.</returns>
-    private async Task<BlazorCrudModel?> GetBlazorCrudModelAsync(ScaffolderContext context, CrudSettings settings)
+    private async Task<BlazorCrudModel?> GetBlazorCrudModelAsync(ScaffolderContext context, CrudSettings settings, CancellationToken cancellationToken)
     {
+        // CodeService caches its workspace, so restore before any semantic queries load it.
+        var projectPath = Path.GetFullPath(settings.Project);
+        _logger.LogInformation("Restoring project dependencies for Blazor CRUD analysis...");
+        var runner = DotnetCliRunner.CreateDotNet("restore", [projectPath, "--disable-build-servers"]);
+        runner._psi.WorkingDirectory = Path.GetDirectoryName(projectPath);
+        var (exitCode, output, error) = await runner.ExecuteAndCaptureOutputAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (exitCode != 0)
+        {
+            _logger.LogError(
+                $"Unable to restore '{settings.Project}' for Blazor CRUD analysis. Run 'dotnet restore \"{projectPath}\"' and resolve the errors before scaffolding.\n{output}\n{error}");
+            return null;
+        }
+
         ProjectInfo projectInfo = ClassAnalyzers.GetProjectInfo(settings.Project, _logger);
         context.SetSpecifiedTargetFramework(projectInfo.LowestSupportedTargetFramework);
         if (projectInfo is null || projectInfo.CodeService is null)

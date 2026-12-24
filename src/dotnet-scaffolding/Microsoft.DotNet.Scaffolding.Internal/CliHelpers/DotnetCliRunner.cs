@@ -109,6 +109,44 @@ internal class DotnetCliRunner
         return process.ExitCode;
     }
 
+    public async Task<(int ExitCode, string Output, string Error)> ExecuteAndCaptureOutputAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using var process = new Process { StartInfo = _psi };
+        try
+        {
+            process.Start();
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return (-1, string.Empty, ex.Message);
+        }
+
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (InvalidOperationException) when (process.HasExited)
+            {
+                // The process may exit between cancellation and termination.
+            }
+
+            await process.WaitForExitAsync(CancellationToken.None);
+            await Task.WhenAll(outputTask, errorTask);
+            throw;
+        }
+
+        return (process.ExitCode, await outputTask, await errorTask);
+    }
+
     public static string FindAzureCLIPath()
     {
         try

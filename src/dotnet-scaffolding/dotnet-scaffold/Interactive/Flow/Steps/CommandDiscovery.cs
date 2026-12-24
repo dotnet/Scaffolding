@@ -95,30 +95,9 @@ internal class CommandDiscovery
             scaffoldingCategories.Add(scaffoldingCategory);
         }
 
-        var allCommandsByCategory = allCommands?
-            .Where(x => x.Value.DisplayCategories.Intersect(scaffoldingCategories).Any())
-            .OrderBy(kvp => kvp.Value.DisplayName)
-            .ToList();
-
-        // Filter commands based on detected TFM
-        TargetFramework? detectedTfm = context.GetDetectedTargetFramework() as TargetFramework?;
-        if (allCommandsByCategory is not null && detectedTfm.HasValue)
-        {
-            // Entra ID not available for .NET 8 or .NET 9
-            // Aspire not available for .NET 8
-            if (detectedTfm is TargetFramework.Net8)
-            {
-                allCommandsByCategory = allCommandsByCategory
-                    .Where(x => !x.Value.IsCommandAnEntraIdCommand() && !x.Value.IsCommandAnAspireCommand())
-                    .ToList();
-            }
-            else if (detectedTfm is TargetFramework.Net9)
-            {
-                allCommandsByCategory = allCommandsByCategory
-                    .Where(x => !x.Value.IsCommandAnEntraIdCommand())
-                    .ToList();
-            }
-        }
+        var allCommandsByCategory = allCommands is null
+            ? null
+            : FilterCommands(allCommands, scaffoldingCategories, context.GetDetectedTargetFramework());
 
         var prompt = new FlowSelectionPrompt<KeyValuePair<string, CommandInfo>>()
             .Title("[lightseagreen]Pick a scaffolding command: [/]")
@@ -129,6 +108,18 @@ internal class CommandDiscovery
         State = result.State;
         return result.Value;
     }
+
+    /// <summary>
+    /// Selects the commands in any of the chosen categories that support the detected target framework.
+    /// </summary>
+    internal static List<KeyValuePair<string, CommandInfo>> FilterCommands(
+        IEnumerable<KeyValuePair<string, CommandInfo>> commands,
+        IEnumerable<string> categories,
+        TargetFramework? targetFramework)
+        => commands
+            .Where(x => x.Value.DisplayCategories.Intersect(categories).Any() && x.Value.IsAvailableFor(targetFramework))
+            .OrderBy(x => x.Value.DisplayName)
+            .ToList();
 
     /// <summary>
     /// Gets the display name for a command info entry.

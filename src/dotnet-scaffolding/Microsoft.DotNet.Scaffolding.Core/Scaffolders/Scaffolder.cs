@@ -33,6 +33,7 @@ public class Scaffolder : IScaffolder
     public IEnumerable<ScaffolderOption> Options => _options;
     /// <inheritdoc/>
     public IEnumerable<(string Example, string? Description)> Examples => _examples;
+    internal int? MinimumDotNetVersion { get; init; }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="Scaffolder"/> class.

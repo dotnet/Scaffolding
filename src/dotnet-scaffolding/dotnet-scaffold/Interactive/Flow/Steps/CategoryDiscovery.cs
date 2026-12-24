@@ -66,29 +66,11 @@ internal class CategoryDiscovery
     private string? Prompt(IFlowContext context)
     {
         var allCommands = context.GetCommandInfos();
-        var displayCategories = new List<string>();
         // Only get categories from the picked DotNetToolInfo if specified
-        displayCategories = (_componentPicked != null ? allCommands?.Where(x => x.Key.Equals(_componentPicked.Command)) : allCommands)
-            ?.SelectMany(y => y.Value.DisplayCategories)
-            ?.Distinct()
-            ?.Order()
-            ?.ToList();
-
-        TargetFramework? detectedTfm = context.GetDetectedTargetFramework();
-        if (displayCategories != null && detectedTfm.HasValue)
-        {
-            // Entra ID not available for .NET 8 or .NET 9
-            // Aspire not available for .NET 8
-            if (detectedTfm == TargetFramework.Net8)
-            {
-                displayCategories.Remove("Aspire");
-                displayCategories.Remove("Entra ID");
-            }
-            else if (detectedTfm == TargetFramework.Net9)
-            {
-                displayCategories.Remove("Entra ID");
-            }
-        }
+        var componentCommands = _componentPicked != null ? allCommands?.Where(x => x.Key.Equals(_componentPicked.Command)) : allCommands;
+        var displayCategories = componentCommands is null
+            ? null
+            : GetAvailableCategories(componentCommands, context.GetDetectedTargetFramework());
 
         // Removes 'All' and adds it back at the end
         displayCategories?.Remove(ScaffolderConstants.DEFAULT_CATEGORY);
@@ -105,6 +87,19 @@ internal class CategoryDiscovery
         State = result.State;
         return result.Value;
     }
+
+    /// <summary>
+    /// Gets the categories that contain at least one command supporting the detected target framework.
+    /// </summary>
+    internal static List<string> GetAvailableCategories(
+        IEnumerable<KeyValuePair<string, CommandInfo>> commands,
+        TargetFramework? targetFramework)
+        => commands
+            .Where(x => x.Value.IsAvailableFor(targetFramework))
+            .SelectMany(x => x.Value.DisplayCategories)
+            .Distinct()
+            .Order()
+            .ToList();
 
     /// <summary>
     /// Converts the category name for display, changing 'All' to '(Show All)'.

@@ -140,6 +140,7 @@ internal static class CommandLineExtensions
             DisplayName = scaffolder.DisplayName,
             DisplayCategories = scaffolder.Categories.ToList(),
             CommandGroup = commandGroup,
+            MinimumDotNetVersion = (scaffolder as Scaffolder)?.MinimumDotNetVersion,
             Description = scaffolder.Description,
             Parameters = scaffolder.Options.Select(o => o.ToParameter()).ToArray()
         };

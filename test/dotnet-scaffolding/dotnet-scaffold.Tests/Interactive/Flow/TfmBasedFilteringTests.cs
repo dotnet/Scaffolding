@@ -5,207 +5,49 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Core.Model;
+using Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps;
 using Xunit;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Tests.Interactive.Flow;
 
 /// <summary>
-/// Tests for filtering scaffolders based on target framework (TFM).
-/// Entra ID scaffolders are not available for .NET 8 and .NET 9 projects.
+/// Availability by target framework comes from capability metadata, never from display categories.
 /// </summary>
 public class TfmBasedFilteringTests
 {
-    [Fact]
-    public void IsCommandAnEntraIdCommand_WithEntraIdCategory_ReturnsTrue()
+    private static readonly KeyValuePair<string, CommandInfo>[] Commands =
+    [
+        Create("unrestricted", null, "Aspire", "Entra ID"),
+        Create("requires-9", 9, "Net9 label"),
+        Create("requires-10", 10, "Net10 label")
+    ];
+
+    [Theory]
+    [InlineData(null, new[] { "requires-10", "requires-9", "unrestricted" })]
+    [InlineData(TargetFramework.Net8, new[] { "unrestricted" })]
+    [InlineData(TargetFramework.Net9, new[] { "requires-9", "unrestricted" })]
+    [InlineData(TargetFramework.Net10, new[] { "requires-10", "requires-9", "unrestricted" })]
+    [InlineData(TargetFramework.Net11, new[] { "requires-10", "requires-9", "unrestricted" })]
+    public void Discovery_FiltersByMinimumVersionAndNotByDisplayCategory(TargetFramework? targetFramework, string[] expected)
     {
-        // Arrange
-        var commandInfo = new CommandInfo
+        var allCategories = Commands.SelectMany(x => x.Value.DisplayCategories);
+
+        var commands = CommandDiscovery.FilterCommands(Commands, allCategories, targetFramework);
+        var categories = CategoryDiscovery.GetAvailableCategories(Commands, targetFramework);
+
+        Assert.Equal(expected, commands.Select(x => x.Value.Name));
+        Assert.Equal(
+            Commands.Where(x => expected.Contains(x.Value.Name)).SelectMany(x => x.Value.DisplayCategories).Order(),
+            categories);
+    }
+
+    private static KeyValuePair<string, CommandInfo> Create(string name, int? minimumDotNetVersion, params string[] categories)
+        => new("dotnet-scaffold", new CommandInfo
         {
-            Name = "blazor-entra",
-            DisplayName = "Blazor Entra ID",
-            DisplayCategories = new List<string> { "Entra ID", "Blazor", "All" },
+            Name = name,
+            DisplayName = name,
+            DisplayCategories = [.. categories],
+            MinimumDotNetVersion = minimumDotNetVersion,
             Parameters = []
-        };
-
-        // Act
-        bool result = commandInfo.IsCommandAnEntraIdCommand();
-
-        // Assert
-        Assert.True(result);
-    }
-
-    [Fact]
-    public void IsCommandAnEntraIdCommand_WithoutEntraIdCategory_ReturnsFalse()
-    {
-        // Arrange
-        var commandInfo = new CommandInfo
-        {
-            Name = "minimal-api",
-            DisplayName = "Minimal API",
-            DisplayCategories = new List<string> { "API", "All" },
-            Parameters = []
-        };
-
-        // Act
-        bool result = commandInfo.IsCommandAnEntraIdCommand();
-
-        // Assert
-        Assert.False(result);
-    }
-
-    [Fact]
-    public void IsCommandAnEntraIdCommand_WithBlazorCategory_ReturnsFalse()
-    {
-        // Arrange
-        var commandInfo = new CommandInfo
-        {
-            Name = "blazor-crud",
-            DisplayName = "Blazor CRUD",
-            DisplayCategories = new List<string> { "Blazor", "All" },
-            Parameters = []
-        };
-
-        // Act
-        bool result = commandInfo.IsCommandAnEntraIdCommand();
-
-        // Assert
-        Assert.False(result);
-    }
-
-    [Theory]
-    [InlineData(TargetFramework.Net8)]
-    [InlineData(TargetFramework.Net9)]
-    public void FilterCommands_WhenNet8OrNet9_ExcludesEntraIdCommands(TargetFramework detectedTfm)
-    {
-        // Arrange
-        var allCommands = new List<KeyValuePair<string, CommandInfo>>
-        {
-            new("dotnet-scaffold-aspnet", new CommandInfo
-            {
-                Name = "blazor-entra",
-                DisplayName = "Blazor Entra ID",
-                DisplayCategories = new List<string> { "Entra ID", "Blazor", "All" },
-                Parameters = []
-            }),
-            new("dotnet-scaffold-aspnet", new CommandInfo
-            {
-                Name = "minimal-api",
-                DisplayName = "Minimal API",
-                DisplayCategories = new List<string> { "API", "All" },
-                Parameters = []
-            }),
-            new("dotnet-scaffold-aspnet", new CommandInfo
-            {
-                Name = "blazor-crud",
-                DisplayName = "Blazor CRUD",
-                DisplayCategories = new List<string> { "Blazor", "All" },
-                Parameters = []
-            })
-        };
-
-        // Act - simulate filtering when TFM is .NET 8 or .NET 9
-        var filteredCommands = (detectedTfm == TargetFramework.Net8 || detectedTfm == TargetFramework.Net9)
-            ? allCommands.Where(x => !x.Value.IsCommandAnEntraIdCommand()).ToList()
-            : allCommands;
-
-        // Assert
-        Assert.Equal(2, filteredCommands.Count);
-        Assert.DoesNotContain(filteredCommands, c => c.Value.Name == "blazor-entra");
-        Assert.Contains(filteredCommands, c => c.Value.Name == "minimal-api");
-        Assert.Contains(filteredCommands, c => c.Value.Name == "blazor-crud");
-    }
-
-    [Theory]
-    [InlineData(TargetFramework.Net10)]
-    [InlineData(TargetFramework.Net11)]
-    public void FilterCommands_WhenNet10OrNewer_IncludesEntraIdCommands(TargetFramework detectedTfm)
-    {
-        // Arrange
-        var allCommands = new List<KeyValuePair<string, CommandInfo>>
-        {
-            new("dotnet-scaffold-aspnet", new CommandInfo
-            {
-                Name = "blazor-entra",
-                DisplayName = "Blazor Entra ID",
-                DisplayCategories = new List<string> { "Entra ID", "Blazor", "All" },
-                Parameters = []
-            }),
-            new("dotnet-scaffold-aspnet", new CommandInfo
-            {
-                Name = "minimal-api",
-                DisplayName = "Minimal API",
-                DisplayCategories = new List<string> { "API", "All" },
-                Parameters = []
-            })
-        };
-
-        // Act - no filtering for .NET 10 or newer
-        var filteredCommands = (detectedTfm == TargetFramework.Net8 || detectedTfm == TargetFramework.Net9)
-            ? allCommands.Where(x => !x.Value.IsCommandAnEntraIdCommand()).ToList()
-            : allCommands;
-
-        // Assert
-        Assert.Equal(2, filteredCommands.Count);
-        Assert.Contains(filteredCommands, c => c.Value.Name == "blazor-entra");
-        Assert.Contains(filteredCommands, c => c.Value.Name == "minimal-api");
-    }
-
-    [Theory]
-    [InlineData(TargetFramework.Net8)]
-    [InlineData(TargetFramework.Net9)]
-    public void FilterCategories_WhenNet8OrNet9_ExcludesEntraIdCategory(TargetFramework detectedTfm)
-    {
-        // Arrange
-        var displayCategories = new List<string> { "API", "Blazor", "Entra ID", "Identity", "MVC", "Razor Pages", "All" };
-
-        // Act - simulate filtering based on TFM
-        if (detectedTfm == TargetFramework.Net8 || detectedTfm == TargetFramework.Net9)
-        {
-            displayCategories.Remove("Entra ID");
-        }
-
-        // Assert
-        Assert.DoesNotContain("Entra ID", displayCategories);
-        Assert.Contains("API", displayCategories);
-        Assert.Contains("Blazor", displayCategories);
-        Assert.Contains("All", displayCategories);
-    }
-
-    [Theory]
-    [InlineData(TargetFramework.Net10)]
-    [InlineData(TargetFramework.Net11)]
-    public void FilterCategories_WhenNet10OrNewer_IncludesEntraIdCategory(TargetFramework detectedTfm)
-    {
-        // Arrange
-        var displayCategories = new List<string> { "API", "Blazor", "Entra ID", "Identity", "MVC", "Razor Pages", "All" };
-
-        // Act - no filtering for .NET 10 or newer
-        if (detectedTfm == TargetFramework.Net8 || detectedTfm == TargetFramework.Net9)
-        {
-            displayCategories.Remove("Entra ID");
-        }
-
-        // Assert
-        Assert.Contains("Entra ID", displayCategories);
-        Assert.Contains("API", displayCategories);
-        Assert.Contains("All", displayCategories);
-    }
-
-    [Fact]
-    public void FilterCategories_WhenTfmIsNull_IncludesAllCategories()
-    {
-        // Arrange
-        var displayCategories = new List<string> { "API", "Blazor", "Entra ID", "Identity", "All" };
-        TargetFramework? detectedTfm = null;
-
-        // Act - no filtering when TFM is null
-        if (detectedTfm.HasValue && (detectedTfm == TargetFramework.Net8 || detectedTfm == TargetFramework.Net9))
-        {
-            displayCategories.Remove("Entra ID");
-        }
-
-        // Assert
-        Assert.Contains("Entra ID", displayCategories);
-        Assert.Equal(5, displayCategories.Count);
-    }
+        });
 }

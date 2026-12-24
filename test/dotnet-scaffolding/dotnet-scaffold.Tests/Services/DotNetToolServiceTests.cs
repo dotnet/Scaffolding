@@ -36,8 +36,28 @@ public class DotNetToolServiceTests
 
         var commands = _service.GetCommands(tool, envVars);
 
-        Assert.Contains(commands, command => command.Name == "blazor-empty" && command.CommandGroup == "aspnet");
-        Assert.Contains(commands, command => command.Name == "caching" && command.CommandGroup == "aspire");
+        Assert.Contains(commands, command => command.Name == "blazor-empty" && command.CommandGroup == "aspnet" && command.MinimumDotNetVersion is null);
+        Assert.Contains(commands, command => command.Name == "entra-id" && command.MinimumDotNetVersion == 10);
+        Assert.All(new[] { "caching", "database", "storage" }, name =>
+            Assert.Contains(commands, command => command.Name == name && command.CommandGroup == "aspire" && command.MinimumDotNetVersion == 9));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"CommandGroup\":null")]
+    [InlineData(",\"CommandGroup\":\"\"")]
+    [InlineData(",\"CommandGroup\":\"vendor\"")]
+    [InlineData(",\"CommandGroup\":42")]
+    public void GetCommands_BuiltInCommandWithInvalidCommandGroupIsRejected(string commandGroupProperty)
+    {
+        var logger = new RecordingLogger();
+        string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[]"
+            + commandGroupProperty
+            + "}]";
+        var service = new ResultDotNetToolService(logger, 0, output, "");
+
+        Assert.Empty(service.GetCommands(CreateUnavailableTool("Microsoft.dotnet-scaffold", false)));
+        Assert.Contains("test-command", Assert.Single(logger.Messages));
     }
 
     [Theory]
@@ -123,11 +143,13 @@ public class DotNetToolServiceTests
     [InlineData("[\"vendor\"]")]
     [InlineData("{\"name\":\"vendor\"}")]
     [InlineData("42")]
-    public void GetCommands_ThirdPartyCommandGroupWithNonStringValueDoesNotBreakDiscovery(string commandGroup)
+    public void GetCommands_ThirdPartyUnexpectedMetadataTypesDoNotBreakDiscovery(string value)
     {
         var logger = new RecordingLogger();
         string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[],\"CommandGroup\":"
-            + commandGroup
+            + value
+            + ",\"MinimumDotNetVersion\":"
+            + (value == "42" ? "\"9\"" : value)
             + "}]";
         var service = new ResultDotNetToolService(logger, 0, output, "");
 
@@ -136,6 +158,7 @@ public class DotNetToolServiceTests
         var command = Assert.Single(commands);
         Assert.Equal("test-command", command.Name);
         Assert.Null(command.CommandGroup);
+        Assert.Null(command.MinimumDotNetVersion);
         Assert.Empty(logger.Messages);
     }
 

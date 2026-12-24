@@ -7,6 +7,7 @@ using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
 using Microsoft.DotNet.Scaffolding.Internal.CliHelpers;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
+using Microsoft.DotNet.Tools.Scaffold.Services;
 using Microsoft.DotNet.Tools.Scaffold.Telemetry;
 using Spectre.Console;
 using Spectre.Console.Flow;
@@ -116,6 +117,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                         return FlowStepResult.Failure(FormatFailure("AspNet", aspnetExitCode, errors.Message));
                     }
                     return FlowStepResult.Success;
+                }
+                // Built-in commands must never fall back to external execution.
+                else if (DotNetToolService.IsDotNetScaffoldTool(dotnetToolInfo))
+                {
+                    return FlowStepResult.Failure($"Built-in command '{commandInfo.Name}' has missing or unrecognized command group '{commandInfo.CommandGroup}'.");
                 }
                 //third party tools
                 else

@@ -161,6 +161,60 @@ public class CommandExecuteFlowStepTests
             It.IsAny<IReadOnlyDictionary<string, double>>()), Times.Once);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("vendor")]
+    public async Task ValidateUserInputAsync_BuiltInCommandWithInvalidGroupDoesNotRunExternally(string? commandGroup)
+    {
+        var result = await ExecuteWithoutHostAsync(
+            "Microsoft.dotnet-scaffold", ScaffoldCliHelper.GetDotNetPath(), "--version", isGlobalTool: true, commandGroup);
+
+        Assert.Equal(FlowStepState.Failure, result.State);
+        Assert.Contains("unrecognized command group", result.Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ValidateUserInputAsync_InvokesExternalToolSuccessfully(bool isGlobalTool)
+    {
+        // Each form only succeeds through its own path: 'dotnet --version' (global) or 'dotnet nuget --version' (local).
+        var result = await ExecuteWithoutHostAsync(
+            "test-tool", isGlobalTool ? ScaffoldCliHelper.GetDotNetPath() : "nuget", "--version", isGlobalTool, commandGroup: null);
+
+        Assert.Equal(FlowStepState.Success, result.State);
+    }
+
+    private static async Task<FlowStepResult> ExecuteWithoutHostAsync(
+        string packageName, string toolCommand, string commandName, bool isGlobalTool, string? commandGroup)
+    {
+        var builder = Host.CreateScaffoldBuilder();
+        var runner = builder.Build();
+        using var services = Assert.IsType<ServiceProvider>(builder.ServiceProvider);
+        var executeStep = new CommandExecuteFlowStep(Mock.Of<ITelemetryService>(), runner);
+        var properties = new Dictionary<string, object>
+        {
+            [FlowContextProperties.ComponentObj] = new DotNetToolInfo
+            {
+                PackageName = packageName,
+                Command = toolCommand,
+                Version = "1.0.0",
+                IsGlobalTool = isGlobalTool
+            },
+            [FlowContextProperties.CommandObj] = new CommandInfo
+            {
+                Name = commandName,
+                DisplayName = "Test",
+                DisplayCategories = ["Test"],
+                CommandGroup = commandGroup,
+                Parameters = []
+            }
+        };
+        var flow = new FlowRunner([executeStep], properties, nonInteractive: true);
+
+        return await executeStep.ValidateUserInputAsync(flow.Context, CancellationToken.None);
+    }
+
     private static async Task<int> RunWithConsoleAsync(Func<Task<int>> run)
     {
         if (!OperatingSystem.IsWindows())

@@ -118,7 +118,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
 
             this.Write("        ViewData[\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
-            this.Write("\"] = new SelectList(_context.");
+            this.Write("\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
             this.Write(", \"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
@@ -152,7 +152,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
 
             this.Write("        ViewData[\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
-            this.Write("\"] = new SelectList(_context.");
+            this.Write("\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
             this.Write(", \"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
@@ -191,7 +191,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
 
             this.Write("        ViewData[\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
-            this.Write("\"] = new SelectList(_context.");
+            this.Write("\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
             this.Write(", \"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));
@@ -251,7 +251,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.EfController
 
             this.Write("        ViewData[\"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.ForeignKeyPropertyName));
-            this.Write("\"] = new SelectList(_context.");
+            this.Write("\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.EntitySetName));
             this.Write(", \"");
             this.Write(this.ToStringHelper.ToStringWithCulture(navigation.PrincipalPrimaryKeyName));

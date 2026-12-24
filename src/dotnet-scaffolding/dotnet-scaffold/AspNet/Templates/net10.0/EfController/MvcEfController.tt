@@ -87,7 +87,7 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     foreach (var navigation in foreignKeyNavigations)
     {
 #>
-        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>");
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>");
 <#
     }
 #>
@@ -111,7 +111,7 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     foreach (var navigation in foreignKeyNavigations)
     {
 #>
-        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
 <#
     }
 #>
@@ -135,7 +135,7 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     foreach (var navigation in foreignKeyNavigations)
     {
 #>
-        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
 <#
     }
 #>
@@ -178,7 +178,7 @@ public class <#= Model.ControllerName #> : global::Microsoft.AspNetCore.Mvc.Cont
     foreach (var navigation in foreignKeyNavigations)
     {
 #>
-        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
+        ViewData["<#= navigation.ForeignKeyPropertyName #>"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.<#= navigation.EntitySetName #>, "<#= navigation.PrincipalPrimaryKeyName #>", "<#= navigation.DisplayPropertyName #>", <#= modelNameLowerInv #>.<#= navigation.ForeignKeyPropertyName #>);
 <#
     }
 #>

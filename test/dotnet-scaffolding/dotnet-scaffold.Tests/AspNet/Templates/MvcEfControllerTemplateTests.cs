@@ -632,8 +632,8 @@ public class MvcEfControllerTemplateTests
         var (controller, createView, editView) = TransformCountryCityTemplates(targetFramework, modelInfo);
 
         Assert.Contains("using global::Microsoft.AspNetCore.Mvc.Rendering;", controller);
-        Assert.Equal(1, CountOccurrences(controller, "ViewData[\"CountryId\"] = new SelectList(_context.Countries, \"Id\", \"Name\");"));
-        Assert.Equal(3, CountOccurrences(controller, "ViewData[\"CountryId\"] = new SelectList(_context.Countries, \"Id\", \"Name\", city.CountryId);"));
+        Assert.Equal(1, CountOccurrences(controller, "ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\");"));
+        Assert.Equal(3, CountOccurrences(controller, "ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\", city.CountryId);"));
         foreach (string view in new[] { createView, editView })
         {
             Assert.Contains("<label asp-for=\"CountryId\" class=\"control-label\"></label>", view);
@@ -735,7 +735,7 @@ namespace Models
         var (controller, _, _) = TransformCountryCityTemplates("net11", modelInfo);
 
         Assert.Equal("CountryCode", Assert.Single(modelInfo.ForeignKeyNavigations).ForeignKeyPropertyName);
-        Assert.Contains("ViewData[\"CountryCode\"] = new SelectList(_context.Countries, \"Code\", \"Name\");", controller);
+        Assert.Contains("ViewData[\"CountryCode\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Code\", \"Name\");", controller);
     }
 
     [Fact]
@@ -809,7 +809,7 @@ namespace Models
         var (controller, _, _) = TransformCountryCityTemplates("net11", modelInfo);
 
         Assert.Equal("Set<global::Models.Outer.Country>()", Assert.Single(modelInfo.ForeignKeyNavigations).EntitySetName);
-        Assert.Contains("ViewData[\"CountryId\"] = new SelectList(_context.Set<global::Models.Outer.Country>(), \"Id\", \"Name\");", controller);
+        Assert.Contains("ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Set<global::Models.Outer.Country>(), \"Id\", \"Name\");", controller);
     }
 
     [Fact]
@@ -841,7 +841,7 @@ namespace Models
         var (controller, _, _) = TransformCountryCityTemplates("net11", modelInfo);
 
         Assert.Equal("Id", Assert.Single(modelInfo.ForeignKeyNavigations).PrincipalPrimaryKeyName);
-        Assert.Contains("ViewData[\"CountryId\"] = new SelectList(_context.Countries, \"Id\", \"Name\");", controller);
+        Assert.Contains("ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\");", controller);
     }
 
     [Fact]
@@ -911,7 +911,7 @@ namespace Models
         var (controller, _, _) = TransformCountryCityTemplates("net11", modelInfo);
 
         Assert.Equal("Set<global::Models.Country>()", Assert.Single(modelInfo.ForeignKeyNavigations).EntitySetName);
-        Assert.Contains("new SelectList(_context.Set<global::Models.Country>(), \"Id\", \"Name\");", controller);
+        Assert.Contains("new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Set<global::Models.Country>(), \"Id\", \"Name\");", controller);
         Assert.DoesNotContain("_context.Countries", controller);
     }
 
@@ -1066,7 +1066,7 @@ namespace Models
         var (controller, createView, editView) = TransformCountryCityTemplates("net11", modelInfo);
 
         Assert.Equal("Code", Assert.Single(modelInfo.ForeignKeyNavigations).PrincipalPrimaryKeyName);
-        Assert.Contains("new SelectList(_context.Countries, \"Code\", \"Name\");", controller);
+        Assert.Contains("new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Code\", \"Name\");", controller);
         foreach (string view in new[] { createView, editView })
         {
             Assert.Contains("<select asp-for=\"CountryCode\"", view);
@@ -1100,7 +1100,7 @@ namespace Models
         Assert.Equal(2, modelInfo.ForeignKeyNavigations.Count);
         foreach (string foreignKey in new[] { "CountryId", "RegionId" })
         {
-            Assert.Contains($"ViewData[\"{foreignKey}\"] = new SelectList(_context.Countries, \"Id\", \"Name\");", controller);
+            Assert.Contains($"ViewData[\"{foreignKey}\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\");", controller);
             foreach (string view in new[] { createView, editView })
             {
                 Assert.Contains($"<select asp-for=\"{foreignKey}\"", view);
@@ -1118,7 +1118,7 @@ namespace Models
         var (controller, createView, editView) = TransformCountryCityTemplates("net11", modelInfo);
 
         Assert.Equal("CountryId", Assert.Single(modelInfo.ForeignKeyNavigations).ForeignKeyPropertyName);
-        Assert.Contains("ViewData[\"CountryId\"] = new SelectList(_context.Countries, \"Id\", \"Name\");", controller);
+        Assert.Contains("ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\");", controller);
         Assert.DoesNotContain("ViewData[\"RegionId\"]", controller);
         foreach (string view in new[] { createView, editView })
         {
@@ -1332,6 +1332,178 @@ namespace Models
         AssertCountryNavigation(modelInfo, expectDropdown ? "Id" : null);
     }
 
+    [Theory]
+    [InlineData("net9")]
+    [InlineData("net10")]
+    [InlineData("net11")]
+    public void ModelNamespaceWithSelectListType_RendersFullyQualifiedSelectList(string targetFramework)
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(CountryCitySource(
+            "public int CountryId { get; set; } public Country? Country { get; set; }",
+            SimpleAppDbContextSource + "\n    public class SelectList { }"), "City");
+
+        var (controller, _, _) = TransformCountryCityTemplates(targetFramework, modelInfo);
+
+        Assert.Single(modelInfo.ForeignKeyNavigations);
+        Assert.Equal(1, CountOccurrences(controller, "ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\");"));
+        Assert.Equal(3, CountOccurrences(controller, "ViewData[\"CountryId\"] = new global::Microsoft.AspNetCore.Mvc.Rendering.SelectList(_context.Countries, \"Id\", \"Name\", city.CountryId);"));
+        Assert.DoesNotContain("= new SelectList(", controller);
+    }
+
+    [Theory]
+    [InlineData("[System.ComponentModel.DataAnnotations.Schema.NotMapped] public int Id { get; set; } public int CountryId { get; set; }", "", "CountryId")]
+    [InlineData("[System.ComponentModel.DataAnnotations.Schema.NotMapped] public int Id { get; set; }", "", null)]
+    [InlineData("public int Id { get; set; } public int CountryId { get; set; }", "modelBuilder.Entity<Country>().Ignore(c => c.Id);", "CountryId")]
+    [InlineData("public int Id { get; set; } public int CountryId { get; set; }", "modelBuilder.Entity<Country>().Ignore(c => c.Id + 1);", null)]
+    [InlineData("public int Id { get; set; } public int CountryId { get; set; }", "modelBuilder.Entity<global::Other.Country>().Ignore(c => c.Id);", "Id")]
+    [InlineData("[System.ComponentModel.DataAnnotations.Key][System.ComponentModel.DataAnnotations.Schema.NotMapped] public int Code { get; set; } public int Id { get; set; } public int CountryId { get; set; }", "", null)]
+    public void UnmappedOrIgnoredConventionalKey_IsNotSelectedAsPrincipalKey(string countryMembers, string configuration, string? expectedPrincipalKey)
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(CountryMembersSource(countryMembers, configuration) + OtherTypesSource, "City");
+
+        AssertPrincipalKey(modelInfo, expectedPrincipalKey);
+    }
+
+    [Theory]
+    [InlineData("public int Id { get; set; } public string Title { get; set; } = \"\";", "modelBuilder.Entity<Country>().Ignore(c => c.Name);", "Title")]
+    [InlineData("public int Id { get; set; }", "modelBuilder.Entity<Country>().Ignore(c => c.Name);", "Id")]
+    [InlineData("public int Id { get; set; }", "modelBuilder.Entity<global::Other.Country>().Ignore(\"Name\");", "Name")]
+    [InlineData("public int Id { get; set; }", "", "Name")]
+    public void IgnoredDisplayProperty_IsSkipped(string countryMembers, string configuration, string expectedDisplayProperty)
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(CountryMembersSource(countryMembers, configuration) + OtherTypesSource, "City");
+
+        Assert.Equal(expectedDisplayProperty, Assert.Single(modelInfo.ForeignKeyNavigations).DisplayPropertyName);
+    }
+
+    [Fact]
+    public void ComplexTypeAttribute_OnPrincipal_SuppressesDropdown()
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(CountryCitySource(
+            "public int CountryId { get; set; } public Country? Country { get; set; }",
+            SimpleAppDbContextSource,
+            "[System.ComponentModel.DataAnnotations.Schema.ComplexType]"), "City");
+
+        Assert.Empty(modelInfo.ForeignKeyNavigations);
+    }
+
+    [Theory]
+    [InlineData("modelBuilder.Entity<City>().ComplexProperty(c => c.Country);", false)]
+    [InlineData("var owner = modelBuilder.Entity<City>(); owner.ComplexProperty(c => c.Country);", false)]
+    [InlineData("modelBuilder.Entity<global::Other.Crate>().ComplexProperty(c => c.Size);", true)]
+    [InlineData("modelBuilder.Entity<City>().ComplexProperty(c => c.Size);", true)]
+    public void ComplexPropertyMapping_SuppressesOnlyAffectedDropdown(string configuration, bool expectDropdown)
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(
+            CountryCityConfigurationSource(configuration, "public int CountryId { get; set; } public Other.Dimensions? Size { get; set; }") + OtherCrateSource, "City");
+
+        AssertCountryNavigation(modelInfo, expectDropdown ? "Id" : null);
+    }
+
+    [Fact]
+    public void UnrelatedComplexType_DoesNotSuppressDropdown()
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(CountryCitySource(
+            "public int CountryId { get; set; } public Country? Country { get; set; } public Address? Address { get; set; }",
+            SimpleAppDbContextSource + @"
+    [System.ComponentModel.DataAnnotations.Schema.ComplexType]
+    public class Address { public string Street { get; set; } = """"; }"), "City");
+
+        AssertCountryNavigation(modelInfo, "Id");
+    }
+
+    [Fact]
+    public void OwnedAttribute_OnPrincipal_SuppressesDropdown()
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(CountryCitySource(
+            "public int CountryId { get; set; } public Country? Country { get; set; }",
+            SimpleAppDbContextSource,
+            "[Microsoft.EntityFrameworkCore.Owned]"), "City");
+
+        Assert.Empty(modelInfo.ForeignKeyNavigations);
+    }
+
+    [Theory]
+    [InlineData("modelBuilder.Entity<City>().OwnsOne(c => c.Country);", false)]
+    [InlineData("var owner = modelBuilder.Entity<City>(); owner.OwnsOne(c => c.Country);", false)]
+    [InlineData("modelBuilder.Entity<global::Other.Crate>().OwnsMany(c => c.Origin);", false)]
+    [InlineData("modelBuilder.Owned<Country>();", false)]
+    public void OwnedMapping_SuppressesAffectedDropdown(string configuration, bool expectDropdown)
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(
+            CountryCityConfigurationSource(configuration, "public int CountryId { get; set; } public Other.Dimensions? Size { get; set; }") + OtherCrateSource, "City");
+
+        AssertCountryNavigation(modelInfo, expectDropdown ? "Id" : null);
+    }
+
+    [Theory]
+    [InlineData("modelBuilder.Entity<City>().OwnsOne(c => c.Size);")]
+    [InlineData("modelBuilder.Entity<global::Other.Crate>().OwnsOne(c => c.Size);")]
+    [InlineData("modelBuilder.Owned<global::Other.Dimensions>();")]
+    [InlineData("modelBuilder.Entity<global::Other.Crate>().ComplexProperty(c => c.Size);")]
+    public void UnrelatedOwnedMapping_DoesNotSuppressDropdown(string configuration)
+    {
+        ModelInfo modelInfo = CreateModelInfoFromSource(
+            CountryCityConfigurationSource(configuration, "public int CountryId { get; set; } public Other.Dimensions? Size { get; set; }") + OtherCrateSource, "City");
+
+        AssertCountryNavigation(modelInfo, "Id");
+    }
+
+    private static void AssertPrincipalKey(ModelInfo modelInfo, string? expectedPrincipalKey)
+    {
+        if (expectedPrincipalKey is null)
+        {
+            Assert.Empty(modelInfo.ForeignKeyNavigations);
+            return;
+        }
+
+        var navigation = Assert.Single(modelInfo.ForeignKeyNavigations);
+        Assert.Equal(expectedPrincipalKey, navigation.PrincipalPrimaryKeyName);
+        Assert.Equal("CountryId", navigation.ForeignKeyPropertyName);
+    }
+
+    private static string CountryMembersSource(string countryMembers, string configuration)
+    {
+        return @"
+namespace Models
+{
+    public class Country
+    {
+        public string Name { get; set; } = """";
+        " + countryMembers + @"
+    }
+
+    public class City
+    {
+        public int Id { get; set; }
+        public int CountryId { get; set; }
+        public Country? Country { get; set; }
+    }
+
+    public class AppDbContext : Microsoft.EntityFrameworkCore.DbContext
+    {
+        public Microsoft.EntityFrameworkCore.DbSet<Country> Countries { get; set; } = null!;
+
+        protected override void OnModelCreating(Microsoft.EntityFrameworkCore.ModelBuilder modelBuilder)
+        {
+            " + configuration + @"
+        }
+    }
+}";
+    }
+
+    private const string OtherCrateSource = @"
+namespace Other
+{
+    public class Dimensions { public int Width { get; set; } }
+    public class Crate
+    {
+        public int Id { get; set; }
+        public Dimensions Size { get; set; } = new Dimensions();
+        public Models.Country? Origin { get; set; }
+    }
+}";
+
     private static void AssertCountryNavigation(ModelInfo modelInfo, string? expectedPrincipalKey)
     {
         if (expectedPrincipalKey is null)
@@ -1505,6 +1677,8 @@ namespace System.ComponentModel.DataAnnotations
 namespace System.ComponentModel.DataAnnotations.Schema
 {
     public class ForeignKeyAttribute : System.Attribute { public ForeignKeyAttribute(string name) { } }
+    public class NotMappedAttribute : System.Attribute { }
+    public class ComplexTypeAttribute : System.Attribute { }
 }
 namespace Microsoft.EntityFrameworkCore
 {
@@ -1516,9 +1690,11 @@ namespace Microsoft.EntityFrameworkCore
         public ModelBuilder Ignore(System.Type type) => this;
         public ModelBuilder Ignore(string typeName) => this;
         public ModelBuilder ApplyConfiguration<T>(IEntityTypeConfiguration<T> configuration) where T : class => this;
+        public ModelBuilder Owned<T>() where T : class => this;
         public ModelBuilder ApplyConfigurationsFromAssembly(System.Reflection.Assembly assembly, System.Func<System.Type, bool>? predicate = null) => this;
     }
     public class DbContext { protected virtual void OnModelCreating(ModelBuilder modelBuilder) { } }
+    public class OwnedAttribute : System.Attribute { }
     public class DbSet<T> { }
     public interface IEntityTypeConfiguration<T> where T : class { void Configure(Metadata.Builders.EntityTypeBuilder<T> builder); }
     public class EntityTypeConfigurationAttribute : System.Attribute { public EntityTypeConfigurationAttribute(System.Type entityConfigurationType) { } }
@@ -1532,6 +1708,9 @@ namespace Microsoft.EntityFrameworkCore.Metadata.Builders
         public EntityTypeBuilder<T> HasNoKey() => this;
         public EntityTypeBuilder<T> Ignore(System.Func<T, object?> propertyExpression) => this;
         public EntityTypeBuilder<T> Ignore(string propertyName) => this;
+        public EntityTypeBuilder<T> OwnsOne<TRelated>(System.Func<T, TRelated?> navigationExpression) where TRelated : class => this;
+        public EntityTypeBuilder<T> OwnsMany<TRelated>(System.Func<T, TRelated?> navigationExpression) where TRelated : class => this;
+        public EntityTypeBuilder<T> ComplexProperty<TRelated>(System.Func<T, TRelated?> propertyExpression) where TRelated : class => this;
         public ReferenceNavigationBuilder<T, TRelated> HasOne<TRelated>(System.Func<T, TRelated?>? navigationExpression = null) where TRelated : class => new();
         public CollectionNavigationBuilder<T, TRelated> HasMany<TRelated>(System.Func<T, IEnumerable<TRelated>?>? navigationExpression = null) where TRelated : class => new();
     }

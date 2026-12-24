@@ -224,16 +224,17 @@ internal static class ClassAnalyzers
 
             var keyAttributeProperties = principalProperties.Where(p => HasAttribute(p, "KeyAttribute")).ToList();
             if (keyAttributeProperties.Count > 1 ||
-                principalType.GetAttributes().Any(a => a.AttributeClass?.Name == "PrimaryKeyAttribute"))
+                principalType.GetAttributes().Any(a => a.AttributeClass?.Name == "PrimaryKeyAttribute") ||
+                keyAttributeProperties.Any(p => !IsMappableProperty(p, principalType, configuration.Calls)))
             {
                 continue;
             }
 
             var principalKeyProperty = keyAttributeProperties.SingleOrDefault() ??
                 principalProperties.FirstOrDefault(p =>
-                    !p.IsStatic && string.Equals(p.Name, "Id", StringComparison.OrdinalIgnoreCase)) ??
+                    IsMappableProperty(p, principalType, configuration.Calls) && string.Equals(p.Name, "Id", StringComparison.OrdinalIgnoreCase)) ??
                 principalProperties.FirstOrDefault(p =>
-                    !p.IsStatic && string.Equals(p.Name, $"{principalType.Name}Id", StringComparison.OrdinalIgnoreCase));
+                    IsMappableProperty(p, principalType, configuration.Calls) && string.Equals(p.Name, $"{principalType.Name}Id", StringComparison.OrdinalIgnoreCase));
 
             // A fluent HasKey overrides attribute/convention keys only when exactly one certain call configures a single
             // existing property on the principal itself. HasNoKey, composite, unreadable, conflicting, conditional,
@@ -266,7 +267,8 @@ internal static class ClassAnalyzers
                 !IsBindableForeignKey(foreignKeyProperty) ||
                 !SymbolEqualityComparer.Default.Equals(GetNonNullableType(foreignKeyProperty.Type), GetNonNullableType(principalKeyProperty.Type)) ||
                 string.Equals(foreignKeyProperty.Name, modelInfo.PrimaryKeyName, StringComparison.OrdinalIgnoreCase) ||
-                HasBlockingRelationshipConfiguration(configuration.Calls, principalType, navigationProperty, foreignKeyProperty.Name, principalKeyName))
+                HasBlockingRelationshipConfiguration(configuration.Calls, principalType, navigationProperty, foreignKeyProperty.Name, principalKeyName) ||
+                configuration.Calls.Any(call => IsOwnedOrComplexMapping(call, navigationProperty, principalType)))
             {
                 continue;
             }
@@ -283,7 +285,9 @@ internal static class ClassAnalyzers
                 NavigationPropertyName = navigationProperty.Name,
                 ForeignKeyPropertyName = foreignKeyProperty.Name,
                 PrincipalPrimaryKeyName = principalKeyName,
-                DisplayPropertyName = GetDisplayPropertyName(principalProperties, principalKeyName) ?? principalKeyName,
+                DisplayPropertyName = GetDisplayPropertyName(
+                    principalProperties.Where(p => !IsIgnoredByConfiguration(p, principalType, configuration.Calls)).ToList(),
+                    principalKeyName) ?? principalKeyName,
                 EntitySetName = string.IsNullOrEmpty(entitySetName)
                     ? $"Set<{principalType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>()"
                     : entitySetName,
@@ -309,7 +313,7 @@ internal static class ClassAnalyzers
     /// <summary>
     /// Returns the principal type of a reference navigation EF Core discovers by convention: an instance, non-indexer
     /// property with a public getter and a setter of any accessibility (private and init setters are supported), whose
-    /// type is a mapped, non-owned class that is not a string or collection; otherwise null.
+    /// type is a mapped class that is not owned, complex, a string or a collection; otherwise null.
     /// </summary>
     private static INamedTypeSymbol? GetNavigationPrincipalType(IPropertySymbol property)
     {
@@ -319,7 +323,7 @@ internal static class ClassAnalyzers
             property.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
             !IsReferenceNavigationType(property.Type) ||
             HasAttribute(property, "NotMappedAttribute") ||
-            property.Type.GetAttributes().Any(a => a.AttributeClass?.Name is "NotMappedAttribute" or "OwnedAttribute"))
+            property.Type.GetAttributes().Any(a => a.AttributeClass?.Name is "NotMappedAttribute" or "OwnedAttribute" or "ComplexTypeAttribute"))
         {
             return null;
         }
@@ -543,6 +547,76 @@ internal static class ClassAnalyzers
             (configuredNavigation is null || string.Equals(configuredNavigation, navigationName, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// True when the property can be mapped by EF Core as a scalar: a public getter, a setter of any accessibility,
+    /// not [NotMapped] and not removed by an Ignore call that applies to the entity.
+    /// </summary>
+    private static bool IsMappableProperty(IPropertySymbol property, INamedTypeSymbol entityType, List<ConfigurationCall> calls)
+    {
+        return !property.IsStatic &&
+            !property.IsIndexer &&
+            IsScalarProperty(property) &&
+            !HasAttribute(property, "NotMappedAttribute") &&
+            property.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+            property.SetMethod is not null &&
+            !IsIgnoredByConfiguration(property, entityType, calls);
+    }
+
+    /// <summary>
+    /// True when an entity Ignore call applies to the property. Calls on entities unrelated to the type are skipped; an
+    /// Ignore whose property cannot be read blocks every property of the entity.
+    /// </summary>
+    private static bool IsIgnoredByConfiguration(IPropertySymbol property, INamedTypeSymbol entityType, List<ConfigurationCall> calls)
+    {
+        foreach (var call in calls)
+        {
+            if (call.Name != "Ignore" || call.IsModelBuilderCall ||
+                (call.Entity is not null && !InheritsFromOrEquals(entityType, call.Entity)))
+            {
+                continue;
+            }
+
+            string? ignoredName = GetSingleForeignKeyName(call.Invocation);
+            if (ignoredName is null || string.Equals(ignoredName, property.Name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// True when a ComplexProperty, OwnsOne, OwnsMany or Owned call makes the navigation's principal type owned or complex
+    /// (its mapped type), or owns the navigation itself. Such types have no entity set of their own to query. A call whose
+    /// target or navigation cannot be read is treated as matching, which keeps the dropdown suppressed.
+    /// </summary>
+    private static bool IsOwnedOrComplexMapping(ConfigurationCall call, IPropertySymbol navigationProperty, INamedTypeSymbol principalType)
+    {
+        if (call.Name is not ("ComplexProperty" or "OwnsOne" or "OwnsMany" or "Owned"))
+        {
+            return false;
+        }
+
+        if (call.Method.IsGenericMethod && IsRelatedType(call.Method.TypeArguments[0], principalType))
+        {
+            return true;
+        }
+
+        if (call.IsModelBuilderCall)
+        {
+            return call.Entity is null || IsRelatedType(call.Entity, principalType);
+        }
+
+        if (call.Entity is not null && !IsRelatedType(call.Entity, navigationProperty.ContainingType))
+        {
+            return false;
+        }
+
+        string? ownedName = GetSingleForeignKeyName(call.Invocation);
+        return ownedName is null || string.Equals(ownedName, navigationProperty.Name, StringComparison.Ordinal);
+    }
+
     private static bool IsBlockingIgnore(
         ConfigurationCall call,
         INamedTypeSymbol dependentType,
@@ -625,7 +699,7 @@ internal static class ClassAnalyzers
         bool IsCertain);
 
     /// <summary>
-    /// Collects HasKey, HasNoKey, HasForeignKey, HasPrincipalKey and Ignore calls from the Fluent API configuration
+    /// Collects HasKey, HasNoKey, HasForeignKey, HasPrincipalKey, Ignore, ComplexProperty, OwnsOne, OwnsMany and Owned calls from the Fluent API configuration
     /// EF Core applies to the selected DbContext, resolved through the semantic model. Configuration classes that are
     /// never applied to the context are not read. IsUnresolved is set when configuration exists that cannot be traced.
     /// </summary>
@@ -782,7 +856,7 @@ internal static class ClassAnalyzers
                         // Which configurations an assembly scan applies (and in what order) is not determined here.
                         IsUnresolved = true;
                         return;
-                    case "HasKey" or "HasNoKey" or "HasForeignKey" or "HasPrincipalKey" or "Ignore":
+                    case "HasKey" or "HasNoKey" or "HasForeignKey" or "HasPrincipalKey" or "Ignore" or "ComplexProperty" or "OwnsOne" or "OwnsMany" or "Owned":
                         bool isModelBuilderCall = IsModelBuilder(method.ContainingType);
                         var entity = isModelBuilderCall
                             ? GetIgnoredEntity(invocation, method, semanticModel)

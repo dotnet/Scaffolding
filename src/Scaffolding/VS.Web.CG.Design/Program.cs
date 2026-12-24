@@ -7,6 +7,7 @@ using System.Linq;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.ProjectModel;
 using Microsoft.Extensions.CommandLineUtils;
+using Microsoft.Extensions.ProjectModel;
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
 {
@@ -72,9 +73,12 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Design
                     {
                         var messageOrchestrator = new MessageOrchestrator(client, logger);
                         var projectInformation = messageOrchestrator.GetProjectInformation();
-                        string projectAssetsFile = ProjectModelHelper.GetProjectAssetsFile(projectInformation);
-                        //fix package dependencies sent from VS
-                        projectInformation = projectInformation.AddPackageDependencies(projectAssetsFile);
+                        projectInformation = projectInformation.PreparePackageDependencies(() =>
+                        {
+                            var (_, projectAssetsFile) = MsBuildProjectContextBuilder.EvaluateProjectPaths(
+                                projectInformation.ProjectFullPath, configuration ?? projectInformation.Configuration, logger, projectInformation.TargetFramework);
+                            return ProjectModelHelper.SelectProjectAssetsFile(projectInformation, projectAssetsFile, logger);
+                        });
                         projectInformation = projectInformation.CheckNullableVariable();
                         var codeGenArgs = ToolCommandLineHelper.FilterExecutorArguments(args);
                         var isSimulationMode = ToolCommandLineHelper.IsSimulationMode(args);

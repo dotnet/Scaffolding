@@ -18,6 +18,9 @@
 
   <ItemGroup>
     <ProjectReference Include="$(RepoRoot)src\Scaffolding\dotnet-aspnet-codegenerator\dotnet-aspnet-codegenerator.csproj" />
+    <ProjectReference Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Msbuild\VS.Web.CG.Msbuild.csproj" ReferenceOutputAssembly="false" />
+    <AssemblyMetadata Include="CodeGenerationTargets" Value="$(RepoRoot)src\Scaffolding\VS.Web.CG.Msbuild\Target\build\Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets" />
+    <AssemblyMetadata Include="ProjectContextWriterAssembly" Value="$(ArtifactsBinDir)VS.Web.CG.Msbuild\$(Configuration)\$(TargetFramework)\Microsoft.VisualStudio.Web.CodeGeneration.Msbuild.dll" />
   </ItemGroup>
 
   <ItemGroup>

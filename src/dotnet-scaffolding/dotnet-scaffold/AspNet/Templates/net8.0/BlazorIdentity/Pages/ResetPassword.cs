@@ -82,7 +82,7 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
                     "th(100, ErrorMessage = \"The {0} must be at least {2} and at max {1} characters l" +
                     "ong.\", MinimumLength = 6)]\r\n        [DataType(DataType.Password)]\r\n        publi" +
                     "c string Password { get; set; } = \"\";\r\n\r\n        [DataType(DataType.Password)]\r\n" +
-                    "        [Display(Name = \"Confirm password\")]\r\n        [Compare(\"Password\", Error" +
+                    "        [Display(Name = \"Confirm password\")]\r\n        [Compare(nameof(Password), Error" +
                     "Message = \"The password and confirmation password do not match.\")]\r\n        publ" +
                     "ic string ConfirmPassword { get; set; } = \"\";\r\n\r\n        [Required]\r\n        pub" +
                     "lic string Code { get; set; } = \"\";\r\n    }\r\n}\r\n");

@@ -100,7 +100,7 @@ using ");
                     "efault UI infrastructure and is not intended to be used\r\n        ///     directl" +
                     "y from your code. This API may change or be removed in future releases.\r\n       " +
                     " /// </summary>\r\n        [DataType(DataType.Password)]\r\n        [Display(Name = " +
-                    "\"Confirm password\")]\r\n        [Compare(\"Password\", ErrorMessage = \"The password " +
+                    "\"Confirm password\")]\r\n        [Compare(nameof(Password), ErrorMessage = \"The password " +
                     "and confirmation password do not match.\")]\r\n        public string? ConfirmPasswo" +
                     "rd { get; set; }\r\n    }\r\n\r\n\r\n    public async Task OnGetAsync(string? returnUrl " +
                     "= null)\r\n    {\r\n        ReturnUrl = returnUrl;\r\n        ExternalLogins = (await " +

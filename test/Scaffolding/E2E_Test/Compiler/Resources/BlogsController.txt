@@ -79,7 +79,7 @@ namespace Test.Controllers
             _context.Base_Blogs.Add(blog);
             await _context.SaveChangesAsync();
 
-            return CreatedAtAction("GetBlog", new { id = blog.Id }, blog);
+            return CreatedAtAction(nameof(GetBlog), new { id = blog.Id }, blog);
         }
 
         // DELETE: api/Blogs/5

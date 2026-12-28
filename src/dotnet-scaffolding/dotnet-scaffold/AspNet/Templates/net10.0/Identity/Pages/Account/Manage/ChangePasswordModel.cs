@@ -79,7 +79,7 @@ using ");
                     "y default UI infrastructure and is not intended to be used\r\n        ///     dire" +
                     "ctly from your code. This API may change or be removed in future releases.\r\n    " +
                     "    /// </summary>\r\n        [DataType(DataType.Password)]\r\n        [Display(Name" +
-                    " = \"Confirm new password\")]\r\n        [Compare(\"NewPassword\", ErrorMessage = \"The" +
+                    " = \"Confirm new password\")]\r\n        [Compare(nameof(NewPassword), ErrorMessage = \"The" +
                     " new password and confirmation password do not match.\")]\r\n        public string?" +
                     " ConfirmPassword { get; set; }\r\n    }\r\n\r\n    public async Task<IActionResult> On" +
                     "GetAsync()\r\n    {\r\n        var user = await _userManager.GetUserAsync(User);\r\n  " +

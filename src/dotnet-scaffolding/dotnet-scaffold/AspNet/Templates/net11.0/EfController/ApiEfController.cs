@@ -143,10 +143,9 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.EfController
             this.Write(this.ToStringHelper.ToStringWithCulture(entitySetName));
             this.Write(".Add(");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerVariant));
-            this.Write(");\r\n        await _context.SaveChangesAsync();\r\n\r\n        return CreatedAtAction(" +
-                    "\"Get");
+            this.Write(");\r\n        await _context.SaveChangesAsync();\r\n\r\n        return CreatedAtAction(nameof(Get");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelName));
-            this.Write("\", new { ");
+            this.Write("), new { ");
             this.Write(this.ToStringHelper.ToStringWithCulture(primaryKeyNameLowerInv));
             this.Write(" = ");
             this.Write(this.ToStringHelper.ToStringWithCulture(modelNameLowerVariant));

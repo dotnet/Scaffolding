@@ -69,7 +69,7 @@ using ");
                     " ASP.NET Core Identity default UI infrastructure and is not intended to be used\r" +
                     "\n        ///     directly from your code. This API may change or be removed in f" +
                     "uture releases.\r\n        /// </summary>\r\n        [DataType(DataType.Password)]\r\n" +
-                    "        [Display(Name = \"Confirm password\")]\r\n        [Compare(\"Password\", Error" +
+                    "        [Display(Name = \"Confirm password\")]\r\n        [Compare(nameof(Password), Error" +
                     "Message = \"The password and confirmation password do not match.\")]\r\n        publ" +
                     "ic string? ConfirmPassword { get; set; }\r\n\r\n        /// <summary>\r\n        ///  " +
                     "   This API supports the ASP.NET Core Identity default UI infrastructure and is " +

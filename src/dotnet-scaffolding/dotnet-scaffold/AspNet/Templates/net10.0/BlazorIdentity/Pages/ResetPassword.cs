@@ -84,8 +84,7 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
                     "    [StringLength(100, ErrorMessage = \"The {0} must be at least {2} and at max {" +
                     "1} characters long.\", MinimumLength = 6)]\r\n        [DataType(DataType.Password)]" +
                     "\r\n        public string Password { get; set; } = \"\";\r\n\r\n        [DataType(DataTy" +
-                    "pe.Password)]\r\n        [Display(Name = \"Confirm password\")]\r\n        [Compare(\"P" +
-                    "assword\", ErrorMessage = \"The password and confirmation password do not match.\")" +
+                    "pe.Password)]\r\n        [Display(Name = \"Confirm password\")]\r\n        [Compare(nameof(Password), ErrorMessage = \"The password and confirmation password do not match.\")" +
                     "]\r\n        public string ConfirmPassword { get; set; } = \"\";\r\n\r\n        [Require" +
                     "d]\r\n        public string Code { get; set; } = \"\";\r\n    }\r\n}\r\n");
             return this.GenerationEnvironment.ToString();

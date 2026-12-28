@@ -3,6 +3,12 @@
 using System;
 using System.IO;
 using System.Reflection;
+using Microsoft.DotNet.Scaffolding.Shared.T4Templating;
+using Microsoft.VisualStudio.Web.CodeGenerators.Mvc.BlazorIdentity;
+using Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.BlazorIdentity.Pages.Manage;
+using LegacyResetPassword = Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Templates.BlazorIdentity.Pages.ResetPassword;
+using Net10ResetPassword = Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.BlazorIdentity.Pages.ResetPassword;
+using Net11ResetPassword = Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.BlazorIdentity.Pages.ResetPassword;
 using Xunit;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Templates;
@@ -13,6 +19,70 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Templates;
 /// </summary>
 public class Net11TemplateExistenceTests
 {
+    [Fact]
+    public void CompiledTemplates_TransformTextUsesNameof()
+    {
+        var legacyModel = new BlazorIdentityModel
+        {
+            DbContextNamespace = "TestProject.Data",
+        };
+        typeof(BlazorIdentityModel).GetProperty("UserClassName")!.SetValue(legacyModel, "ApplicationUser");
+        var identityModel = CreateIdentityModel();
+
+        AssertTransformationOutput<LegacyResetPassword>("Password", legacyModel);
+        AssertTransformationOutput<Net10ResetPassword>("Password", identityModel);
+        AssertTransformationOutput<Net11ResetPassword>("Password", identityModel);
+        AssertTransformationOutput<SetPassword>("NewPassword", identityModel);
+    }
+
+    private static object CreateIdentityModel()
+    {
+        var assembly = typeof(Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.BlazorIdentity.Pages.ResetPassword).Assembly;
+        var modelType = assembly.GetType("Microsoft.DotNet.Tools.Scaffold.AspNet.Models.IdentityModel", throwOnError: true)!;
+        var model = Activator.CreateInstance(modelType, nonPublic: true)!;
+        modelType.GetProperty("DbContextNamespace")!.SetValue(model, "TestProject.Data");
+        modelType.GetProperty("UserClassName")!.SetValue(model, "ApplicationUser");
+        return model;
+    }
+
+    private static void AssertTransformationOutput<TTransformation>(string memberName, object? model = null)
+        where TTransformation : class
+    {
+        var host = new TextTemplatingEngineHost();
+        var transformation = (TTransformation)Activator.CreateInstance(typeof(TTransformation))!;
+        typeof(TTransformation).GetProperty("Host")!.SetValue(transformation, host);
+        var session = host.CreateSession();
+        if (model is not null)
+        {
+            session["Model"] = model;
+        }
+        typeof(TTransformation).GetProperty("Session")!.SetValue(transformation, session);
+        typeof(TTransformation).GetMethod("Initialize")!.Invoke(transformation, null);
+
+        var output = (string)typeof(TTransformation).GetMethod("TransformText")!.Invoke(transformation, null)!;
+
+        Assert.Contains($"nameof({memberName})", output);
+    }
+
+    [Theory]
+    [InlineData("src\\Scaffolding\\VS.Web.CG.Mvc\\Templates\\BlazorIdentity\\Pages\\ResetPassword", "Password")]
+    [InlineData("src\\dotnet-scaffolding\\dotnet-scaffold\\AspNet\\Templates\\net10.0\\BlazorIdentity\\Pages\\ResetPassword", "Password")]
+    [InlineData("src\\dotnet-scaffolding\\dotnet-scaffold\\AspNet\\Templates\\net11.0\\BlazorIdentity\\Pages\\ResetPassword", "Password")]
+    [InlineData("src\\dotnet-scaffolding\\dotnet-scaffold\\AspNet\\Templates\\net11.0\\BlazorIdentity\\Pages\\Manage\\SetPassword", "NewPassword")]
+    public void CompiledTemplate_CompareUsesNameof(string relativeBasePath, string memberName)
+    {
+        var assemblyLocation = Assembly.GetExecutingAssembly().Location;
+        var assemblyDirectory = Path.GetDirectoryName(assemblyLocation);
+        var repositoryRoot = Path.GetFullPath(Path.Combine(assemblyDirectory!, "..", "..", "..", "..", ".."));
+        var basePath = Path.Combine(repositoryRoot, relativeBasePath.Replace('\\', Path.DirectorySeparatorChar));
+        var template = File.ReadAllText($"{basePath}.tt");
+        var compiledTemplate = File.ReadAllText($"{basePath}.cs");
+        var nameofReference = $"nameof({memberName})";
+
+        Assert.Contains(nameofReference, template);
+        Assert.Contains(nameofReference, compiledTemplate);
+    }
+
     private static string GetTemplatesBasePath()
     {
         var assemblyLocation = Assembly.GetExecutingAssembly().Location;

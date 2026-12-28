@@ -358,6 +358,7 @@ Consistent code makes review faster and the codebase easier to maintain.
   dotnet format All.sln
   ```
 - **General C# guidance**: Follow the [.NET runtime coding style](https://github.com/dotnet/runtime/blob/main/docs/coding-guidelines/coding-style.md) where this repo does not specify otherwise.
+- **Use `nameof` for member references**: Use `nameof(MemberName)` instead of string literals when an attribute or API refers to another member. This keeps renames compiler-checked and applies to generated C#, T4 templates, and their compiled transformations.
 
 ### Naming and Documentation
 

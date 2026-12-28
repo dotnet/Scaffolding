@@ -90,7 +90,7 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
                     "mLength = 6)]\r\n        [DataType(DataType.Password)]\r\n        [Display(Name = \"N" +
                     "ew password\")]\r\n        public string NewPassword { get; set; } = \"\";\r\n\r\n       " +
                     " [DataType(DataType.Password)]\r\n        [Display(Name = \"Confirm new password\")]" +
-                    "\r\n        [Compare(\"NewPassword\", ErrorMessage = \"The new password and confirmat" +
+                    "\r\n        [Compare(nameof(NewPassword), ErrorMessage = \"The new password and confirmat" +
                     "ion password do not match.\")]\r\n        public string ConfirmPassword { get; set;" +
                     " } = \"\";\r\n    }\r\n}\r\n");
             return this.GenerationEnvironment.ToString();

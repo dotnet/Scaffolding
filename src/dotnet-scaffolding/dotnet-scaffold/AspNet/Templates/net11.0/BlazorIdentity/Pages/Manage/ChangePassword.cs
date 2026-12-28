@@ -98,7 +98,7 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
                     " {2} and at max {1} characters long.\", MinimumLength = 6)]\r\n        [DataType(Da" +
                     "taType.Password)]\r\n        [Display(Name = \"New password\")]\r\n        public stri" +
                     "ng NewPassword { get; set; } = \"\";\r\n\r\n        [DataType(DataType.Password)]\r\n   " +
-                    "     [Display(Name = \"Confirm new password\")]\r\n        [Compare(\"NewPassword\", E" +
+                    "     [Display(Name = \"Confirm new password\")]\r\n        [Compare(nameof(NewPassword), E" +
                     "rrorMessage = \"The new password and confirmation password do not match.\")]\r\n    " +
                     "    public string ConfirmPassword { get; set; } = \"\";\r\n    }\r\n}\r\n");
             return this.GenerationEnvironment.ToString();

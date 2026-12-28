@@ -76,7 +76,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Templates.BlazorIdentity
                     "ers long.\", MinimumLength = 6)]\r\n        [DataType(DataType.Password)]\r\n        " +
                     "[Display(Name = \"New password\")]\r\n        public string? NewPassword { get; set;" +
                     " }\r\n\r\n        [DataType(DataType.Password)]\r\n        [Display(Name = \"Confirm ne" +
-                    "w password\")]\r\n        [Compare(\"NewPassword\", ErrorMessage = \"The new password " +
+                    "w password\")]\r\n        [Compare(nameof(NewPassword), ErrorMessage = \"The new password " +
                     "and confirmation password do not match.\")]\r\n        public string? ConfirmPasswo" +
                     "rd { get; set; }\r\n    }\r\n}\r\n");
             return this.GenerationEnvironment.ToString();

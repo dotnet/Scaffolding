@@ -117,7 +117,7 @@ namespace @Model.ControllerNamespace
     }
 }
 
-            return CreatedAtAction("Get@(Model.ModelTypeName)", new { id = @(Model.ModelVariable).@primaryKeyName }, @Model.ModelVariable);
+            return CreatedAtAction(nameof(Get@(Model.ModelTypeName)), new { id = @(Model.ModelVariable).@primaryKeyName }, @Model.ModelVariable);
         }
 
         // DELETE: @routePrefix/5

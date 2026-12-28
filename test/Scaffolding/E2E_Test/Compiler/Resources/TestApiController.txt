@@ -79,7 +79,7 @@ namespace TestProject
             _context.Car.Add(car);
             await _context.SaveChangesAsync();
 
-            return CreatedAtAction("GetCar", new { id = car.ID }, car);
+            return CreatedAtAction(nameof(GetCar), new { id = car.ID }, car);
         }
 
         // DELETE: api/TestApi/5

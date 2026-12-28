@@ -81,7 +81,7 @@ if (!string.IsNullOrEmpty(Model.DbContextNamespace))
                     "aracters long.\", MinimumLength = 6)]\r\n        [DataType(DataType.Password)]\r\n   " +
                     "     [Display(Name = \"New password\")]\r\n        public string? NewPassword { get;" +
                     " set; }\r\n\r\n        [DataType(DataType.Password)]\r\n        [Display(Name = \"Confi" +
-                    "rm new password\")]\r\n        [Compare(\"NewPassword\", ErrorMessage = \"The new pass" +
+                    "rm new password\")]\r\n        [Compare(nameof(NewPassword), ErrorMessage = \"The new pass" +
                     "word and confirmation password do not match.\")]\r\n        public string? ConfirmP" +
                     "assword { get; set; }\r\n    }\r\n}\r\n");
             return this.GenerationEnvironment.ToString();

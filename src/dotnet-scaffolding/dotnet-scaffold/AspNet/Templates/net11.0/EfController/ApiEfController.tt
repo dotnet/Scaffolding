@@ -101,7 +101,7 @@ public class <#= Model.ControllerName #> : ControllerBase
         _context.<#= entitySetName #>.Add(<#= modelNameLowerVariant #>);
         await _context.SaveChangesAsync();
 
-        return CreatedAtAction("Get<#= modelName #>", new { <#= primaryKeyNameLowerInv #> = <#= modelNameLowerVariant #>.<#= primaryKeyName #> }, <#= modelNameLowerVariant #>);
+        return CreatedAtAction(nameof(Get<#= modelName #>), new { <#= primaryKeyNameLowerInv #> = <#= modelNameLowerVariant #>.<#= primaryKeyName #> }, <#= modelNameLowerVariant #>);
     }
 
     // DELETE: api/<#= modelName #>/5

@@ -124,7 +124,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Templates.BlazorIdentity
 
         [DataType(DataType.Password)]
         [Display(Name = ""Confirm password"")]
-        [Compare(""Password"", ErrorMessage = ""The password and confirmation password do not match."")]
+        [Compare(nameof(Password), ErrorMessage = ""The password and confirmation password do not match."")]
         public string ConfirmPassword { get; set; } = """";
     }
 }

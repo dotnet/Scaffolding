@@ -71,7 +71,7 @@ using ");
                     "cture and is not intended to be used\r\n        ///     directly from your code. T" +
                     "his API may change or be removed in future releases.\r\n        /// </summary>\r\n  " +
                     "      [DataType(DataType.Password)]\r\n        [Display(Name = \"Confirm new passwo" +
-                    "rd\")]\r\n        [Compare(\"NewPassword\", ErrorMessage = \"The new password and conf" +
+                    "rd\")]\r\n        [Compare(nameof(NewPassword), ErrorMessage = \"The new password and conf" +
                     "irmation password do not match.\")]\r\n        public string? ConfirmPassword { get" +
                     "; set; }\r\n    }\r\n\r\n    public async Task<IActionResult> OnGetAsync()\r\n    {\r\n   " +
                     "     var user = await _userManager.GetUserAsync(User);\r\n        if (user == null" +

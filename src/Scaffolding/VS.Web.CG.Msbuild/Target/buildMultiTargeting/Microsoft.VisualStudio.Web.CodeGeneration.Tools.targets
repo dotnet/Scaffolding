@@ -13,24 +13,24 @@ Outputs the Project Information needed for CodeGeneration to a file.
 **********************************************************************************
 -->
 
-  <UsingTask TaskName="GetNearestTargetFramework" AssemblyFile="$(MicrosoftNETBuildTasksAssembly)" />
-
   <Target Name="EvaluateProjectInfoForCodeGeneration" DependsOnTargets="$(EvaluateProjectInfoForCodeGenerationDependsOn)">
 
-    <GetNearestTargetFramework ReferringTargetFramework="netcoreapp1.0"
-                               PossibleTargetFrameworks="$(TargetFrameworks)"
-                               ProjectFilePath="$(MSBuildProjectFullPath)"
-                               ContinueOnError="WarnAndContinue">
-      <Output PropertyName="NearestTargetFramework" TaskParameter="NearestTargetFramework" />
-    </GetNearestTargetFramework>
+    <ItemGroup>
+      <_CodeGenerationProject Include="$(MSBuildProjectFullPath)">
+        <TargetFrameworks>$(TargetFrameworks)</TargetFrameworks>
+      </_CodeGenerationProject>
+    </ItemGroup>
 
-    <GetNearestTargetFramework ReferringTargetFramework="net46"
-                               PossibleTargetFrameworks="$(TargetFrameworks)"
-                               ProjectFilePath="$(MSBuildProjectFullPath)"
-                               Condition=" '$(NearestTargetFramework)' == '' "
-                               ContinueOnError="WarnAndContinue">
-      <Output PropertyName="NearestTargetFramework" TaskParameter="NearestTargetFramework" />
-    </GetNearestTargetFramework>
+    <GetReferenceNearestTargetFrameworkTask AnnotatedProjectReferences="@(_CodeGenerationProject)"
+                                           CurrentProjectTargetFramework="net$(NETCoreAppMaximumVersion)"
+                                           CurrentProjectName="$(MSBuildProjectName)"
+                                           FallbackTargetFrameworks="net46">
+      <Output ItemName="_CodeGenerationSelectedProject" TaskParameter="AssignedProjects" />
+    </GetReferenceNearestTargetFrameworkTask>
+
+    <PropertyGroup>
+      <NearestTargetFramework>%(_CodeGenerationSelectedProject.NearestTargetFramework)</NearestTargetFramework>
+    </PropertyGroup>
 
 <!--
     If the project doesn't have any compatible framework for scaffolding to run, fail early.

@@ -8,6 +8,8 @@ Project-local Create and Edit templates keep their own field markup unless they 
 
 If MSBuild fails while evaluating the project or doesn't produce a valid project context, `dotnet aspnet-codegenerator` includes the MSBuild diagnostics in the reported error. Set `codegen_trace=1` to also see MSBuild output from successful project evaluations.
 
+The CLI uses MSBuild's evaluated paths when `Directory.Build.props` redirects build or intermediate output, including when `ArtifactsPath` is set.
+
 For more information on ASP.NET scaffolding, see the following tutorials:
 
 * [Add a model to an ASP.NET Core MVC app](https://docs.microsoft.com/aspnet/core/tutorials/first-mvc-app/adding-model)

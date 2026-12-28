@@ -36,7 +36,6 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
         {
             const string packageId = "Microsoft.VisualStudio.Web.CodeGeneration.Design";
             const string packageVersion = "99.0.0-publish-test";
-            const string assemblyName = "dotnet-aspnet-codegenerator-design.dll";
             var repoRoot = GetRepoRoot();
             var designProject = Path.Combine(repoRoot, "src", "Scaffolding", "VS.Web.CG.Design", "VS.Web.CG.Design.csproj");
 
@@ -70,7 +69,33 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                 "-c", "Release", "-f", toolFramework, "--output", toolOutput, artifacts);
 
             var packages = Path.Combine(directory, "packages");
-            directory = Directory.CreateDirectory(Path.Combine(directory, "consumer")).FullName;
+            await VerifyConsumerAsync(Path.Combine(directory, "default"), feed, packages, toolOutput, targetFramework, packageId, packageVersion);
+            await VerifyConsumerAsync(Path.Combine(directory, "custom"), feed, packages, toolOutput, targetFramework, packageId, packageVersion,
+                """
+                <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)output/intermediate/</BaseIntermediateOutputPath>
+                <BaseOutputPath>$(MSBuildThisFileDirectory)output/build/</BaseOutputPath>
+                """,
+                Path.Combine("output", "intermediate", "project.assets.json"), Path.Combine("output", "build", "Debug", targetFramework));
+            await VerifyConsumerAsync(Path.Combine(directory, "artifacts-output"), feed, packages, toolOutput, targetFramework, packageId, packageVersion,
+                "<ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>",
+                Path.Combine("artifacts", "obj", "Consumer", "project.assets.json"), Path.Combine("artifacts", "bin", "Consumer", "debug"));
+        }
+
+        private async Task VerifyConsumerAsync(string directory, string feed, string packages, string toolOutput, string targetFramework,
+            string packageId, string packageVersion, string outputProperties = null, string assetsPath = null, string buildPath = null)
+        {
+            Directory.CreateDirectory(directory);
+            if (outputProperties != null)
+            {
+                File.WriteAllText(Path.Combine(directory, "Directory.Build.props"), $"""
+                    <Project>
+                      <PropertyGroup>
+                        {outputProperties}
+                      </PropertyGroup>
+                    </Project>
+                    """);
+            }
+
             File.WriteAllText(Path.Combine(directory, "Consumer.csproj"), $"""
                 <Project Sdk="Microsoft.NET.Sdk.Web">
                   <PropertyGroup>
@@ -87,24 +112,30 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             File.WriteAllText(Path.Combine(directory, "Program.cs"),
                 "Microsoft.AspNetCore.Builder.WebApplication.Create().Run();");
 
-            File.Copy(Path.Combine(repoRoot, "NuGet.config"), Path.Combine(directory, "NuGet.Config"));
+            File.Copy(Path.Combine(GetRepoRoot(), "NuGet.config"), Path.Combine(directory, "NuGet.Config"));
             await RunDotNetAsync(directory, "nuget", "add", "source", feed, "--name", "ScaffoldingTestFeed");
             await RunDotNetAsync(directory, "restore");
-            var buildOutput = Path.Combine(directory, "bin", "Debug", targetFramework);
+            var buildOutput = Path.Combine(directory, buildPath ?? Path.Combine("bin", "Debug", targetFramework));
             var publishOutput = Path.Combine(buildOutput, "publish");
             await RunDotNetAsync(directory, "build", "--no-restore");
-            await RunDotNetAsync(directory, Path.Combine(toolOutput, "dotnet-aspnet-codegenerator.dll"),
+            var generatorOutput = await RunDotNetAsync(directory, Path.Combine(toolOutput, "dotnet-aspnet-codegenerator.dll"),
                 "-c", "Debug", "controller", "--controllerName", "GeneratedController", "--relativeFolderPath", "Controllers", "--no-build");
             var controller = Path.Combine(directory, "Controllers", "GeneratedController.cs");
-            Assert.True(File.Exists(controller), "Scaffolding must generate the controller source file.");
+            Assert.True(File.Exists(controller), $"Scaffolding must generate the controller source file in {directory}:\n{generatorOutput}");
             Assert.Contains("class GeneratedController", File.ReadAllText(controller));
-            using (var assets = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "obj", "project.assets.json"))))
+            using (var assets = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
+                Path.Combine(directory, assetsPath ?? Path.Combine("obj", "project.assets.json")))))
             {
                 var restoredPackagesPath = assets.RootElement.GetProperty("project").GetProperty("restore").GetProperty("packagesPath").GetString();
                 Assert.Equal(ResolveDirectoryPath(packages), ResolveDirectoryPath(restoredPackagesPath));
             }
+            if (outputProperties != null)
+            {
+                Assert.False(Directory.Exists(Path.Combine(directory, "obj")));
+            }
             await RunDotNetAsync(directory, "publish", "--no-restore", "--output", publishOutput);
 
+            const string assemblyName = "dotnet-aspnet-codegenerator-design.dll";
             Assert.True(File.Exists(Path.Combine(buildOutput, assemblyName)), "The design assembly must remain available in build output.");
             Assert.False(File.Exists(Path.Combine(publishOutput, assemblyName)), "The design assembly must not be deployed.");
             const string mvcAssemblyName = "Microsoft.VisualStudio.Web.CodeGenerators.Mvc.dll";
@@ -136,7 +167,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             return Path.Combine(ResolveDirectoryPath(parent), directory.Name);
         }
 
-        private static async Task RunDotNetAsync(string workingDirectory, params string[] args)
+        private static async Task<string> RunDotNetAsync(string workingDirectory, params string[] args)
         {
             var startInfo = new ProcessStartInfo(DotNetMuxer.MuxerPathOrDefault())
             {
@@ -172,7 +203,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
                 throw new TimeoutException($"dotnet {string.Join(" ", args)} timed out.");
             }
 
-            Assert.True(process.ExitCode == 0, $"dotnet {string.Join(" ", args)} exited with {process.ExitCode}:\n{await output}\n{await error}");
+            var diagnostics = $"{await output}\n{await error}";
+            Assert.True(process.ExitCode == 0, $"dotnet {string.Join(" ", args)} exited with {process.ExitCode}:\n{diagnostics}");
+            return diagnostics;
         }
 
         //TODO Test needs rework. We can't rely on "NUGET_PACKAGES" and those specific versions of packages existing without installing. Should work with the latest release package and newly built local package.

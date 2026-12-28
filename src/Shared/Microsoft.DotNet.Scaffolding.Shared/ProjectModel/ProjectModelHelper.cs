@@ -25,6 +25,11 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
 
         public static string GetProjectAssetsFile(IProjectContext projectInformation)
         {
+            if (projectInformation is CommonProjectContext context && !string.IsNullOrEmpty(context.ProjectAssetsFile))
+            {
+                return context.ProjectAssetsFile;
+            }
+
             string projectFolder = Path.GetDirectoryName(projectInformation.ProjectFullPath);
             if (!string.IsNullOrEmpty(projectFolder))
             {

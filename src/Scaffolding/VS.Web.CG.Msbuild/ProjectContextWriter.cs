@@ -104,6 +104,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Msbuild
                 EmbededItems = this.EmbeddedItems.Select(i => i.ItemSpec),
                 IsClassLibrary = "Library".Equals(this.OutputType, StringComparison.OrdinalIgnoreCase),
                 Platform = this.Platform,
+                ProjectAssetsFile = this.ProjectAssetsFile,
                 ProjectFullPath = this.ProjectFullPath,
                 ProjectName = this.Name,
                 ProjectReferences = this.ProjectReferences.Select(i => i.ItemSpec),

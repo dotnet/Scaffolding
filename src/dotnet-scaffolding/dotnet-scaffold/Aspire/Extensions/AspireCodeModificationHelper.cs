@@ -1,28 +1,23 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-using Microsoft.DotNet.Scaffolding.Core.Helpers;
-using Microsoft.DotNet.Scaffolding.Internal;
-using System.Reflection;
+using Microsoft.DotNet.Scaffolding.Core.Builder;
+using Microsoft.DotNet.Tools.Scaffold.Aspire;
 
 namespace Microsoft.DotNet.Scaffolding.Core.Hosting;
 
 /// <summary>
-/// Helper class for finding Aspire code modification configuration files.
+/// Registers the required recipes for the AppHost and the target project.
 /// </summary>
 internal static class AspireCodeModificationHelper
 {
-    /// <summary>
-    /// Finds a code modification configuration file in the target framework folder structure.
-    /// </summary>
-    /// <param name="folderName">The subfolder name (e.g., "Caching", "Database", "Storage").</param>
-    /// <param name="fileName">The JSON configuration file name.</param>
-    /// <param name="assembly">The executing assembly.</param>
-    /// <param name="projectPath">The project path to determine the target framework folder.</param>
-    /// <returns>The full path to the configuration file, or null if not found.</returns>
-    internal static string? FindCodeModificationConfigFile(string folderName, string fileName, Assembly assembly, string? projectPath)
-    {
-        var targetFrameworkFolder = TargetFrameworkHelpers.GetTargetFrameworkFolder(projectPath);
-        var configPath = Path.Combine(targetFrameworkFolder, folderName, fileName);
-        return GlobalToolFileFinder.FindCodeModificationConfigFile(configPath, assembly);
-    }
+    internal static IScaffoldBuilder WithAspireRecipeChecks(
+        this IScaffoldBuilder builder, string folder, string appHostRecipe, Func<CommandSettings, string> projectRecipe) =>
+        builder.WithRequiredCodeModificationRecipes(context =>
+        {
+            var settings = (CommandSettings)context.Properties[nameof(CommandSettings)]!;
+            return [new(appHostRecipe, settings.AppHostProject, folder), new(projectRecipe(settings), settings.Project, folder)];
+        });
+
+    internal static string GetRedisProjectRecipe(CommandSettings settings) =>
+        settings.Type.Equals("redis-with-output-caching", StringComparison.OrdinalIgnoreCase) ? "redis-webapp-oc.json" : "redis-webapp.json";
 }

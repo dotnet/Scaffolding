@@ -43,6 +43,7 @@ internal class AspireCommandService(IScaffoldRunnerBuilder builder) : ICommandSe
               {
                 config.Step.ValidateMethod = ValidationHelper.ValidateCachingSettings;
               })
+              .WithAspireRecipeChecks("Caching", "redis-apphost.json", AspireCodeModificationHelper.GetRedisProjectRecipe)
               .WithCachingAddPackageSteps()
               .WithCachingCodeModificationSteps();
 
@@ -59,6 +60,7 @@ internal class AspireCommandService(IScaffoldRunnerBuilder builder) : ICommandSe
                 {
                     config.Step.ValidateMethod = ValidationHelper.ValidateDatabaseSettings;
                 })
+                .WithAspireRecipeChecks("Database", "db-apphost.json", _ => "db-webapi.json")
                 .WithDatabaseAddPackageSteps()
                 .WithDbContextStep()
                 .WithAspireConnectionStringStep()
@@ -77,6 +79,7 @@ internal class AspireCommandService(IScaffoldRunnerBuilder builder) : ICommandSe
                {
                    config.Step.ValidateMethod = ValidationHelper.ValidateStorageSettings;
                })
+               .WithAspireRecipeChecks("Storage", "storage-apphost.json", _ => "storage-webapi.json")
                .WithStorageAddPackageSteps()
                .WithStorageCodeModificationSteps();
     }

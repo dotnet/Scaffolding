@@ -91,22 +91,15 @@ internal static class StorageScaffolderBuilderExtensions
             if (config.Context.Properties.TryGetValue(nameof(CommandSettings), out var commandSettingsObj) &&
                 commandSettingsObj is CommandSettings commandSettings)
             {
-                // Find the code modification config file for AppHost storage
-                var codeModificationFilePath = AspireCodeModificationHelper.FindCodeModificationConfigFile("Storage", "storage-apphost.json", System.Reflection.Assembly.GetExecutingAssembly(), commandSettings.AppHostProject);
-                if (!string.IsNullOrEmpty(codeModificationFilePath))
+                var step = config.Step;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "storage-apphost.json");
+                foreach (var kvp in GetAppHostProperties(commandSettings))
                 {
-                    var step = config.Step;
-                    // Get code modifier properties for AppHost
-                    var codeModifierProperties = GetAppHostProperties(commandSettings);
-                    step.CodeModifierConfigPath = codeModificationFilePath;
-                    foreach (var kvp in codeModifierProperties)
-                    {
-                        step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
-                    }
-
-                    step.ProjectPath = commandSettings.AppHostProject;
-                    step.CodeChangeOptions = [];
+                    step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
                 }
+
+                step.ProjectPath = commandSettings.AppHostProject;
+                step.CodeChangeOptions = [];
             }
         });
 
@@ -116,22 +109,15 @@ internal static class StorageScaffolderBuilderExtensions
             if (config.Context.Properties.TryGetValue(nameof(CommandSettings), out var commandSettingsObj) &&
                 commandSettingsObj is CommandSettings commandSettings)
             {
-                // Find the code modification config file for API storage
-                var codeModificationFilePath = AspireCodeModificationHelper.FindCodeModificationConfigFile("Storage", "storage-webapi.json", System.Reflection.Assembly.GetExecutingAssembly(), commandSettings.Project);
-                if (!string.IsNullOrEmpty(codeModificationFilePath))
+                var step = config.Step;
+                step.CodeModifierConfigPath = ValidateCodeModificationRecipesStep.GetRecipePath(config.Context, "storage-webapi.json");
+                foreach (var kvp in GetApiProjectProperties(commandSettings))
                 {
-                    var step = config.Step;
-                    // Set code modification details for the project
-                    step.CodeModifierConfigPath = codeModificationFilePath;
-                    var codeModifierProperties = GetApiProjectProperties(commandSettings);
-                    foreach (var kvp in codeModifierProperties)
-                    {
-                        step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
-                    }
-
-                    step.ProjectPath = commandSettings.Project;
-                    step.CodeChangeOptions = [];
+                    step.CodeModifierProperties.TryAdd(kvp.Key, kvp.Value);
                 }
+
+                step.ProjectPath = commandSettings.Project;
+                step.CodeChangeOptions = [];
             }
         });
 

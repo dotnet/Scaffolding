@@ -7,7 +7,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Messaging;
 using Newtonsoft.Json;
@@ -24,7 +24,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
         private BinaryWriter _writer;
         private BinaryReader _reader;
         private ILogger _logger;
-        private Thread _readerThread;
+        private Task _readerTask;
 
         public static ScaffoldingServer Listen(ILogger logger)
         {
@@ -48,7 +48,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         public void Accept()
         {
-            _readerThread = new Thread(async () =>
+            _readerTask = Task.Run(async () =>
             {
                 _socket = await _server.AcceptSocketAsync();
 
@@ -58,10 +58,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
                 // Read incoming messages on the background thread
                 ReadMessages();
-            })
-            { IsBackground = true };
-
-            _readerThread.Start();
+            });
         }
 
         public bool Send(Message message)
@@ -115,11 +112,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
 
         public void WaitForExit(TimeSpan timeout)
         {
-            if (_readerThread == null)
+            if (_readerTask == null)
             {
                 return;
             }
-            _readerThread.Join(timeout.Milliseconds);
+            _readerTask.Wait(timeout);
         }
 
         private void ReadMessages()
@@ -128,7 +125,20 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             {
                 try
                 {
-                    var rawMessage = _reader.ReadString();
+                    string rawMessage;
+                    try
+                    {
+                        rawMessage = _reader.ReadString();
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is ObjectDisposedException)
+                    {
+                        if (!TerminateSessionRequested)
+                        {
+                            _logger.LogMessage(ex.Message, LogMessageLevel.Warning);
+                        }
+                        break;
+                    }
+
                     var message = JsonConvert.DeserializeObject<Message>(rawMessage);
                     if (ShouldStopListening(message))
                     {

@@ -35,7 +35,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                 {
                     Console.Out.WriteLine($"[Trace]: {message}");
                 }
-                else if (level == LogMessageLevel.Information)
+                else if (level == LogMessageLevel.Information || level == LogMessageLevel.Warning)
                 {
                     Console.Out.WriteLine(message);
                 }

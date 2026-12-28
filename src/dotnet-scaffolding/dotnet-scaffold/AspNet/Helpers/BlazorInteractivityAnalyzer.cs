@@ -148,7 +148,9 @@ internal static class BlazorInteractivityAnalyzer
 
             return access.Expression switch
             {
-                IdentifierNameSyntax identifier => identifier.Identifier.ValueText is "services" or "app",
+                IdentifierNameSyntax identifier => identifier.Identifier.ValueText is "services" or "app" ||
+                    expectedType == BlazorCrudHelper.IEndpointRouteBuilderContainingType &&
+                    IsWebApplicationLocal(identifier, semanticModel),
                 MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText == "Services",
                 InvocationExpressionSyntax { Expression: MemberAccessExpressionSyntax parent } =>
                     parent.Name.Identifier.ValueText switch
@@ -183,6 +185,32 @@ internal static class BlazorInteractivityAnalyzer
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveServerRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType),
             await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, BlazorCrudHelper.AddInteractiveWebAssemblyRenderModeMethod, BlazorCrudHelper.RazorComponentsEndpointsConventionBuilderType));
         return (interactivity, null);
+    }
+
+    private static bool IsWebApplicationLocal(IdentifierNameSyntax identifier, SemanticModel semanticModel)
+    {
+        return semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol local &&
+            local.DeclaringSyntaxReferences is [var declaration] &&
+            declaration.GetSyntax() is VariableDeclaratorSyntax
+            {
+                Initializer.Value: InvocationExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Build", Expression: IdentifierNameSyntax builder }
+                }
+            } &&
+            semanticModel.GetSymbolInfo(builder).Symbol is ILocalSymbol builderLocal &&
+            builderLocal.DeclaringSyntaxReferences is [var builderDeclaration] &&
+            builderDeclaration.GetSyntax() is VariableDeclaratorSyntax
+            {
+                Initializer.Value: InvocationExpressionSyntax
+                {
+                    Expression: MemberAccessExpressionSyntax
+                    {
+                        Name.Identifier.ValueText: "CreateBuilder",
+                        Expression: IdentifierNameSyntax { Identifier.ValueText: "WebApplication" }
+                    }
+                }
+            };
     }
 
     private static bool IsRazorComponentMapping(SimpleNameSyntax name, SymbolInfo symbolInfo, SemanticModel semanticModel)

@@ -234,6 +234,24 @@ public class BlazorInteractivityAnalyzerTests
         }
     }
 
+    [Fact]
+    public async Task AnalyzeAsync_WithoutBlazorApis_RecognizesRenamedWebApplicationLocal()
+    {
+        var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(
+            CreateProgramDocument("""
+                var builder = WebApplication.CreateBuilder(args);
+                builder.Services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
+                var host = builder.Build();
+                host.MapRazorComponents<App>().AddInteractiveWebAssemblyRenderMode();
+                """),
+            "Program.cs", "TestProject.csproj", allowSyntaxFallback: true);
+
+        Assert.Null(error);
+        Assert.NotNull(interactivity);
+        Assert.True(interactivity.MapsRazorComponents);
+        Assert.True(interactivity.HasCompleteInteractiveWebAssembly);
+    }
+
     private static Document CreateProgramDocument(string program, params string[] otherSources)
     {
         var workspace = new AdhocWorkspace();

@@ -302,44 +302,40 @@ internal static class BlazorCrudHelper
     /// Asynchronously gets the list of code changes required for Blazor CRUD components.
     /// </summary>
     /// <param name="blazorCrudModel">The Blazor CRUD model containing project and component information.</param>
-    /// <returns>A task that represents the asynchronous operation, with a list of code changes as the result.</returns>
-    internal static async Task<IList<string>> GetBlazorCrudCodeChangesAsync(BlazorCrudModel blazorCrudModel)
+    /// <returns>The required changes, or an analysis error when registrations cannot be resolved.</returns>
+    internal static async Task<(IList<string>? CodeChanges, string? Error)> GetBlazorCrudCodeChangesAsync(BlazorCrudModel blazorCrudModel)
     {
-        var codeChanges = new List<string>();
-        var codeService = blazorCrudModel.ProjectInfo?.CodeService;
-        if (codeService is not null)
+        var projectInfo = blazorCrudModel.ProjectInfo;
+        var codeService = projectInfo?.CodeService;
+        if (codeService is not null && !string.IsNullOrEmpty(projectInfo?.ProjectPath))
         {
             var programCsDocument = await codeService.GetDocumentAsync("Program.cs");
             var appRazorDocument = await codeService.GetDocumentAsync("App.razor");
-            var blazorAppProperties = await GetBlazorPropertiesAsync(programCsDocument, appRazorDocument);
-            return GetAdditionalBlazorCrudCodeChanges(blazorAppProperties);
+            return await GetBlazorCrudCodeChangesAsync(programCsDocument, appRazorDocument, projectInfo.ProjectPath);
         }
 
-        return codeChanges;
+        return (null, "Unable to analyze Blazor registrations: the project's code analysis service is unavailable.");
     }
 
-    private static async Task<BlazorCrudAppProperties> GetBlazorPropertiesAsync(Document? programDocument, Document? appRazorDocument)
+    internal static async Task<(IList<string>? CodeChanges, string? Error)> GetBlazorCrudCodeChangesAsync(
+        Document? programDocument, Document? appRazorDocument, string projectPath)
     {
-        var blazorAppProperties = new BlazorCrudAppProperties();
-        if (programDocument is not null)
+        var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(
+            programDocument, Path.Combine(Path.GetDirectoryName(projectPath) ?? string.Empty, "Program.cs"), projectPath);
+        if (interactivity is null)
         {
-            blazorAppProperties.AddRazorComponentsExists = await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, AddRazorComponentsMethod, IServiceCollectionType);
-            if (blazorAppProperties.AddRazorComponentsExists)
-            {
-                blazorAppProperties.InteractiveServerComponentsExists = await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, AddInteractiveServerComponentsMethod, IRazorComponentsBuilderType);
-                blazorAppProperties.InteractiveWebAssemblyComponentsExists = await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, AddInteractiveWebAssemblyComponentsMethod, IRazorComponentsBuilderType);
-            }
-
-            blazorAppProperties.MapRazorComponentsExists = await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, MapRazorComponentsMethod, IEndpointRouteBuilderContainingType);
-            if (blazorAppProperties.MapRazorComponentsExists)
-            {
-                bool hasInteractiveServerRenderMode = await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, AddInteractiveServerRenderModeMethod, RazorComponentsEndpointsConventionBuilderType);
-                bool hasInteractiveWebAssemblyRenderMode = await RoslynUtilities.CheckDocumentForMethodInvocationAsync(programDocument, AddInteractiveWebAssemblyRenderModeMethod, RazorComponentsEndpointsConventionBuilderType);
-
-                blazorAppProperties.InteractiveServerRenderModeNeeded = !hasInteractiveServerRenderMode && !blazorAppProperties.InteractiveWebAssemblyComponentsExists;
-                blazorAppProperties.InteractiveWebAssemblyRenderModeNeeded = !hasInteractiveWebAssemblyRenderMode && blazorAppProperties.InteractiveWebAssemblyComponentsExists;
-            }
+            return (null, error);
         }
+
+        var blazorAppProperties = new BlazorCrudAppProperties();
+        blazorAppProperties.AddRazorComponentsExists = interactivity.UsesRazorComponents;
+        blazorAppProperties.InteractiveServerComponentsExists = interactivity.UsesInteractiveServer;
+        blazorAppProperties.InteractiveWebAssemblyComponentsExists = interactivity.UsesInteractiveWebAssembly;
+        blazorAppProperties.MapRazorComponentsExists = interactivity.MapsRazorComponents;
+        blazorAppProperties.InteractiveServerRenderModeNeeded = interactivity.MapsRazorComponents &&
+            !interactivity.MapsInteractiveServerRenderMode && !interactivity.UsesInteractiveWebAssembly;
+        blazorAppProperties.InteractiveWebAssemblyRenderModeNeeded = interactivity.MapsRazorComponents &&
+            !interactivity.MapsInteractiveWebAssemblyRenderMode && interactivity.UsesInteractiveWebAssembly;
 
         if (appRazorDocument != null)
         {
@@ -350,7 +346,7 @@ internal static class BlazorCrudHelper
                 await RoslynUtilities.CheckDocumentForTextAsync(appRazorDocument, GlobalWebAssemblyRenderModeRoutesText);
         }
 
-        return blazorAppProperties;
+        return (GetAdditionalBlazorCrudCodeChanges(blazorAppProperties), null);
     }
 
     private static IList<string> GetAdditionalBlazorCrudCodeChanges(BlazorCrudAppProperties appProperties)

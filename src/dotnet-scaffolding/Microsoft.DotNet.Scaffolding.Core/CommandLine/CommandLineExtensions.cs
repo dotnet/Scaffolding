@@ -101,7 +101,7 @@ internal static class CommandLineExtensions
         command.SetAction(async (ParseResult parseResult, CancellationToken cancellationToken) =>
         {
             var context = scaffolder.CreateContext(parseResult);
-            bool succeeded = await scaffolder.ExecuteAsync(context);
+            bool succeeded = await scaffolder.ExecuteAsync(context, cancellationToken);
             return succeeded ? 0 : 1;
         });
 

@@ -14,6 +14,82 @@ public class BlazorCrudNet11IntegrationTests : BlazorCrudIntegrationTestsBase
     protected override string TestClassName => nameof(BlazorCrudNet11IntegrationTests);
 
     [Fact]
+    public async Task Scaffold_BlazorCrud_RestoreFailureStopsBeforeGeneratingFiles()
+    {
+        using var project = new BlazorTestProject(TargetFramework);
+        project.AddWebAssemblyClient("11.0.*-*", usesInteractiveServer: false);
+        File.WriteAllText(Path.Combine(project.ProjectDirectory, "TestModel.cs"),
+            ScaffoldCliHelper.GetModelClassContent("TestProject", "TestModel"));
+        File.WriteAllText(project.ProjectPath, File.ReadAllText(project.ProjectPath).Replace(
+            "</Project>", """
+            <ItemGroup>
+              <PackageReference Include="Scaffolding.Missing.RestoreRegression" Version="1.0.0" />
+            </ItemGroup>
+            </Project>
+            """));
+        File.WriteAllText(Path.Combine(project.ProjectDirectory, "NuGet.config"),
+            "<configuration><packageSources><clear /></packageSources></configuration>");
+        var programPath = Path.Combine(project.ProjectDirectory, "Program.cs");
+        var originalProgram = File.ReadAllText(programPath);
+        var originalProject = File.ReadAllText(project.ProjectPath);
+
+        var (exitCode, output, error) = await ScaffoldCliHelper.RunScaffoldAsync(
+            TargetFramework, "blazor-crud",
+            "--project", project.ProjectPath,
+            "--model", "TestModel",
+            "--dataContext", "TestDbContext",
+            "--dbProvider", "sqlite-efcore",
+            "--page", "CRUD",
+            "--prerelease");
+
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("Unable to restore", output + error);
+        Assert.Equal(originalProgram, File.ReadAllText(programPath));
+        Assert.Equal(originalProject, File.ReadAllText(project.ProjectPath));
+        Assert.False(Directory.Exists(Path.Combine(project.ProjectDirectory, "Components", "Pages", "TestModelPages")));
+        Assert.False(File.Exists(Path.Combine(project.ProjectDirectory, "Data", "TestDbContext.cs")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scaffold_BlazorCrud_PreservesWebAssemblyInteractivity(bool restoreFirst)
+    {
+        using var project = new BlazorTestProject(TargetFramework);
+        project.AddWebAssemblyClient("11.0.*-*", usesInteractiveServer: false);
+        File.WriteAllText(Path.Combine(project.ProjectDirectory, "TestModel.cs"),
+            ScaffoldCliHelper.GetModelClassContent("TestProject", "TestModel"));
+        File.AppendAllText(Path.Combine(project.ProjectDirectory, "Components", "_Imports.razor"),
+            "@using TestProject.Components.Layout\n");
+        Assert.False(File.Exists(Path.Combine(project.ProjectDirectory, "obj", "project.assets.json")));
+        if (restoreFirst)
+        {
+            var (exitCode, output, error) = await ScaffoldCliHelper.RunBuildForFrameworkAsync(project.ProjectDirectory, TargetFramework);
+            Assert.True(exitCode == 0, $"Project should build before scaffolding.\n{output}\n{error}");
+        }
+
+        var (cliExitCode, cliOutput, cliError) = await ScaffoldCliHelper.RunScaffoldAsync(
+            TargetFramework, "blazor-crud",
+            "--project", project.ProjectPath,
+            "--model", "TestModel",
+            "--dataContext", "TestDbContext",
+            "--dbProvider", "sqlite-efcore",
+            "--page", "CRUD",
+            "--prerelease");
+        Assert.True(cliExitCode == 0, $"CLI scaffold should succeed.\n{cliOutput}\n{cliError}");
+
+        var program = File.ReadAllText(Path.Combine(project.ProjectDirectory, "Program.cs"));
+        Assert.Contains("AddInteractiveWebAssemblyComponents()", program);
+        Assert.Contains("AddInteractiveWebAssemblyRenderMode()", program);
+        Assert.DoesNotContain("AddInteractiveServerComponents()", program);
+        Assert.DoesNotContain("AddInteractiveServerRenderMode()", program);
+        Assert.True(File.Exists(Path.Combine(project.ProjectDirectory, "Components", "Pages", "TestModelPages", "Index.razor")));
+
+        var (afterExitCode, afterOutput, afterError) = await ScaffoldCliHelper.RunBuildForFrameworkAsync(project.ProjectDirectory, TargetFramework);
+        Assert.True(afterExitCode == 0, $"Project should build after scaffolding.\n{afterOutput}\n{afterError}");
+    }
+
+    [Fact]
     public async Task Scaffold_BlazorCrud_Net11_CliInvocation()
     {
         var projectContent = ProjectContent.Replace(

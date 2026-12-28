@@ -387,6 +387,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
             _builder.AddScaffolder(ScaffolderCatagory.AspNet, AspnetStrings.EntraId.Name)
                     .WithDisplayName(AspnetStrings.EntraId.DisplayName)
                     .WithCategory(AspnetStrings.Catagories.EntraId)
+                    .WithMinimumDotNetVersion(10)
                     .WithDescription(AspnetStrings.EntraId.Description)
                     .WithExample(AspnetStrings.EntraId.EntraIdExample1, AspnetStrings.EntraId.EntraIdExample1Description)
                     .WithExample(AspnetStrings.EntraId.EntraIdExample2, AspnetStrings.EntraId.EntraIdExample2Description)

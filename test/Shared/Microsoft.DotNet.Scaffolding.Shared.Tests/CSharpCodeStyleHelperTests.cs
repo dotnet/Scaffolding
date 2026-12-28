@@ -89,13 +89,18 @@ public class CSharpCodeStyleHelperTests
         string projectDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         string projectPath = Path.Combine(projectDirectory, "Test.csproj");
         string nestedDirectory = Path.Combine(projectDirectory, "Areas", "Identity", "Pages");
-        string generatedFilePath = Path.Combine(nestedDirectory, "Account", "Register.cshtml.cs");
+        string accountDirectory = Path.Combine(nestedDirectory, "Account");
+        string generatedFilePath = Path.Combine(accountDirectory, "Register.cshtml.cs");
         Directory.CreateDirectory(nestedDirectory);
+        Directory.CreateDirectory(accountDirectory);
         File.WriteAllText(
             Path.Combine(projectDirectory, ".editorconfig"),
             "root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = true:suggestion\n");
         File.WriteAllText(
             Path.Combine(nestedDirectory, ".editorconfig"),
+            "[*.cs]\ncsharp_style_var_elsewhere = true:suggestion\n");
+        File.WriteAllText(
+            Path.Combine(accountDirectory, ".editorconfig"),
             "[*.cs]\ncsharp_style_var_elsewhere = false:suggestion\n");
 
         using var workspace = new AdhocWorkspace();

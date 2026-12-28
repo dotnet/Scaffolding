@@ -2,14 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Collections.Generic;
-using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Microsoft.DotNet.Scaffolding.Shared.CodeModifier;
 
@@ -35,22 +34,16 @@ public static class CSharpCodeStyleHelper
         }
 
         string fullGeneratedFilePath = Path.GetFullPath(generatedFilePath);
-        var options = project.AnalyzerOptions.AnalyzerConfigOptionsProvider.GetOptions(
-            CSharpSyntaxTree.ParseText(string.Empty, path: fullGeneratedFilePath));
-        var filePreferences = ReadEditorConfigPreferences(fullGeneratedFilePath);
+        var options = GetEditorConfigOptions(project, fullGeneratedFilePath);
         return (
-            GetBooleanPreference(options, "csharp_style_var_elsewhere", filePreferences),
-            GetBooleanPreference(options, "csharp_style_var_when_type_is_apparent", filePreferences),
-            GetBooleanPreference(options, "csharp_style_var_for_built_in_types", filePreferences));
+            GetBooleanPreference(options, "csharp_style_var_elsewhere"),
+            GetBooleanPreference(options, "csharp_style_var_when_type_is_apparent"),
+            GetBooleanPreference(options, "csharp_style_var_for_built_in_types"));
     }
 
-    private static bool GetBooleanPreference(
-        AnalyzerConfigOptions options,
-        string key,
-        IReadOnlyDictionary<string, string> filePreferences)
+    private static bool GetBooleanPreference(AnalyzerConfigOptions options, string key)
     {
-        if (!options.TryGetValue(key, out string value) &&
-            !filePreferences.TryGetValue(key, out value))
+        if (!options.TryGetValue(key, out string value))
         {
             return true;
         }
@@ -69,42 +62,53 @@ public static class CSharpCodeStyleHelper
         return preferVar;
     }
 
-    private static IReadOnlyDictionary<string, string> ReadEditorConfigPreferences(string generatedFilePath)
+    private static AnalyzerConfigOptions GetEditorConfigOptions(Microsoft.CodeAnalysis.Project project, string generatedFilePath)
     {
-        var preferences = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         string currentDirectory = Path.GetDirectoryName(generatedFilePath);
-        if (string.IsNullOrEmpty(currentDirectory))
+        var editorConfigPaths = new List<string>();
+        if (!string.IsNullOrEmpty(currentDirectory))
         {
-            return preferences;
-        }
-
-        var editorConfigPaths = new List<(string Directory, string Path)>();
-        for (string directory = Path.GetFullPath(currentDirectory); directory is not null; directory = Path.GetDirectoryName(directory))
-        {
-            string editorConfigPath = Path.Combine(directory, ".editorconfig");
-            if (File.Exists(editorConfigPath))
+            for (string directory = Path.GetFullPath(currentDirectory); directory is not null; directory = Path.GetDirectoryName(directory))
             {
-                editorConfigPaths.Add((directory, editorConfigPath));
-                string rootValue = ReadEditorConfigProperty(editorConfigPath, "root");
-                if (string.Equals(rootValue, "true", StringComparison.OrdinalIgnoreCase))
+                string editorConfigPath = Path.Combine(directory, ".editorconfig");
+                if (File.Exists(editorConfigPath))
+                {
+                    editorConfigPaths.Add(editorConfigPath);
+                    string rootValue = ReadEditorConfigProperty(editorConfigPath, "root");
+                    if (string.Equals(rootValue, "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        break;
+                    }
+                }
+
+                if (Path.GetDirectoryName(directory) == directory)
                 {
                     break;
                 }
             }
+        }
 
-            if (Path.GetDirectoryName(directory) == directory)
+        Solution solution = project.Solution;
+        var existingConfigPaths = project.AnalyzerConfigDocuments
+            .Where(document => !string.IsNullOrEmpty(document.FilePath))
+            .Select(document => Path.GetFullPath(document.FilePath))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (string editorConfigPath in editorConfigPaths)
+        {
+            string fullEditorConfigPath = Path.GetFullPath(editorConfigPath);
+            if (existingConfigPaths.Add(fullEditorConfigPath))
             {
-                break;
+                solution = solution.AddAnalyzerConfigDocument(
+                    DocumentId.CreateNewId(project.Id),
+                    Path.GetFileName(editorConfigPath),
+                    SourceText.From(File.ReadAllText(editorConfigPath)),
+                    filePath: fullEditorConfigPath);
             }
         }
 
-        editorConfigPaths.Reverse();
-        foreach ((string directory, string editorConfigPath) in editorConfigPaths)
-        {
-            ApplyEditorConfig(editorConfigPath, directory, generatedFilePath, preferences);
-        }
-
-        return preferences;
+        Microsoft.CodeAnalysis.Project projectWithDiskConfigs = solution.GetProject(project.Id);
+        return projectWithDiskConfigs.AnalyzerOptions.AnalyzerConfigOptionsProvider.GetOptions(
+            CSharpSyntaxTree.ParseText(string.Empty, path: generatedFilePath));
     }
 
     private static string ReadEditorConfigProperty(string editorConfigPath, string propertyName)
@@ -133,90 +137,4 @@ public static class CSharpCodeStyleHelper
         return null;
     }
 
-    private static void ApplyEditorConfig(
-        string editorConfigPath,
-        string configDirectory,
-        string generatedFilePath,
-        IDictionary<string, string> preferences)
-    {
-        bool isInSection = false;
-        foreach (string line in File.ReadLines(editorConfigPath))
-        {
-            string trimmedLine = line.Trim();
-            if (trimmedLine.Length == 0 || trimmedLine.StartsWith("#", StringComparison.Ordinal) || trimmedLine.StartsWith(";", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (trimmedLine.StartsWith("[", StringComparison.Ordinal) && trimmedLine.EndsWith("]", StringComparison.Ordinal))
-            {
-                string pattern = trimmedLine[1..^1].Trim();
-                isInSection = IsEditorConfigMatch(pattern, configDirectory, generatedFilePath);
-                continue;
-            }
-
-            if (!isInSection)
-            {
-                continue;
-            }
-
-            int separatorIndex = trimmedLine.IndexOf('=');
-            if (separatorIndex <= 0)
-            {
-                continue;
-            }
-
-            string name = trimmedLine[..separatorIndex].Trim();
-            string value = trimmedLine[(separatorIndex + 1)..].Trim();
-            if (name.Equals("csharp_style_var_elsewhere", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("csharp_style_var_when_type_is_apparent", StringComparison.OrdinalIgnoreCase) ||
-                name.Equals("csharp_style_var_for_built_in_types", StringComparison.OrdinalIgnoreCase))
-            {
-                preferences[name] = value;
-            }
-        }
-    }
-
-    private static bool IsEditorConfigMatch(string pattern, string configDirectory, string generatedFilePath)
-    {
-        string relativePath = Path.GetRelativePath(configDirectory, generatedFilePath).Replace('\\', '/');
-        pattern = pattern.Replace('\\', '/');
-        if (pattern.StartsWith("/", StringComparison.Ordinal))
-        {
-            pattern = pattern[1..];
-        }
-        else if (!pattern.Contains('/'))
-        {
-            pattern = "**/" + pattern;
-        }
-
-        var regexPattern = new StringBuilder("^");
-        for (int i = 0; i < pattern.Length; i++)
-        {
-            char character = pattern[i];
-            if (character == '*')
-            {
-                if (i + 1 < pattern.Length && pattern[i + 1] == '*')
-                {
-                    regexPattern.Append(".*");
-                    i++;
-                }
-                else
-                {
-                    regexPattern.Append("[^/]*");
-                }
-            }
-            else if (character == '?')
-            {
-                regexPattern.Append("[^/]");
-            }
-            else
-            {
-                regexPattern.Append(Regex.Escape(character.ToString()));
-            }
-        }
-
-        regexPattern.Append('$');
-        return Regex.IsMatch(relativePath, regexPattern.ToString(), RegexOptions.IgnoreCase);
-    }
 }

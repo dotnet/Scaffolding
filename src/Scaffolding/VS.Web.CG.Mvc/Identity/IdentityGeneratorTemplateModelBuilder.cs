@@ -155,17 +155,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             bool hasExistingLayout = DetermineSupportFileLocation(out string supportFileLocation, out string layout);
 
             string boostrapVersion = string.IsNullOrEmpty(_commandlineModel.BootstrapVersion) ? IdentityGenerator.DefaultBootstrapVersion : _commandlineModel.BootstrapVersion;
-            var varPreferences = (PreferVarElsewhere: true, PreferVarWhenTypeIsApparent: true, PreferVarForBuiltInTypes: true);
             bool isRazorPages = IsRazorPagesLayout();
-            if (isRazorPages)
-            {
-                string projectDirectory = Path.GetDirectoryName(_projectContext.ProjectFullPath)
-                    ?? throw new InvalidOperationException($"Unable to determine the project directory for '{_projectContext.ProjectFullPath}'.");
-                varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
-                    _workspace,
-                    _projectContext.ProjectFullPath,
-                    Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
-            }
 
             var templateModel = new IdentityGeneratorTemplateModel2()
             {
@@ -187,9 +177,9 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
                 BootstrapVersion = boostrapVersion,
                 IsRazorPagesProject = isRazorPages,
                 IsBlazorProject = IsBlazorProjectLayout(),
-                PreferVarElsewhere = varPreferences.PreferVarElsewhere,
-                PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent,
-                PreferVarForBuiltInTypes = varPreferences.PreferVarForBuiltInTypes
+                PreferVarElsewhere = true,
+                PreferVarWhenTypeIsApparent = true,
+                PreferVarForBuiltInTypes = true
             };
 
             templateModel.ContentVersion = DetermineContentVersion(templateModel);
@@ -241,6 +231,22 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Identity
             {
                 ValidateFilesOption(templateModel);
             }
+
+            if (templateModel.FilesToGenerate.Any(file =>
+                file.IsTemplate &&
+                string.Equals(file.Name, "Account.Register.cs", StringComparison.OrdinalIgnoreCase)))
+            {
+                string projectDirectory = Path.GetDirectoryName(_projectContext.ProjectFullPath)
+                    ?? throw new InvalidOperationException($"Unable to determine the project directory for '{_projectContext.ProjectFullPath}'.");
+                var varPreferences = CSharpCodeStyleHelper.GetVarPreferences(
+                    _workspace,
+                    _projectContext.ProjectFullPath,
+                    Path.Combine(projectDirectory, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs"));
+                templateModel.PreferVarElsewhere = varPreferences.PreferVarElsewhere;
+                templateModel.PreferVarWhenTypeIsApparent = varPreferences.PreferVarWhenTypeIsApparent;
+                templateModel.PreferVarForBuiltInTypes = varPreferences.PreferVarForBuiltInTypes;
+            }
+
             return templateModel;
         }
 

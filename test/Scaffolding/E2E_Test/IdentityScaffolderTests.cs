@@ -103,6 +103,46 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
             }
         }
 
+        [SkippableFact]
+        public void TestIdentityGenerator_UsesEditorConfigWithoutRootPagesDirectory()
+        {
+            string runSkippableTests = Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests");
+            Skip.If(string.IsNullOrEmpty(runSkippableTests));
+
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                new MsBuildProjectSetupHelper().SetupProjectsForIdentityScaffolder(fileProvider, Output);
+                TestProjectPath = Path.Combine(fileProvider.Root, "Root");
+                string pagesDirectory = Path.Combine(TestProjectPath, "Pages");
+                if (Directory.Exists(pagesDirectory))
+                {
+                    Directory.Delete(pagesDirectory, recursive: true);
+                }
+
+                File.WriteAllText(
+                    Path.Combine(TestProjectPath, ".editorconfig"),
+                    "root = true\n\n[*.cs]\ncsharp_style_var_elsewhere = false:suggestion\n");
+
+                var args = new string[]
+                {
+                    "-p",
+                    Path.Combine(TestProjectPath, "Test.csproj"),
+                    "-c",
+                    Configuration,
+                    "identity",
+                    "-f"
+                };
+
+                Scaffold(args, TestProjectPath);
+
+                string registerModelPath = Path.Combine(TestProjectPath, "Areas", "Identity", "Pages", "Account", "Register.cshtml.cs");
+                string registerModelContent = File.ReadAllText(registerModelPath);
+                Assert.Contains(
+                    "global::Microsoft.AspNetCore.Identity.IdentityResult result = await _userManager.CreateAsync(user, Input.Password);",
+                    registerModelContent);
+            }
+        }
+
         [SkippableTheory]
         [InlineData("4", false)]
         [InlineData("5", false)]

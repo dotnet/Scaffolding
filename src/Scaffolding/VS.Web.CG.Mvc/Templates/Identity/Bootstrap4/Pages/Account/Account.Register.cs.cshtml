@@ -93,15 +93,15 @@ namespace @thisNamespace
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             if (ModelState.IsValid)
             {
-                var user = new @(Model.UserClass) { UserName = Input.Email, Email = Input.Email };
-                var result = await _userManager.CreateAsync(user, Input.Password);
+                @(Model.PreferVarWhenTypeIsApparent ? "var" : "global::" + (string.IsNullOrEmpty(Model.UserClassNamespace) ? string.Empty : Model.UserClassNamespace + ".") + Model.UserClass) user = new @(Model.UserClass) { UserName = Input.Email, Email = Input.Email };
+                @(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityResult") result = await _userManager.CreateAsync(user, Input.Password);
                 if (result.Succeeded)
                 {
                     _logger.LogInformation("User created a new account with password.");
 
-                    var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+                    @(Model.PreferVarForBuiltInTypes ? "var" : "string") code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                     code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                    var callbackUrl = Url.Page(
+                    @(Model.PreferVarForBuiltInTypes ? "var" : "string") callbackUrl = Url.Page(
                         "/Account/ConfirmEmail",
                         pageHandler: null,
                         values: new { area = "Identity", userId = user.Id, code = code, returnUrl = returnUrl },
@@ -120,7 +120,7 @@ namespace @thisNamespace
                         return LocalRedirect(returnUrl);
                     }
                 }
-                foreach (var error in result.Errors)
+                foreach (@(Model.PreferVarElsewhere ? "var" : "global::Microsoft.AspNetCore.Identity.IdentityError") error in result.Errors)
                 {
                     ModelState.AddModelError(string.Empty, error.Description);
                 }

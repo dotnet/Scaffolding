@@ -39,9 +39,13 @@ using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
-using ");
+");
+ if (Model.ImportUserClassNamespace) { 
+            this.Write("using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write(";\r\n\r\nnamespace ");
+            this.Write(";\r\n");
+ } 
+            this.Write("\r\nnamespace ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(".Pages.Account;\r\n\r\npublic class ForgotPasswordModel : PageModel\r\n{\r\n    private r" +
                     "eadonly UserManager<");

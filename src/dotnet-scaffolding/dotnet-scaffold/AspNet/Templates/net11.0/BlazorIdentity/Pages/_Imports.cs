@@ -27,9 +27,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net11.BlazorIdentity.
         {
             this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
-            this.Write(".Shared\r\n@using ");
+            this.Write(".Shared\r\n");
+ if (Model.HasUserClassNamespace) { 
+            this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write("\r\n@attribute [ExcludeFromInteractiveRouting]\r\n");
+            this.Write("\r\n");
+ } 
+            this.Write("@attribute [ExcludeFromInteractiveRouting]\r\n");
             return this.GenerationEnvironment.ToString();
         }
         private global::Microsoft.VisualStudio.TextTemplating.ITextTemplatingEngineHost hostValue;

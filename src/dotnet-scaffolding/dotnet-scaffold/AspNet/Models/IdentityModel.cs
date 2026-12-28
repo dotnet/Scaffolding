@@ -34,6 +34,19 @@ internal class IdentityModel
     /// </summary>
     public required string UserClassNamespace { get; internal set; }
     /// <summary>
+    /// Gets or sets a value indicating whether the user class must be generated because the project does not already define it.
+    /// </summary>
+    public bool GenerateUserClass { get; set; }
+    /// <summary>
+    /// Gets a value indicating whether the user class is declared in a named namespace that can be imported.
+    /// </summary>
+    public bool HasUserClassNamespace => !string.IsNullOrEmpty(UserClassNamespace);
+    /// <summary>
+    /// Gets a value indicating whether templates that already import Microsoft.AspNetCore.Identity need an additional using for the user class.
+    /// </summary>
+    public bool ImportUserClassNamespace => HasUserClassNamespace &&
+        !string.Equals(UserClassNamespace, Constants.Identity.IdentityUserNamespace, StringComparison.Ordinal);
+    /// <summary>
     /// Gets or sets the namespace for the DbContext.
     /// </summary>
     public string? DbContextNamespace { get; set; }

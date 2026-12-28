@@ -25,10 +25,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.BlazorIdentity.P
         /// </summary>
         public virtual string TransformText()
         {
+ if (Model.HasUserClassNamespace) { 
             this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write("\r\n@layout ManageLayout\r\n@attribute [Microsoft.AspNetCore.Authorization.Authorize]" +
-                    "\r\n");
+            this.Write("\r\n");
+ } 
+            this.Write("@layout ManageLayout\r\n@attribute [Microsoft.AspNetCore.Authorization.Authorize]\r\n");
             return this.GenerationEnvironment.ToString();
         }
         private global::Microsoft.VisualStudio.TextTemplating.ITextTemplatingEngineHost hostValue;

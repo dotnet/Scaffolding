@@ -27,9 +27,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.BlazorIdentity.P
         {
             this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
-            this.Write(".Shared\r\n@using ");
+            this.Write(".Shared\r\n");
+ if (Model.HasUserClassNamespace) { 
+            this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
             this.Write("\r\n");
+ } 
  if (Model.ProjectInfo.LowestSupportedTargetFramework != global::Microsoft.DotNet.Scaffolding.Core.Model.TargetFramework.Net8) {
             this.Write("@attribute [ExcludeFromInteractiveRouting]\r\n");
  }

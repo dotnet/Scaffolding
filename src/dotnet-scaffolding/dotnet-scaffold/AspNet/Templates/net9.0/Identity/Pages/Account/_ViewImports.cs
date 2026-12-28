@@ -25,9 +25,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net9.Identity.Pages.A
         /// </summary>
         public virtual string TransformText()
         {
+ if (Model.HasUserClassNamespace) { 
             this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.UserClassNamespace));
-            this.Write("\r\n@using ");
+            this.Write("\r\n");
+ } 
+            this.Write("@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));
             this.Write(".Pages\r\n@using ");
             this.Write(this.ToStringHelper.ToStringWithCulture(Model.IdentityNamespace));

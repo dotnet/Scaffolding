@@ -46,6 +46,8 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Templates.net10.BlazorIdentity
         sortedUsings.Add(Model.DbContextNamespace);
     }
 
+    sortedUsings.Remove(string.Empty);
+
     foreach (var usingNamespace in sortedUsings)
     {
             this.Write("using ");

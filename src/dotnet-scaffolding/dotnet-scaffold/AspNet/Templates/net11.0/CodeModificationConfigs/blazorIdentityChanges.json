@@ -70,7 +70,7 @@
               "InsertBefore": [ "var app = builder.Build();" ],
               "CheckBlock": "builder.Services.AddIdentityCore",
               "MultiLineBlock": [
-                "builder.Services.AddIdentityCore<ApplicationUser>(options =>",
+                "builder.Services.AddIdentityCore<$(UserClassName)>(options =>",
                 "    {",
                 "        options.SignIn.RequireConfirmedAccount = true;",
                 "        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;",
@@ -86,7 +86,7 @@
             {
               "InsertBefore": [ "var app = builder.Build();" ],
               "CheckBlock": "builder.Services.AddSingleton<IEmailSender",
-              "Block": "builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>()",
+              "Block": "builder.Services.AddSingleton<IEmailSender<$(UserClassName)>, IdentityNoOpEmailSender>()",
               "LeadingTrivia": {
                 "Newline": true
               }

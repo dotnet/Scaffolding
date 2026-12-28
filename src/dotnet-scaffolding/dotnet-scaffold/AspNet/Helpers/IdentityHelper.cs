@@ -95,7 +95,7 @@ internal static class IdentityHelper
     internal static TextTemplatingProperty? GetApplicationUserTextTemplatingProperty(string? applicationUserTemplate, IdentityModel identityModel)
     {
         var projectDirectory = Path.GetDirectoryName(identityModel.ProjectInfo.ProjectPath);
-        if (string.IsNullOrEmpty(applicationUserTemplate) || string.IsNullOrEmpty(projectDirectory))
+        if (!identityModel.GenerateUserClass || string.IsNullOrEmpty(applicationUserTemplate) || string.IsNullOrEmpty(projectDirectory))
         {
             return null;
         }

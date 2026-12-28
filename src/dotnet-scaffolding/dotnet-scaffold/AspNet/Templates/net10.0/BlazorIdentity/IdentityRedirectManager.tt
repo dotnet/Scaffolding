@@ -2,7 +2,9 @@
 <#@  parameter type="Microsoft.DotNet.Tools.Scaffold.AspNet.Models.IdentityModel" name="Model" #>
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Identity;
+<# if (Model.ImportUserClassNamespace) { #>
 using <#= Model.UserClassNamespace #>;
+<# } #>
 <#
 if (!string.IsNullOrEmpty(Model.DbContextNamespace))
 {

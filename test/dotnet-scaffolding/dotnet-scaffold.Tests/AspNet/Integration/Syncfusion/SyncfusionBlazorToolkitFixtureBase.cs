@@ -88,13 +88,19 @@ public abstract class SyncfusionBlazorToolkitFixtureBase : IDisposable
             ScaffoldCliHelper.GetBlazorProgramCs("TestProject"));
         File.WriteAllText(
             Path.Combine(_testProjectDir, "Components", "_Imports.razor"),
-            ScaffoldCliHelper.GetBlazorImportsRazor());
+             ScaffoldCliHelper.GetBlazorImportsRazor() +
+            "@using TestProject\n@using TestProject.Components\n@using TestProject.Components.Layout\n");
         File.WriteAllText(
             Path.Combine(_testProjectDir, "Components", "App.razor"),
             ScaffoldCliHelper.GetBlazorAppRazor());
         File.WriteAllText(
             Path.Combine(_testProjectDir, "Components", "Routes.razor"),
             ScaffoldCliHelper.GetBlazorRoutesRazor());
+             var layoutDir = Path.Combine(_testProjectDir, "Components", "Layout");
+        Directory.CreateDirectory(layoutDir);
+        File.WriteAllText(
+            Path.Combine(layoutDir, "MainLayout.razor"),
+            "@inherits LayoutComponentBase\n@Body");
     }
 
     /// <summary>

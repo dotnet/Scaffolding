@@ -39,8 +39,20 @@ internal class CommandInfo
     /// Gets or sets the lowest .NET major version of a target project that the command supports.
     /// A <see langword="null"/> value means the command is not restricted by target framework.
     /// </summary>
-    [JsonConverter(typeof(MinimumDotNetVersionJsonConverter))]
+    [JsonConverter(typeof(LenientInt32JsonConverter))]
     public int? MinimumDotNetVersion { get; set; }
+
+    /// <summary>
+    /// The metadata contract version emitted by commands generated through Microsoft.DotNet.Scaffolding.Core.
+    /// </summary>
+    internal const int CurrentScaffoldMetadataVersion = 1;
+
+    /// <summary>
+    /// Gets or sets the metadata contract version the command opts into.
+    /// Third-party commands must set this to opt into contract fields such as <see cref="MinimumDotNetVersion"/>.
+    /// </summary>
+    [JsonConverter(typeof(LenientInt32JsonConverter))]
+    public int? ScaffoldMetadataVersion { get; set; }
 
     /// <summary>
     /// Gets or sets the description of the command.
@@ -54,7 +66,7 @@ internal class CommandInfo
 }
 
 // Third-party tools may emit unrelated values under these names, which must not break their discovery.
-internal sealed class MinimumDotNetVersionJsonConverter : JsonConverter<int?>
+internal sealed class LenientInt32JsonConverter : JsonConverter<int?>
 {
     public override int? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {

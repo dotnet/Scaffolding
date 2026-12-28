@@ -38,6 +38,7 @@ public class DotNetToolServiceTests
 
         Assert.Contains(commands, command => command.Name == "blazor-empty" && command.CommandGroup == "aspnet" && command.MinimumDotNetVersion is null);
         Assert.Contains(commands, command => command.Name == "entra-id" && command.MinimumDotNetVersion == 10);
+        Assert.All(commands, command => Assert.Equal(CommandInfo.CurrentScaffoldMetadataVersion, command.ScaffoldMetadataVersion));
         Assert.All(new[] { "caching", "database", "storage" }, name =>
             Assert.Contains(commands, command => command.Name == name && command.CommandGroup == "aspire" && command.MinimumDotNetVersion == 9));
     }
@@ -140,16 +141,17 @@ public class DotNetToolServiceTests
     }
 
     [Theory]
-    [InlineData("[\"vendor\"]")]
-    [InlineData("{\"name\":\"vendor\"}")]
-    [InlineData("42")]
-    public void GetCommands_ThirdPartyUnexpectedMetadataTypesDoNotBreakDiscovery(string value)
+    [InlineData("[\"vendor\"]", "[\"vendor\"]")]
+    [InlineData("{\"name\":\"vendor\"}", "{\"name\":\"vendor\"}")]
+    [InlineData("42", "\"9\"")]
+    [InlineData("\"aspnet\"", "99")]
+    public void GetCommands_ThirdPartyMetadataIsIgnored(string commandGroup, string minimumDotNetVersion)
     {
         var logger = new RecordingLogger();
         string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[],\"CommandGroup\":"
-            + value
+            + commandGroup
             + ",\"MinimumDotNetVersion\":"
-            + (value == "42" ? "\"9\"" : value)
+            + minimumDotNetVersion
             + "}]";
         var service = new ResultDotNetToolService(logger, 0, output, "");
 
@@ -160,6 +162,24 @@ public class DotNetToolServiceTests
         Assert.Null(command.CommandGroup);
         Assert.Null(command.MinimumDotNetVersion);
         Assert.Empty(logger.Messages);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("\"1\"", null)]
+    [InlineData("0", null)]
+    [InlineData("1", 9)]
+    [InlineData("2", 9)]
+    public void GetCommands_ThirdPartyMinimumDotNetVersionRequiresExplicitOptIn(string? scaffoldMetadataVersion, int? expected)
+    {
+        string output = "[{\"Name\":\"test-command\",\"DisplayName\":\"Test command\",\"DisplayCategories\":[\"All\"],\"Parameters\":[],\"MinimumDotNetVersion\":9"
+            + (scaffoldMetadataVersion is null ? "" : ",\"ScaffoldMetadataVersion\":" + scaffoldMetadataVersion)
+            + "}]";
+        var service = new ResultDotNetToolService(new RecordingLogger(), 0, output, "");
+
+        var command = Assert.Single(service.GetCommands(CreateUnavailableTool("Contoso.Scaffolder", true)));
+
+        Assert.Equal(expected, command.MinimumDotNetVersion);
     }
 
     [Theory]

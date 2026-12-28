@@ -111,7 +111,16 @@ internal class DotNetToolService : IDotNetToolService
         }
         else
         {
-            commands?.ForEach(command => command.CommandGroup = null);
+            // Third-party tools may already emit these names with unrelated meanings,
+            // so contract fields are honored only when the command explicitly opts in.
+            commands?.ForEach(command =>
+            {
+                command.CommandGroup = null;
+                if (command.ScaffoldMetadataVersion is not >= CommandInfo.CurrentScaffoldMetadataVersion)
+                {
+                    command.MinimumDotNetVersion = null;
+                }
+            });
         }
 
         return commands ?? [];

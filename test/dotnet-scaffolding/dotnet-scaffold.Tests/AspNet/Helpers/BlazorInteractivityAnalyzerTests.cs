@@ -234,14 +234,16 @@ public class BlazorInteractivityAnalyzerTests
         }
     }
 
-    [Fact]
-    public async Task AnalyzeAsync_WithoutBlazorApis_RecognizesRenamedWebApplicationLocal()
+    [Theory]
+    [InlineData("WebApplication.CreateBuilder(args)", "builder.Build()")]
+    [InlineData("(WebApplication.CreateBuilder(args))", "((builder.Build()))")]
+    public async Task AnalyzeAsync_WithoutBlazorApis_RecognizesRenamedWebApplicationLocal(string createBuilder, string buildHost)
     {
         var (interactivity, error) = await BlazorInteractivityAnalyzer.AnalyzeAsync(
-            CreateProgramDocument("""
-                var builder = WebApplication.CreateBuilder(args);
+            CreateProgramDocument($"""
+                var builder = {createBuilder};
                 builder.Services.AddRazorComponents().AddInteractiveWebAssemblyComponents();
-                var host = builder.Build();
+                var host = {buildHost};
                 host.MapRazorComponents<App>().AddInteractiveWebAssemblyRenderMode();
                 """),
             "Program.cs", "TestProject.csproj", allowSyntaxFallback: true);

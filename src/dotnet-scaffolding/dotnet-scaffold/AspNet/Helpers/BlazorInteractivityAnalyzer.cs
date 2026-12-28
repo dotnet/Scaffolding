@@ -191,26 +191,31 @@ internal static class BlazorInteractivityAnalyzer
     {
         return semanticModel.GetSymbolInfo(identifier).Symbol is ILocalSymbol local &&
             local.DeclaringSyntaxReferences is [var declaration] &&
-            declaration.GetSyntax() is VariableDeclaratorSyntax
+            UnwrapInitializer(declaration) is InvocationExpressionSyntax
             {
-                Initializer.Value: InvocationExpressionSyntax
-                {
-                    Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Build", Expression: IdentifierNameSyntax builder }
-                }
+                Expression: MemberAccessExpressionSyntax { Name.Identifier.ValueText: "Build", Expression: IdentifierNameSyntax builder }
             } &&
             semanticModel.GetSymbolInfo(builder).Symbol is ILocalSymbol builderLocal &&
             builderLocal.DeclaringSyntaxReferences is [var builderDeclaration] &&
-            builderDeclaration.GetSyntax() is VariableDeclaratorSyntax
+            UnwrapInitializer(builderDeclaration) is InvocationExpressionSyntax
             {
-                Initializer.Value: InvocationExpressionSyntax
+                Expression: MemberAccessExpressionSyntax
                 {
-                    Expression: MemberAccessExpressionSyntax
-                    {
-                        Name.Identifier.ValueText: "CreateBuilder",
-                        Expression: IdentifierNameSyntax { Identifier.ValueText: "WebApplication" }
-                    }
+                    Name.Identifier.ValueText: "CreateBuilder",
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: "WebApplication" }
                 }
             };
+
+        static ExpressionSyntax? UnwrapInitializer(SyntaxReference declaration)
+        {
+            var expression = (declaration.GetSyntax() as VariableDeclaratorSyntax)?.Initializer?.Value;
+            while (expression is ParenthesizedExpressionSyntax parenthesized)
+            {
+                expression = parenthesized.Expression;
+            }
+
+            return expression;
+        }
     }
 
     private static bool IsRazorComponentMapping(SimpleNameSyntax name, SymbolInfo symbolInfo, SemanticModel semanticModel)

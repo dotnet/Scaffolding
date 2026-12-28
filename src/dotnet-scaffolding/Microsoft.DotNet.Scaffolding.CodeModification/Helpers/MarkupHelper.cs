@@ -46,13 +46,20 @@ internal static class MarkupHelper
         var quote = '\0';
         string? rawTextTag = null;
         var codeDepth = 0;
+        var expressionDepth = 0;
         while (index < content.Length)
         {
             var remaining = content.AsSpan(index);
             if (razorComments && !inTag && rawTextTag is null)
             {
-                if (codeDepth == 0 && content[index] == '@')
+                if (codeDepth == 0 && expressionDepth == 0 && content[index] == '@')
                 {
+                    if (remaining.StartsWith("@(", StringComparison.Ordinal))
+                    {
+                        expressionDepth = 1;
+                        index += 2;
+                        continue;
+                    }
                     var brace = index + 1;
                     foreach (var directive in CodeDirectives)
                     {
@@ -73,7 +80,7 @@ internal static class MarkupHelper
                         continue;
                     }
                 }
-                else if (codeDepth > 0)
+                else if (codeDepth > 0 || expressionDepth > 0)
                 {
                     // Let the C# lexer consume escaped, verbatim, interpolated and raw string literals.
                     if (content[index] is '"' or '\'' ||
@@ -99,7 +106,18 @@ internal static class MarkupHelper
                         index = endOfComment < 0 ? content.Length : endOfComment + 2;
                         continue;
                     }
-                    if (content[index] == '{')
+                    if (expressionDepth > 0)
+                    {
+                        if (content[index] == '(')
+                        {
+                            expressionDepth++;
+                        }
+                        else if (content[index] == ')')
+                        {
+                            expressionDepth--;
+                        }
+                    }
+                    else if (content[index] == '{')
                     {
                         codeDepth++;
                     }

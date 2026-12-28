@@ -4,7 +4,7 @@ Microsoft.DotNet.Scaffolding.CodeModification is a library designed to assist .N
 
 Text replacement already-applied checks (`Block` and `CheckBlock`) ignore HTML comments in `.html`, `.razor`, and `.cshtml` files, and Razor comments in `.razor` and `.cshtml` files. Replacement matches are located in active content and applied at the corresponding offsets in the original text, preserving commented-out alternatives. Non-markup behavior is unchanged.
 HTML comment markers inside quoted attributes and script, style, textarea, or title content are treated as literal text. Unclosed comments retain the existing behavior and are not masked.
-String literals and C# comments inside Razor `@code`, `@functions`, and `@{ ... }` blocks do not change the markup scanner's state.
+String literals and C# comments inside Razor `@code`, `@functions`, and `@{ ... }` blocks and explicit `@(...)` expressions do not change the markup scanner's state.
 
 For example : 
 ```csharp

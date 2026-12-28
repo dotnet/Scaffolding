@@ -174,6 +174,11 @@ public class ProjectModifierHelperTests
 
     [Theory]
     [InlineData("@code { private const string Tag = \"<script>\"; }", "Page.razor")]
+    [InlineData("@(\"<script>\")", "Page.razor")]
+    [InlineData("@(\"<script>\")", "Page.cshtml")]
+    [InlineData("@((\"<script>\"))", "Page.razor")]
+    [InlineData("@(string.Concat(\"(\", \"<script>\", \")\"))", "Page.razor")]
+    [InlineData("@(/* ) <style> */ \"<script>\")", "Page.cshtml")]
     [InlineData("@functions { private const string Tag = @\"<script>\"; }", "Page.cshtml")]
     [InlineData("@{ var tag = \"<script>\"; }", "Page.cshtml")]
     [InlineData("@code { private const string Tag = \"\"\"<script>\"\"\"; }", "Page.razor")]

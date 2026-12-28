@@ -51,11 +51,6 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             var fileName = $"{projectName}.codegeneration.targets";
             var importingTargetFilePath = Path.Combine(targetLocation, fileName);
 
-            if (File.Exists(importingTargetFilePath))
-            {
-                return true;
-            }
-
             var toolType = typeof(TargetInstaller);
             var toolAssembly = toolType.GetTypeInfo().Assembly;
             var toolNamespace = toolType.Namespace;
@@ -65,7 +60,11 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Tools
             {
                 var targetBytes = new byte[stream.Length];
                 stream.ReadExactly(targetBytes);
-                File.WriteAllBytes(importingTargetFilePath, targetBytes);
+                if (!File.Exists(importingTargetFilePath) ||
+                    !File.ReadAllBytes(importingTargetFilePath).AsSpan().SequenceEqual(targetBytes))
+                {
+                    File.WriteAllBytes(importingTargetFilePath, targetBytes);
+                }
             }
             return true;
         }

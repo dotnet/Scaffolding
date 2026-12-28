@@ -32,4 +32,10 @@
     <PackageReference Include="Microsoft.Extensions.FileProviders.Physical" />
     <PackageReference Include="NuGet.Packaging" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(RepoRoot)src\Scaffolding\VS.Web.CG.Msbuild\Target\build\Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets"
+          Link="build\Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

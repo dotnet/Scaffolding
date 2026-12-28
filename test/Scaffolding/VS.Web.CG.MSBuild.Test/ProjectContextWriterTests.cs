@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.DotNet.Scaffolding.Shared;
+using Microsoft.Extensions.ProjectModel;
 using Microsoft.VisualStudio.Web.CodeGeneration.Msbuild;
 using Xunit;
 using Xunit.Abstractions;
@@ -32,6 +33,38 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.MSBuild
         public ProjectContextWriterTests(ITestOutputHelper outputHelper)
         {
             _outputHelper = outputHelper;
+        }
+
+        [Theory]
+        [InlineData("net8.0")]
+        [InlineData("net9.0")]
+        [InlineData("net10.0")]
+        [InlineData("net11.0")]
+        public void ProjectContextLoadsTaskFromToolAssets(string targetFramework)
+        {
+            using (var fileProvider = new TemporaryFileProvider())
+            {
+                var buildDirectory = Directory.CreateDirectory(Path.Combine(fileProvider.Root, "build"));
+                var taskDirectory = Directory.CreateDirectory(Path.Combine(fileProvider.Root, "toolassets"));
+                var targetsName = "Microsoft.VisualStudio.Web.CodeGeneration.Tools.targets";
+                var targetsPath = Path.Combine(buildDirectory.FullName, targetsName);
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "build", targetsName), targetsPath);
+                var taskAssembly = typeof(ProjectContextWriter).Assembly.Location;
+                File.Copy(taskAssembly, Path.Combine(taskDirectory.FullName, Path.GetFileName(taskAssembly)));
+
+                var projectPath = Path.Combine(fileProvider.Root, "Test.csproj");
+                File.WriteAllText(
+                    projectPath,
+                    $"<Project Sdk=\"Microsoft.NET.Sdk.Web\"><PropertyGroup><TargetFramework>{targetFramework}</TargetFramework></PropertyGroup>" +
+                    $"<Import Project=\"build/{targetsName}\" /></Project>");
+
+                var context = new MsBuildProjectContextBuilder(
+                    projectPath, fileProvider.Root, workingDirectory: fileProvider.Root).Build();
+
+                Assert.Equal(projectPath, context.ProjectFullPath);
+                Assert.Equal(targetFramework, context.TargetFramework);
+                Assert.NotEmpty(context.CompilationAssemblies);
+            }
         }
 
         [Fact]

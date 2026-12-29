@@ -21,6 +21,8 @@ This project is part of ASP.NET Core. You can find samples, documentation and ge
 to locate dependencies. It searches the package folders in their restore order,
 including fallback folders, and uses the selected target framework's compile assets
 (or runtime assets for design-time packages without compile assemblies).
+Target lookup tries the original framework name before legacy Windows-version
+and framework-moniker fallbacks.
 Existing project compilation references take precedence over supplemental references.
 An existing reference whose file is available satisfies the matching supplemental
 assembly without requiring another copy in the package folder.

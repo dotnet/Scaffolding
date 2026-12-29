@@ -40,9 +40,10 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                 targetFramework = ProjectModelHelper.GetShortTfm(tfm) ?? tfm;
             }
 
-            if (targetFramework.EndsWith("-windows", StringComparison.OrdinalIgnoreCase))
+            var legacyTargetFramework = targetFramework;
+            if (legacyTargetFramework.EndsWith("-windows", StringComparison.OrdinalIgnoreCase))
             {
-                targetFramework = $"{targetFramework}7.0";
+                legacyTargetFramework = $"{legacyTargetFramework}7.0";
             }
 
             try
@@ -57,6 +58,7 @@ namespace Microsoft.DotNet.Scaffolding.Shared
                 }
 
                 if (!targets.TryGetProperty(targetFramework, out var packages) &&
+                    !targets.TryGetProperty(legacyTargetFramework, out packages) &&
                     !targets.TryGetProperty(targetFrameworkMoniker, out packages))
                 {
                     throw new InvalidOperationException(string.Format(MessageStrings.ProjectAssetsTargetNotFound, projectAssetsFile, tfm));

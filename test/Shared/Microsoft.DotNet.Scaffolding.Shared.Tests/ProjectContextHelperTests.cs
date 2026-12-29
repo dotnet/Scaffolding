@@ -21,6 +21,40 @@ namespace Microsoft.DotNet.Scaffolding.Shared.Tests
         private readonly string _root = Directory.CreateTempSubdirectory("ScaffoldingPackageTests-").FullName;
 
         [Theory]
+        [InlineData("net10.0-windows", false)]
+        [InlineData("net10.0-windows", true)]
+        [InlineData("net10.0-windows7.0", false)]
+        [InlineData(".NETCoreApp,Version=v10.0", false)]
+        public void GetPackageDependencies_ResolvesWindowsTarget(string assetsTarget, bool includeLegacyTarget)
+        {
+            var targets = new Dictionary<string, object>
+            {
+                [assetsTarget] = new Dictionary<string, object>
+                {
+                    [$"{PackageName}/{Version}"] = new { type = "package" }
+                }
+            };
+            if (includeLegacyTarget)
+            {
+                targets["net10.0-windows7.0"] = new Dictionary<string, object>
+                {
+                    ["Other.Package/2.0.0"] = new { type = "package" }
+                };
+            }
+            var assetsFile = Path.Combine(_root, "project.assets.json");
+            File.WriteAllText(assetsFile, JsonSerializer.Serialize(new
+            {
+                targets,
+                packageFolders = new Dictionary<string, object>()
+            }));
+
+            var dependency = Assert.Single(ProjectContextHelper.GetPackageDependencies(
+                assetsFile, "net10.0-windows", ".NETCoreApp,Version=v10.0"));
+
+            Assert.Equal(PackageName, dependency.Name);
+        }
+
+        [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void GetPackageDependencies_SearchesPackageFoldersInOrder(bool inFirstFolder)

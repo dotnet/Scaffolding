@@ -158,8 +158,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
         [Theory]
         [InlineData("RazorPagesMovie", "RazorPagesMovieContext", "RazorPagesMovie.Data.RazorPagesMovieContext")]
         [InlineData("Custom.Root", "RazorPagesMovieContext", "Custom.Root.Data.RazorPagesMovieContext")]
+        [InlineData("Acme.class", "RazorPagesMovieContext", "Acme._class.Data.RazorPagesMovieContext")]
+        [InlineData("class.namespace", "RazorPagesMovieContext", "_class._namespace.Data.RazorPagesMovieContext")]
+        [InlineData("Acme.record", "RazorPagesMovieContext", "Acme.record.Data.RazorPagesMovieContext")]
         [InlineData("", "RazorPagesMovieContext", "Data.RazorPagesMovieContext")]
         [InlineData("RazorPagesMovie", "CustomNamespace.RazorPagesMovieContext", "CustomNamespace.RazorPagesMovieContext")]
+        [InlineData("Acme.class", "CustomNamespace.RazorPagesMovieContext", "CustomNamespace.RazorPagesMovieContext")]
         [InlineData(null, "RazorPagesMovieContext", "RazorPagesMovieContext")]
         public async Task ValidateModelAndGetEFMetadata_ResolvesNewContextName(
             string rootNamespace, string contextName, string expectedFullName)

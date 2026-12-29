@@ -26,10 +26,23 @@ I recommend cloning it under your user profile directory.
 
 3. **Test changes**
 
-   From a cmd (or powershell), test your changes locally. Run `dotnet scaffold` or the command you are trying to test. For debugging testing, attach the debugger as outlined below and repeat these steps. 
+   From a cmd (or powershell), test your changes locally. Run `dotnet scaffold` or the command you are trying to test. For debugging testing, attach the debugger as outlined below and repeat these steps.
+
+   Run the interactive picker from your project or solution directory. It searches recursively for project files, skips subdirectories it cannot access, and only adds solution references it can open for reading.
 
 
 ## 🧪 Debugging Setup
+
+### MVC controller view folders
+
+Controller names are validated as unqualified C# identifiers before scaffolding modifies the project.
+An optional `.cs` extension and escaped identifiers such as `@OrdersController` are supported.
+Directory paths, other extensions, Unicode formatting characters, and reserved device filenames are rejected.
+When views are requested, the derived folder must be a nonempty single path segment;
+on Windows, reserved device names such as `NUL` are rejected. These folder restrictions
+do not apply when views are not requested.
+
+When scaffolding an MVC controller with Entity Framework and views, `dotnet scaffold` places all five CRUD views under `Views/{controller name}`, removing the trailing `Controller` suffix case-insensitively. For example, model `Order` and controller `OrdersController` generate `Views/Orders`, while generated model references remain `Order`. Standalone view scaffolding continues to use the model name for its folder.
 
 1. Open the `all.sln` solution in a separate instance of Visual Studio.
 2. Set any breakpoints you want to hit.

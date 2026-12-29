@@ -1,5 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.CodeAnalysis;
 using Microsoft.DotNet.Scaffolding.Core.ComponentModel;
@@ -11,6 +12,8 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Commands;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
 using Spectre.Console;
 using Spectre.Console.Flow;
+using Spectre.Console.Rendering;
+using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
 {
@@ -40,6 +43,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// Gets the state of the flow step after execution.
         /// </summary>
         public FlowStepState State { get; private set; }
+
+        public FlowStepResult? FailureResult { get; private set; }
+
+        // The application ID is optional on the command line, but this picker is only shown when reusing an app.
+        private bool RequiresSelection => _parameter.Required ||
+            (_parameter.PickerType is InteractivePickerType.DynamicPicker &&
+                string.Equals(_parameter.Name, AspNetConstants.CliOptions.ApplicationIdOption, StringComparison.Ordinal));
 
         /// <summary>
         /// Discovers the value for the parameter, prompting the user as needed.
@@ -139,10 +149,6 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                         State = FlowStepState.Exit;
                         return null;
                     }
-                    else if (stepOptions.Count == 0)
-                    {
-                        throw new InvalidOperationException("Missing values from az CLI!.");
-                    }
                     break;
                 case InteractivePickerType.ConditionalPicker:
                     var affirmative = _parameter.CustomPickerValues?.FirstOrDefault("");
@@ -155,29 +161,102 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                     break;
             }
 
-            if (ShouldAddNoneOption(pickerType, stepOptions))
+            if (RequiresSelection && stepOptions.Count == 0)
             {
-                stepOptions.Insert(0, new StepOption() { Name = "None", Value = string.Empty });
+                var message = $"No options were found for the required parameter '{_parameter.DisplayName}'.";
+                if (pickerType is InteractivePickerType.ProjectPicker)
+                {
+                    message += " Run 'dotnet scaffold' from a directory containing a .NET project.";
+                }
+                else if (pickerType is InteractivePickerType.DynamicPicker)
+                {
+                    message += " Check that the Azure CLI is signed in to the intended tenant and that your account has access to the required resource.";
+                }
+
+                FailureResult = FlowStepResult.Failure(message);
+                return null;
             }
 
-            var prompt = new FlowSelectionPrompt<StepOption>()
-                .Title($"[lightseagreen]{_parameter.DisplayName}: [/]")
-                .Converter(converter)
-                .AddChoices(stepOptions, navigation: context.Navigation);
+            var prompt = CreateSelectionPrompt(stepOptions, context.Navigation, converter);
 
             var result = prompt.Show();
             State = result.State;
             return result.Value?.Value;
         }
 
-        /// <summary>
-        /// Determines if a 'None' option should be added to the picker.
-        /// </summary>
-        private bool ShouldAddNoneOption(InteractivePickerType? pickerType, List<StepOption> stepOptions)
+        internal FlowSelectionPrompt<StepOption> CreateSelectionPrompt(
+            IEnumerable<StepOption> stepOptions,
+            IFlowNavigation navigation,
+            Func<StepOption, string>? converter = null,
+            IAnsiConsole? console = null)
         {
-            return pickerType is not InteractivePickerType.YesNo && // Don't add it for Yes/No
-                   !_parameter.Required && // Only add it if its not required
-                   stepOptions.Any(x => x.Name.Equals("None")); // Don't add it if its already in the list
+            console ??= AnsiConsole.Console;
+            converter ??= GetDisplayName;
+            var choices = stepOptions.ToList();
+            if (!RequiresSelection && _parameter.PickerType is not InteractivePickerType.YesNo &&
+                !choices.Any(option => option.Name.Equals("None", StringComparison.OrdinalIgnoreCase) && option.Value == string.Empty))
+            {
+                choices.Add(new StepOption { Name = "None", Value = string.Empty });
+            }
+
+            var title = $"[lightseagreen]{_parameter.DisplayName}: [/]";
+            var prompt = new FlowSelectionPrompt<StepOption>()
+                .Title(title)
+                .Converter(converter)
+                .AddChoices(choices, navigation: navigation);
+
+            var renderOptions = new RenderOptions(console.Profile.Capabilities, new Size(console.Profile.Width, console.Profile.Height));
+            int CountRows(string markup, int width) =>
+                Segment.SplitLines(((IRenderable)new Markup(markup)).Render(renderOptions, Math.Max(1, width))).Count;
+
+            // Spectre budgets choices, not wrapped rows; overflowing the screen crops the selected first choice.
+            int choiceHeight = choices.Select(option => CountRows("> " + converter(option), console.Profile.Width - 1))
+                .DefaultIfEmpty(1)
+                .Max();
+            int reservedRows = CountRows(title, console.Profile.Width) +
+                CountRows(prompt.Raw.MoreChoicesText!, console.Profile.Width) + 2;
+            int maxChoiceRows = Math.Max(1, (console.Profile.Height - reservedRows) / 3);
+            if (choiceHeight > maxChoiceRows)
+            {
+                // Spectre requires at least three choices; shorten display labels, not their values.
+                var originalConverter = converter;
+                converter = option =>
+                {
+                    var markup = originalConverter(option);
+                    if (CountRows("> " + markup, console.Profile.Width - 1) <= maxChoiceRows)
+                    {
+                        return markup;
+                    }
+
+                    var label = markup.RemoveMarkup();
+                    var textElements = StringInfo.ParseCombiningCharacters(label);
+                    string Shorten(int count) =>
+                        Markup.Escape(label[..textElements[(count + 1) / 2]] + "..." +
+                            (count / 2 == 0 ? string.Empty : label[textElements[^(count / 2)]..]));
+
+                    int low = 0;
+                    int high = textElements.Length - 1;
+                    while (low < high)
+                    {
+                        int retained = (low + high + 1) / 2;
+                        if (CountRows("> " + Shorten(retained), console.Profile.Width - 1) <= maxChoiceRows)
+                        {
+                            low = retained;
+                        }
+                        else
+                        {
+                            high = retained - 1;
+                        }
+                    }
+
+                    return Shorten(low);
+                };
+                prompt.Converter(converter);
+                choiceHeight = choices.Select(option => CountRows("> " + converter(option), console.Profile.Width - 1)).Max();
+            }
+            int pageSize = Math.Clamp((console.Profile.Height - reservedRows) / Math.Max(1, choiceHeight), 3, prompt.Raw.PageSize);
+
+            return prompt.PageSize(pageSize);
         }
 
         private static List<StepOption> GetDynamicValues(IFlowContext context, Parameter parameter)
@@ -221,23 +300,24 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// <summary>
         /// Gets custom picker values as step options.
         /// </summary>
-        private static List<StepOption> GetCustomValues(IEnumerable<string>? customPickerValues)
-        {
-            if (customPickerValues is null || customPickerValues.Count() == 0)
-            {
-                throw new InvalidOperationException("Missing 'Parameter.CustomPickerValues' values!.\nNeeded when using 'Parameter.InteractivePicker.CustomPicker'");
-            }
-
-            return customPickerValues.Select(x => new StepOption() { Name = x, Value = x }).ToList();
-        }
+        private static List<StepOption> GetCustomValues(IEnumerable<string>? customPickerValues) =>
+            customPickerValues?.Select(x => new StepOption { Name = x, Value = x }).ToList() ?? [];
 
         /// <summary>
         /// Gets the display name for a step option.
         /// </summary>
         private static string GetDisplayName(StepOption stepOption)
         {
-            bool displayNone = stepOption.Name.Equals("None", StringComparison.OrdinalIgnoreCase);
-            return displayNone ? $"[sandybrown]{stepOption.Name} (empty to skip parameter)[/]" : $"{stepOption.Name} {stepOption.Value.ToSuggestion(withBrackets: true)}";
+            bool displayNone = stepOption.Value == string.Empty &&
+                stepOption.Name.Equals("None", StringComparison.OrdinalIgnoreCase);
+            if (displayNone)
+            {
+                return $"[sandybrown]{stepOption.Name} (empty to skip parameter)[/]";
+            }
+
+            return string.Equals(stepOption.Name, stepOption.Value, StringComparison.Ordinal)
+                ? Markup.Escape(stepOption.Name)
+                : $"{stepOption.Name} {stepOption.Value.ToSuggestion(withBrackets: true)}";
         }
 
         /// <summary>
@@ -245,6 +325,11 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
         /// </summary>
         private string GetDisplayNameForProjects(StepOption stepOption)
         {
+            if (string.IsNullOrEmpty(stepOption.Value))
+            {
+                return GetDisplayName(stepOption);
+            }
+
             var pathDisplay = stepOption.Value.MakeRelativePath(_environmentService.CurrentDirectory) ?? stepOption.Value;
             return $"{stepOption.Name} {pathDisplay.ToSuggestion(withBrackets: true)}";
         }
@@ -343,14 +428,22 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
                 return [];
             }
 
-            List<string> projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", SearchOption.AllDirectories).ToList();
+            // Preserve the SearchOption overload's matching and attribute behavior.
+            var projectSearchOptions = new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = 0,
+                MatchType = MatchType.Win32
+            };
+            List<string> projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", projectSearchOptions).ToList();
             var slnFiles = _fileSystem.EnumerateFiles(workingDirectory, "*.sln", SearchOption.TopDirectoryOnly).ToList();
             List<string> projectsFromSlnFiles = GetProjectsFromSolutionFiles(slnFiles, workingDirectory);
             projects = AddUniqueProjects(projects, projectsFromSlnFiles);
 
             if (projects.Count == 0)
             {
-                projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", SearchOption.AllDirectories).ToList();
+                projects = _fileSystem.EnumerateFiles(workingDirectory, "*.csproj", projectSearchOptions).ToList();
             }
 
             return projects.Select(x => new StepOption() { Name = GetProjectDisplayName(x), Value = x }).ToList();
@@ -380,13 +473,41 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             {
                 var normalizedPath = StringUtil.NormalizePathSeparators(projectPath);
                 var projectName = Path.GetFileName(normalizedPath);
-                if (!baseProjectNames.Contains(projectName, StringComparer.OrdinalIgnoreCase))
+                if (!baseProjectNames.Contains(projectName, StringComparer.OrdinalIgnoreCase) &&
+                    CanReadSolutionProject(normalizedPath))
                 {
                     baseList.Add(normalizedPath);
                 }
             }
 
             return baseList;
+        }
+
+        private bool CanReadSolutionProject(string projectPath)
+        {
+            const int sharingViolationHResult = unchecked((int)0x80070020); // HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION)
+
+            try
+            {
+                using var projectStream = _fileSystem.OpenFileStream(projectPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return false;
+            }
+            catch (IOException ex) when (ex.HResult == sharingViolationHResult)
+            {
+                return false;
+            }
         }
 
         /// <summary>
@@ -405,10 +526,13 @@ namespace Microsoft.DotNet.Tools.Scaffold.Interactive.Flow.Steps
             var matches = Regex.Matches(slnText, projectPattern);
             foreach (Match match in matches)
             {
-                string projectRelativePath = match.Groups[2].Value;
+                string projectRelativePath = StringUtil.NormalizePathSeparators(match.Groups[2].Value);
                 string? solutionDirPath = Path.GetDirectoryName(solutionFilePath) ?? workingDir;
                 string projectPath = Path.GetFullPath(projectRelativePath, solutionDirPath);
-                projectPaths.Add(projectPath);
+                if (_fileSystem.FileExists(projectPath))
+                {
+                    projectPaths.Add(projectPath);
+                }
             }
 
             return projectPaths;

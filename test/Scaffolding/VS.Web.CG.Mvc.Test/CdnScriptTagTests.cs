@@ -22,7 +22,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             _output = output;
         }
 
-        [Fact]
+        [Fact(Skip = "Legacy MVC scaffolding test, not used by dotnet scaffold; official CI's CFSClean2 network isolation blocks public CDN access.")]
         public async Task ScriptTags_SubresourceIntegrityCheck()
         {
             var slnDir = GetSolutionDir();

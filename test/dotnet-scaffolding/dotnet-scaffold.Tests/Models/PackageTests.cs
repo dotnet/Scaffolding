@@ -115,6 +115,19 @@ public class PackageTests
         Assert.Equal(NuGetVersion.Parse("3.0.0"), resolved);
     }
 
+    [Theory]
+    [InlineData(7, false, "7.1.2")]
+    [InlineData(7, true, "7.2.0-preview1")]
+    [InlineData(8, false, "8.0.0")]
+    [InlineData(9, true, null)]
+    public async Task GetLatestVersionForMajorAsync_ReturnsLatestVersionWithMatchingMajor(int major, bool includePrerelease, string? expected)
+    {
+        NuGetVersion? result = await _nugetVersionService.GetLatestVersionForMajorAsync(
+            "Microsoft.Data.SqlClient.Extensions.Azure", major, includePrerelease);
+
+        Assert.Equal(expected, result?.ToNormalizedString());
+    }
+
     [Fact]
     public async Task WithResolvedVersionAsync_UsesTargetProjectDirectory()
     {
@@ -247,6 +260,7 @@ public class PackageTests
             {
                 "Microsoft.Extensions.Logging" => ["10.0.1", "8.0.1", "11.0.0-rc.1", "9.0.1", "8.0.2", "11.0.0-preview.1"],
                 "SQLitePCLRaw.bundle_e_sqlite3" => ["2.1.11", "3.0.0", "4.0.0-preview.1"],
+                "Microsoft.Data.SqlClient.Extensions.Azure" => ["1.0.0", "7.0.4", "7.1.2", "7.2.0-preview1", "8.0.0", "8.0.0-preview1"],
                 _ => []
             };
             IEnumerable<NuGetVersion> result = Array.ConvertAll(versions, NuGetVersion.Parse);

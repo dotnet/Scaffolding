@@ -5,6 +5,7 @@ using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Core.Steps;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
 using Microsoft.DotNet.Scaffolding.Internal.Telemetry;
+using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Microsoft.DotNet.Scaffolding.TextTemplating.DbContext;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Common;
 using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
@@ -14,6 +15,7 @@ using Microsoft.DotNet.Tools.Scaffold.AspNet.Telemetry;
 using Microsoft.Extensions.Logging;
 using AspNetConstants = Microsoft.DotNet.Tools.Scaffold.AspNet.Common.Constants;
 using Constants = Microsoft.DotNet.Scaffolding.Internal.Constants;
+using INamespaceSymbol = Microsoft.CodeAnalysis.INamespaceSymbol;
 
 namespace Microsoft.DotNet.Tools.Scaffold.AspNet.ScaffoldSteps;
 
@@ -47,7 +49,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
     /// </summary>
     public string? Model { get; set; }
     /// <summary>
-    /// Name of the controller to be scaffolded.
+    /// Unqualified C# controller name without formatting characters, optionally followed by .cs. Directory paths are not supported.
     /// </summary>
     public string? ControllerName { get; set; }
     /// <summary>
@@ -79,7 +81,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
     /// <returns>Task indicating the completion of the operation.</returns>
     public override async Task<bool> ExecuteAsync(ScaffolderContext context, CancellationToken cancellationToken = default)
     {
-        var efControllerSettings = ValidateEfControllerSettings();
+        var efControllerSettings = ValidateEfControllerSettings(context.GetOptionResult<bool>(AspNetConstants.CliOptions.ViewsOption));
         var codeModifierProperties = new Dictionary<string, string>();
         if (efControllerSettings is null)
         {
@@ -131,8 +133,9 @@ internal class ValidateEfControllerStep : ScaffoldStep
     /// <summary>
     /// Validates the EF Controller settings provided by the user.
     /// </summary>
+    /// <param name="addViews">Whether controller-specific view folders will be generated.</param>
     /// <returns>Validated EF Controller settings.</returns>
-    private EfControllerSettings? ValidateEfControllerSettings()
+    internal EfControllerSettings? ValidateEfControllerSettings(bool addViews)
     {
         if (string.IsNullOrEmpty(Project) || !_fileSystem.FileExists(Project))
         {
@@ -151,10 +154,34 @@ internal class ValidateEfControllerStep : ScaffoldStep
             _logger.LogError($"Missing/Invalid {AspNetConstants.CliOptions.ControllerNameOption} option.");
             return null;
         }
-        else
+        string controllerName = ControllerName.EndsWith(AspNetConstants.CSharpExtension, StringComparison.OrdinalIgnoreCase)
+            ? ControllerName[..^AspNetConstants.CSharpExtension.Length]
+            : ControllerName;
+        var controllerIdentifier = SyntaxFactory.ParseToken(controllerName);
+        string identifierText = controllerName.StartsWith('@') ? controllerName[1..] : controllerName;
+        if (controllerIdentifier.RawKind != (int)SyntaxKind.IdentifierToken ||
+            controllerIdentifier.ContainsDiagnostics ||
+            !string.Equals(controllerIdentifier.Text, controllerName, StringComparison.Ordinal) ||
+            !string.Equals(controllerIdentifier.ValueText, identifierText, StringComparison.Ordinal) ||
+            IsReservedFileName(controllerName))
         {
-            ControllerName = Path.GetFileNameWithoutExtension(ControllerName);
+            _logger.LogError($"Invalid {AspNetConstants.CliOptions.ControllerNameOption} option. " +
+                "Specify a non-reserved, unqualified C# identifier without formatting characters, optionally followed by '.cs'.");
+            return null;
         }
+
+        if (addViews)
+        {
+            string viewFolderName = ViewHelper.GetControllerFolderName(controllerName);
+            if (string.IsNullOrEmpty(viewFolderName) || IsReservedFileName(viewFolderName))
+            {
+                _logger.LogError($"Invalid {AspNetConstants.CliOptions.ControllerNameOption} option. " +
+                    "Specify a controller name with a nonempty, non-reserved view folder name when generating views.");
+                return null;
+            }
+        }
+
+        ControllerName = controllerName;
 
         if (string.IsNullOrEmpty(ControllerType))
         {
@@ -202,6 +229,15 @@ internal class ValidateEfControllerStep : ScaffoldStep
         };
     }
 
+    private static bool IsReservedFileName(string name)
+    {
+        string upperName = name.ToUpperInvariant();
+        return upperName is "CON" or "PRN" or "AUX" or "NUL" ||
+            (upperName.Length == 4 &&
+             (upperName.StartsWith("COM", StringComparison.Ordinal) || upperName.StartsWith("LPT", StringComparison.Ordinal)) &&
+             (upperName[3] is >= '1' and <= '9' or '\u00b9' or '\u00b2' or '\u00b3'));
+    }
+
     /// <summary>
     /// Initializes and returns the EfControllerModel for scaffolding.
     /// </summary>
@@ -229,7 +265,7 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
         else
         {
-            modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol);
+            modelInfo = ClassAnalyzers.GetModelClassInfo(modelClassSymbol, Microsoft.CodeAnalysis.SymbolDisplayFormat.FullyQualifiedFormat);
         }
 
         var validateModelInfoResult = ClassAnalyzers.ValidateModelForCrudScaffolders(modelInfo, _logger);
@@ -242,17 +278,47 @@ internal class ValidateEfControllerStep : ScaffoldStep
         //find DbContext info or create properties for a new one.
         var dbContextClassName = settings.DataContext;
         DbContextInfo dbContextInfo = new();
+        string? pendingGlobalTypeName = null;
 
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
             var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
             dbContextInfo = ClassAnalyzers.GetDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider, modelInfo);
             dbContextInfo.EfScenario = true;
+            if (dbContextClassSymbol is null && string.IsNullOrEmpty(dbContextInfo.DbContextNamespace))
+            {
+                pendingGlobalTypeName = SyntaxFactory.ParseToken(dbContextClassName).ValueText;
+            }
+        }
+
+        var projectService = new MSBuildProjectService(settings.Project);
+        if (!projectService.TryGetEvaluatedProperties(["RootNamespace"], out var properties, out var error))
+        {
+            _logger.LogError("Unable to determine the controller namespace for '{Project}': {Error}", settings.Project, error);
+            return null;
+        }
+
+        string rootNamespace = properties["RootNamespace"];
+        string originalNamespace = GetControllerNamespace(rootNamespace);
+        var documents = await projectInfo.CodeService.GetAllDocumentsAsync();
+        var compilation = documents.Count > 0 ? await documents[0].Project.GetCompilationAsync() : null;
+        if (compilation is null)
+        {
+            _logger.LogError("Unable to check controller namespace conflicts for '{Project}'.", settings.Project);
+            return null;
+        }
+
+        string controllerNamespace = GetNonConflictingControllerNamespace(originalNamespace, compilation.Assembly.GlobalNamespace, pendingGlobalTypeName);
+        if (controllerNamespace != originalNamespace)
+        {
+            _logger.LogWarning("Controller namespace '{OriginalNamespace}' conflicts with an existing or generated type. Using '{ControllerNamespace}'.",
+                originalNamespace, controllerNamespace);
         }
 
         EfControllerModel scaffoldingModel = new()
         {
             ControllerName = settings.ControllerName,
+            ControllerNamespace = controllerNamespace,
             ControllerType = settings.ControllerType,
             ProjectInfo = projectInfo,
             ModelInfo = modelInfo,
@@ -269,5 +335,64 @@ internal class ValidateEfControllerStep : ScaffoldStep
         }
 
         return scaffoldingModel;
+    }
+
+    internal static string GetNonConflictingControllerNamespace(
+        string controllerNamespace, INamespaceSymbol globalNamespace, string? pendingGlobalTypeName = null)
+    {
+        var segments = controllerNamespace.Split('.');
+        INamespaceSymbol? currentNamespace = globalNamespace;
+        for (int i = 0; i < segments.Length && currentNamespace is not null; i++)
+        {
+            string name = SyntaxFactory.ParseToken(segments[i]).ValueText;
+            while (currentNamespace.GetTypeMembers(name).Length > 0 || (i == 0 && name == pendingGlobalTypeName))
+            {
+                name = "_" + name;
+                segments[i] = name;
+            }
+
+            currentNamespace = currentNamespace.GetNamespaceMembers().FirstOrDefault(symbol => symbol.Name == name);
+        }
+
+        return string.Join(".", segments);
+    }
+
+    internal static string GetControllerNamespace(string rootNamespace)
+    {
+        if (string.IsNullOrEmpty(rootNamespace))
+        {
+            return "Controllers";
+        }
+
+        var segments = rootNamespace.Split('.', StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < segments.Length; i++)
+        {
+            var token = SyntaxFactory.ParseToken(segments[i]);
+            if (token.RawKind == (int)SyntaxKind.IdentifierToken && !token.ContainsDiagnostics && token.Text == segments[i])
+            {
+                continue;
+            }
+
+            var name = new System.Text.StringBuilder();
+            foreach (char character in segments[i])
+            {
+                name.Append(SyntaxFacts.IsIdentifierPartCharacter(character) ? character : '_');
+            }
+
+            if (name.Length == 0 || !SyntaxFacts.IsIdentifierStartCharacter(name[0]))
+            {
+                name.Insert(0, '_');
+            }
+
+            string identifier = name.ToString();
+            if (SyntaxFacts.GetKeywordKind(identifier) != SyntaxKind.None)
+            {
+                identifier = "@" + identifier;
+            }
+
+            segments[i] = identifier;
+        }
+
+        return $"{(segments.Length == 0 ? "_" : string.Join(".", segments))}.Controllers";
     }
 }

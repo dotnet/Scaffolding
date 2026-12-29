@@ -6,13 +6,25 @@ using Microsoft.DotNet.Scaffolding.Core.Builder;
 using Microsoft.DotNet.Scaffolding.Core.Hosting;
 using Microsoft.DotNet.Scaffolding.Core.Steps;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
+using Microsoft.DotNet.Scaffolding.Roslyn.Services;
 using Microsoft.DotNet.Scaffolding.TextTemplating;
 using Microsoft.DotNet.Tools.Scaffold.Aspire;
 using Microsoft.DotNet.Tools.Scaffold.AspNet;
 using Microsoft.DotNet.Tools.Scaffold.Command;
 using Microsoft.DotNet.Tools.Scaffold.Interactive.AppBuilder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Spectre.Console;
+
+// The tool doesn't ship MSBuild or NuGet.Frameworks; register the SDK's copies before anything loads them.
+try
+{
+    new MsBuildInitializer(NullLogger.Instance).Initialize();
+}
+catch (InvalidOperationException)
+{
+    // No usable SDK was found. Commands that need MSBuild retry registration and report the error themselves.
+}
 
 // Handle --full-help option before building the runner
 // This allows users to invoke: dotnet scaffold --full-help

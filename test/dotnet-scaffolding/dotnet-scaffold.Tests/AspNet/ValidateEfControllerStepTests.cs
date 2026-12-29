@@ -3,6 +3,8 @@
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Core.Builder;
 using Microsoft.DotNet.Scaffolding.Core.Scaffolders;
 using Microsoft.DotNet.Scaffolding.Internal.Services;
@@ -17,6 +19,34 @@ namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet;
 
 public class ValidateEfControllerStepTests
 {
+    [Theory]
+    [InlineData("public struct Product { }", "Product.Controllers", "_Product.Controllers")]
+    [InlineData("public enum Product { One }", "Product.Controllers", "_Product.Controllers")]
+    [InlineData("public interface Product { }", "Product.Controllers", "_Product.Controllers")]
+    [InlineData("public delegate void Product();", "Product.Controllers", "_Product.Controllers")]
+    [InlineData("public record Product;", "Product.Controllers", "_Product.Controllers")]
+    [InlineData("namespace Store { public class Controllers { } }", "Store.Controllers", "Store._Controllers")]
+    [InlineData("namespace Store { public class Controllers { } public struct _Controllers { } }",
+        "Store.Controllers", "Store.__Controllers")]
+    [InlineData("namespace Store { public class Other { } }", "Store.Controllers", "Store.Controllers")]
+    public void ControllerNamespace_AvoidsTypeConflictsAtEverySegment(string source, string requested, string expected)
+    {
+        var compilation = CSharpCompilation.Create("NamespaceConflicts", new[] { CSharpSyntaxTree.ParseText(source) });
+        Assert.Equal(expected, ValidateEfControllerStep.GetNonConflictingControllerNamespace(
+            requested, compilation.Assembly.GlobalNamespace));
+    }
+
+    [Theory]
+    [InlineData("Store-Web", "Store_Web.Controllers")]
+    [InlineData("Store.123Web.class", "Store._123Web.@class.Controllers")]
+    [InlineData("Store.@class", "Store.@class.Controllers")]
+    [InlineData("...", "_.Controllers")]
+    [InlineData("", "Controllers")]
+    public void ControllerNamespace_NormalizesInvalidSegments(string rootNamespace, string expected)
+    {
+        Assert.Equal(expected, ValidateEfControllerStep.GetControllerNamespace(rootNamespace));
+    }
+
     [Theory]
     [InlineData("..")]
     [InlineData(".")]
@@ -103,6 +133,31 @@ public class ValidateEfControllerStepTests
         Assert.NotNull(validate);
         Assert.NotNull(validate.Invoke(step, new object[] { true }));
         Assert.Equal(controllerName, step.ControllerName);
+    }
+
+    [Theory]
+    [InlineData("Store.Controllers", "Store", "_Store.Controllers")]
+    [InlineData("Store.Controllers", "_Store", "Store.Controllers")]
+    [InlineData("Other.Store.Controllers", "Store", "Other.Store.Controllers")]
+    public void ControllerNamespace_AccountsForPendingGlobalContext(string requested, string contextName, string expected)
+    {
+        var compilation = CSharpCompilation.Create("PendingContext");
+        Assert.Equal(expected, ValidateEfControllerStep.GetNonConflictingControllerNamespace(
+            requested, compilation.Assembly.GlobalNamespace, contextName));
+    }
+
+    [Theory]
+    [InlineData("global::System.Guid", "global::System.Guid")]
+    [InlineData("int", "int")]
+    public void ControllerKeyType_QualifiesNonAliasTypes(string keyType, string expected)
+    {
+        var compilation = CSharpCompilation.Create("ControllerKeyType",
+            new[] { CSharpSyntaxTree.ParseText($"namespace Models {{ public class Order {{ public {keyType} Id {{ get; set; }} }} }}") },
+            new[] { MetadataReference.CreateFromFile(typeof(object).Assembly.Location) });
+        var model = Assert.IsAssignableFrom<INamedTypeSymbol>(compilation.GetTypeByMetadataName("Models.Order"));
+
+        Assert.Equal(expected, Microsoft.DotNet.Tools.Scaffold.AspNet.Common.ClassAnalyzers
+            .GetModelClassInfo(model, SymbolDisplayFormat.FullyQualifiedFormat).PrimaryKeyTypeName);
     }
 
     private static ValidateEfControllerStep CreateStep(IFileSystem fileSystem, string controllerName) =>

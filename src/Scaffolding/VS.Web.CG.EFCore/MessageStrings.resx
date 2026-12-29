@@ -189,4 +189,10 @@
   <data name="TypeCastToDbContextFailed" xml:space="preserve">
     <value>Instance of type {0} could not be cast to DbContext</value>
   </data>
+  <data name="EmbeddedResourceBuildOutputMissing" xml:space="preserve">
+    <value>The build output assembly '{0}' is required to load embedded resources. Rebuild the project and run scaffolding again.</value>
+  </data>
+  <data name="EmbeddedResourceBuildOutputPathMissing" xml:space="preserve">
+    <value>Scaffolding did not receive the build output assembly path for '{0}'. The assembly is required to load embedded resources. Rebuild the project and run scaffolding again.</value>
+  </data>
 </root>

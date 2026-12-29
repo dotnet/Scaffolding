@@ -223,6 +223,15 @@ namespace Microsoft.DotNet.Scaffolding.Shared {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The project assets file &apos;{0}&apos; is invalid. Run &apos;dotnet restore&apos; and try again..
+        /// </summary>
+        internal static string InvalidProjectAssetsFile {
+            get {
+                return ResourceManager.GetString("InvalidProjectAssetsFile", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to ProjectInformation Response received is not valid..
         /// </summary>
         internal static string InvalidProjectInformationMessage {
@@ -241,6 +250,24 @@ namespace Microsoft.DotNet.Scaffolding.Shared {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to The project assets file &apos;{0}&apos; was not found. Run &apos;dotnet restore&apos; and try again..
+        /// </summary>
+        internal static string ProjectAssetsFileNotFound {
+            get {
+                return ResourceManager.GetString("ProjectAssetsFileNotFound", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The project assets file &apos;{0}&apos; does not contain a target for &apos;{1}&apos;. Run &apos;dotnet restore&apos; for this target framework and try again..
+        /// </summary>
+        internal static string ProjectAssetsTargetNotFound {
+            get {
+                return ResourceManager.GetString("ProjectAssetsTargetNotFound", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to The protocol version &apos;{0}&apos; of the message is different than currently handled version &apos;{1}&apos;..
         /// </summary>
         internal static string ProtocolVersionMismatch {
@@ -255,6 +282,24 @@ namespace Microsoft.DotNet.Scaffolding.Shared {
         internal static string RemoveDirectoryMessage {
             get {
                 return ResourceManager.GetString("RemoveDirectoryMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The assembly &apos;{0}&apos; for package &apos;{1}&apos; version &apos;{2}&apos; could not be found. Run &apos;dotnet restore&apos; and try again..
+        /// </summary>
+        internal static string ScaffoldingAssemblyNotFound {
+            get {
+                return ResourceManager.GetString("ScaffoldingAssemblyNotFound", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The package &apos;{0}&apos; version &apos;{1}&apos; could not be found in the restored package folders. Run &apos;dotnet restore&apos; and try again..
+        /// </summary>
+        internal static string ScaffoldingPackageNotFound {
+            get {
+                return ResourceManager.GetString("ScaffoldingPackageNotFound", resourceCulture);
             }
         }
         

@@ -68,6 +68,7 @@ namespace Microsoft.Extensions.ProjectModel
 
             if (result.ExitCode != 0)
             {
+                errors.AddRange(output);
                 throw new InvalidOperationException(WithDiagnostics($"Failed to get Project Context for {_projectPath}."));
             }
 

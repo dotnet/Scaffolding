@@ -16,6 +16,10 @@
     <Compile Include="$(RepoRoot)src\Shared\Microsoft.DotNet.Scaffolding.Shared\ProjectModel\*.cs">
       <Link>Contracts\%(RecursiveDir)%(FileName)</Link>
     </Compile>
+    <Compile Include="$(RepoRoot)src\Shared\Microsoft.DotNet.Scaffolding.Shared\MessageStrings.Designer.cs" Link="Shared\MessageStrings.Designer.cs" />
+    <EmbeddedResource Include="$(RepoRoot)src\Shared\Microsoft.DotNet.Scaffolding.Shared\MessageStrings.resx"
+                      Link="Shared\MessageStrings.resx"
+                      LogicalName="Microsoft.DotNet.Scaffolding.Shared.MessageStrings.resources" />
   </ItemGroup>
 
   <!-- TFM-specific Microsoft.Build versions: net8.0 uses 17.8.x, net9.0 uses 17.12.x, net10/11 use 18.x -->

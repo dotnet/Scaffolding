@@ -105,6 +105,7 @@ public class BlazorIdentityScaffolderBuilderExtensionsTests
         if (azurePackage is not null)
         {
             Assert.True(azurePackage.IsVersionRequired);
+            Assert.Equal("Microsoft.Data.SqlClient", azurePackage.MajorVersionAnchorPackage);
             Assert.True(azurePackage.UseLatestVersion);
         }
     }

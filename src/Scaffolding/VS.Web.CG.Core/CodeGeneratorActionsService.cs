@@ -6,12 +6,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 // ConsoleLogger
 using Microsoft.DotNet.Scaffolding.Shared;
-using Microsoft.VisualStudio.Web.CodeGeneration.Core;
 using Microsoft.VisualStudio.Web.CodeGeneration.Templating;
+using MessageStrings = Microsoft.VisualStudio.Web.CodeGeneration.Core.MessageStrings;
 
 
 namespace Microsoft.VisualStudio.Web.CodeGeneration
@@ -62,32 +63,9 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             }
 
             ExceptionUtilities.ValidateStringArgument(outputPath, "outputPath");
-            ExceptionUtilities.ValidateStringArgument(templateName, "templateName");
+            var output = await ExecuteTemplate(templateName, templateFolders, templateModel);
 
-            var templatePath = _filesLocator.GetFilePath(templateName, templateFolders);
-            if (string.IsNullOrEmpty(templatePath))
-            {
-                throw new InvalidOperationException(string.Format(
-                    MessageStrings.TemplateFileNotFound,
-                    templateName,
-                    string.Join(";", templateFolders)));
-            }
-
-            Debug.Assert(_fileSystem.FileExists(templatePath));
-            _logger.LogMessage($"Rendering template {templatePath}\n", LogMessageLevel.Trace);
-            var templateContent = _fileSystem.ReadAllText(templatePath);
-
-            var templateResult = await _templatingService.RunTemplateAsync(templateContent, templateModel);
-
-            if (templateResult.ProcessingException != null)
-            {
-                throw new InvalidOperationException(string.Format(
-                    MessageStrings.TemplateProcessingError,
-                    templatePath,
-                    templateResult.ProcessingException.Message));
-            }
-
-            using (var sourceStream = new MemoryStream(Encoding.UTF8.GetBytes(templateResult.GeneratedText)))
+            using (var sourceStream = new MemoryStream(Encoding.UTF8.GetBytes(output)))
             {
                 await AddFileHelper(outputPath, sourceStream);
             }
@@ -104,16 +82,7 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
 
             ExceptionUtilities.ValidateStringArgument(templateName, "templateName");
 
-            var templatePath = _filesLocator.GetFilePath(templateName, templateFolders);
-            if (string.IsNullOrEmpty(templatePath))
-            {
-                throw new InvalidOperationException(string.Format(
-                    MessageStrings.TemplateFileNotFound,
-                    templateName,
-                    string.Join(";", templateFolders)));
-            }
-
-            Debug.Assert(_fileSystem.FileExists(templatePath));
+            var templatePath = ResolveTemplatePath(templateName, templateFolders);
             _logger.LogMessage($"Rendering template {templatePath}\n", LogMessageLevel.Trace);
             var templateContent = _fileSystem.ReadAllText(templatePath);
 
@@ -128,6 +97,35 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration
             }
 
             return templateResult.GeneratedText;
+        }
+
+        internal void ValidateTemplate(string templateName, IEnumerable<string> templateFolders)
+        {
+            var templatePath = ResolveTemplatePath(templateName, templateFolders);
+            if (_templatingService is RazorTemplating razor)
+            {
+                var result = razor.CompileTemplate(_fileSystem.ReadAllText(templatePath));
+                if (result.Messages.Any())
+                {
+                    var error = new TemplateProcessingException(result.Messages, result.GeneratedCode);
+                    throw new InvalidOperationException(string.Format(MessageStrings.TemplateProcessingError, templatePath, error.Message), error);
+                }
+            }
+        }
+
+        private string ResolveTemplatePath(string templateName, IEnumerable<string> templateFolders)
+        {
+            var templatePath = _filesLocator.GetFilePath(templateName, templateFolders);
+            if (string.IsNullOrEmpty(templatePath))
+            {
+                throw new InvalidOperationException(string.Format(
+                    MessageStrings.TemplateFileNotFound,
+                    templateName,
+                    string.Join(";", templateFolders)));
+            }
+
+            Debug.Assert(_fileSystem.FileExists(templatePath));
+            return templatePath;
         }
 
         private async Task AddFileHelper(string outputPath, Stream sourceStream)

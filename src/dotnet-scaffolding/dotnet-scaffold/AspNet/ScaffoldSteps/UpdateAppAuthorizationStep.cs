@@ -74,8 +74,9 @@
                     return false;
                 }
 
-                // Build the Azure CLI command with all parameters
-                var command = $"ad app update --id {ClientId} --enable-id-token-issuance true";
+                // Build the Azure CLI command with all parameters.
+                // Sign-in uses the authorization code flow with PKCE, so implicit grant issuance is disabled.
+                var command = BuildBaseUpdateCommand(ClientId);
 
                 // Add Web redirect URIs if provided
                 if (WebRedirectUris != null && WebRedirectUris.Length > 0)
@@ -108,7 +109,7 @@
                     _logger.LogWarning("Azure CLI warning while updating app registration: {Warning}", stdErr);
                 }
 
-                _logger.LogInformation($"Updated App registration with ID token configuration and redirect URIs");
+                _logger.LogInformation("Updated app registration for the authorization code flow: disabled implicit ID token and access token issuance and configured redirect URIs.");
 
                 return true;
             }
@@ -122,14 +123,27 @@
                 return (result.ExitCode, result.StdErr);
             }
 
+            /// <summary>
+            /// Builds the Azure CLI command that configures the app registration for the authorization code flow.
+            /// Implicit grant issuance is disabled for both ID tokens and access tokens; the ASP.NET Core
+            /// OpenID Connect handler redeems the authorization code using PKCE and the confidential client credential.
+            /// </summary>
+            internal static string BuildBaseUpdateCommand(string clientId)
+                => $"ad app update --id {clientId} --enable-id-token-issuance false --enable-access-token-issuance false";
+
             private bool TryMergeExistingWebRedirectUris(AzCliRunner? runner)
             {
                 var command = $"ad app show --id {ClientId} --query web.redirectUris --output json";
                 AzCliResult result = RunAzCli(runner, command);
-                if (result.ExitCode != 0 || !string.IsNullOrEmpty(result.StdErr))
+                if (result.ExitCode != 0)
                 {
                     _logger.LogError("Failed to read existing app registration redirect URIs: {Error}", result.StdErr);
                     return false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(result.StdErr))
+                {
+                    _logger.LogWarning("Azure CLI warning while reading existing app registration redirect URIs: {Warning}", result.StdErr);
                 }
 
                 if (string.IsNullOrWhiteSpace(result.StdOut))

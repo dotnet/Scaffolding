@@ -24,6 +24,16 @@ internal sealed record Package(string Name, bool IsVersionRequired = false)
     /// bundles such as SQLitePCLRaw).
     /// </summary>
     public bool UseLatestVersion { get; init; }
+
+    /// <summary>
+    /// Gets the ID of a package, resolved (directly or transitively) in the target project, whose major
+    /// version this package must match. When set, the package resolves to the latest version that shares the
+    /// anchor's resolved major version, even when prerelease packages are requested. Use this for companion
+    /// packages versioned in lockstep with a dependency brought in by another package (for example
+    /// Microsoft.Data.SqlClient.Extensions.Azure must match the Microsoft.Data.SqlClient major version that
+    /// EF Core SQL Server depends on). If the anchor cannot be resolved, normal version resolution applies.
+    /// </summary>
+    public string? MajorVersionAnchorPackage { get; init; }
 }
 
 internal static class PackageExtensions

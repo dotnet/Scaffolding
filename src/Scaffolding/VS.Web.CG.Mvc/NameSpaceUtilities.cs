@@ -3,6 +3,7 @@
 
 using System;
 using System.IO;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
 {
@@ -24,7 +25,7 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 result = "_" + result;
             }
-            return result;
+            return SyntaxFacts.GetKeywordKind(result) != SyntaxKind.None ? "_" + result : result;
         }
 
         /// <summary>

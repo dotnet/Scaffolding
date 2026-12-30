@@ -40,11 +40,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
            IModelTypesLocator modelTypesLocator,
            ILogger logger,
            string areaName,
-           bool useDbFactory = false)
+           bool useDbFactory = false,
+           string rootNamespace = null)
         {
             ModelType model = ValidationUtil.ValidateType(modelClass, "model", modelTypesLocator);
             return await GetEFMetadata(model, dbContextClass, dbProviderString, entityFrameworkService,
-                modelTypesLocator, logger, areaName, useDbFactory);
+                modelTypesLocator, logger, areaName, useDbFactory, rootNamespace);
         }
 
         internal static async Task<ModelTypeAndContextModel> GetEFMetadata(
@@ -55,7 +56,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             IModelTypesLocator modelTypesLocator,
             ILogger logger,
             string areaName,
-            bool useDbFactory = false)
+            bool useDbFactory = false,
+            string rootNamespace = null)
         {
             // Validation successful
             Contract.Assert(model != null, MessageStrings.ValidationSuccessfull_modelUnset);
@@ -73,6 +75,17 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             {
                 dataContext = ValidationUtil.ValidateType(dbContextClass, "dataContext", modelTypesLocator, throwWhenNotFound: false);
                 dbContextFullName = dataContext != null ? dataContext.FullName : dbContextClass;
+                if (dataContext == null && rootNamespace != null && !dbContextClass.Contains('.'))
+                {
+                    var contextNamespace = NameSpaceUtilities.GetSafeNamespaceFromPath("Data", rootNamespace);
+                    var defaultContextNamespace = contextNamespace;
+                    var suffix = 1;
+                    while (modelTypesLocator.GetType(contextNamespace).Any())
+                    {
+                        contextNamespace = defaultContextNamespace + suffix++;
+                    }
+                    dbContextFullName = $"{contextNamespace}.{dbContextClass}";
+                }
                 dbProvider = dataContext == null ? ValidateDatabaseProvider(dbProviderString, logger) : DbProvider.Existing;
 
                 modelMetadata = await entityFrameworkService.GetModelMetadata(
@@ -97,7 +110,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
             IEntityFrameworkService entityFrameworkService,
             IModelTypesLocator modelTypesLocator,
             ILogger logger,
-            string areaName)
+            string areaName,
+            string rootNamespace = null)
         {
             return await ValidateModelAndGetEFMetadata(
                 commandLineModel.ModelClass,
@@ -106,7 +120,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 entityFrameworkService,
                 modelTypesLocator,
                 logger,
-                areaName);
+                areaName,
+                rootNamespace: rootNamespace);
         }
 
         internal static async Task<ModelTypeAndContextModel> GetModelEFMetadataBlazorAsync(

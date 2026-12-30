@@ -155,6 +155,85 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Test
             Assert.Equal(dataContextType.FullName, result.DbContextFullName);
         }
 
+        [Theory]
+        [InlineData("RazorPagesMovie", "RazorPagesMovieContext", "RazorPagesMovie.Data.RazorPagesMovieContext")]
+        [InlineData("Custom.Root", "RazorPagesMovieContext", "Custom.Root.Data.RazorPagesMovieContext")]
+        [InlineData("Acme.class", "RazorPagesMovieContext", "Acme._class.Data.RazorPagesMovieContext")]
+        [InlineData("class.namespace", "RazorPagesMovieContext", "_class._namespace.Data.RazorPagesMovieContext")]
+        [InlineData("Acme.record", "RazorPagesMovieContext", "Acme.record.Data.RazorPagesMovieContext")]
+        [InlineData("", "RazorPagesMovieContext", "Data.RazorPagesMovieContext")]
+        [InlineData("RazorPagesMovie", "CustomNamespace.RazorPagesMovieContext", "CustomNamespace.RazorPagesMovieContext")]
+        [InlineData("Acme.class", "CustomNamespace.RazorPagesMovieContext", "CustomNamespace.RazorPagesMovieContext")]
+        [InlineData(null, "RazorPagesMovieContext", "RazorPagesMovieContext")]
+        public async Task ValidateModelAndGetEFMetadata_ResolvesNewContextName(
+            string rootNamespace, string contextName, string expectedFullName)
+        {
+            var modelType = new ModelType
+            {
+                Name = "Movie",
+                FullName = "Other.Models.Movie",
+                Namespace = "Other.Models"
+            };
+            modelTypesLocator.Setup(m => m.GetType("Movie")).Returns(new[] { modelType });
+            modelTypesLocator.Setup(m => m.GetType(contextName)).Returns(Array.Empty<ModelType>());
+            var processingResult = new ContextProcessingResult
+            {
+                ContextProcessingStatus = ContextProcessingStatus.ContextAdded
+            };
+            efService.Setup(e => e.GetModelMetadata(expectedFullName, modelType, string.Empty, DbProvider.SQLite, false))
+                .Returns(Task.FromResult(processingResult));
+            var commandLineModel = new TestCommandLineModel
+            {
+                ModelClass = "Movie",
+                DataContextClass = contextName,
+                DatabaseProviderString = "sqlite",
+                RelativeFolderPath = "Pages/Movies"
+            };
+
+            var result = await ModelMetadataUtilities.ValidateModelAndGetEFMetadata(
+                commandLineModel, efService.Object, modelTypesLocator.Object, logger.Object,
+                string.Empty, rootNamespace);
+
+            Assert.Equal(expectedFullName, result.DbContextFullName);
+            Assert.Same(processingResult, result.ContextProcessingResult);
+            efService.Verify(e => e.GetModelMetadata(expectedFullName, modelType, string.Empty, DbProvider.SQLite, false), Times.Once);
+            efService.VerifyNoOtherCalls();
+        }
+
+        [Theory]
+        [InlineData("RazorPagesMovieContext", "Existing.Data.RazorPagesMovieContext")]
+        [InlineData("Existing.Data.RazorPagesMovieContext", "Existing.Data.RazorPagesMovieContext")]
+        [InlineData("RazorPagesMovieContext", "RazorPagesMovieContext")]
+        public async Task ValidateModelAndGetEFMetadata_PreservesExistingContextName(
+            string contextName, string existingFullName)
+        {
+            var modelType = new ModelType { Name = "Movie", FullName = "Other.Models.Movie" };
+            var contextType = new ModelType { Name = "RazorPagesMovieContext", FullName = existingFullName };
+            modelTypesLocator.Setup(m => m.GetType("Movie")).Returns(new[] { modelType });
+            modelTypesLocator.Setup(m => m.GetType(contextName)).Returns(new[] { contextType });
+            var processingResult = new ContextProcessingResult
+            {
+                ContextProcessingStatus = ContextProcessingStatus.ContextAvailable
+            };
+            efService.Setup(e => e.GetModelMetadata(existingFullName, modelType, string.Empty, DbProvider.Existing, false))
+                .Returns(Task.FromResult(processingResult));
+            var commandLineModel = new TestCommandLineModel
+            {
+                ModelClass = "Movie",
+                DataContextClass = contextName
+            };
+
+            var result = await ModelMetadataUtilities.ValidateModelAndGetEFMetadata(
+                commandLineModel, efService.Object, modelTypesLocator.Object, logger.Object,
+                string.Empty, rootNamespace: "Different.Project");
+
+            Assert.Equal(existingFullName, result.DbContextFullName);
+            Assert.Same(processingResult, result.ContextProcessingResult);
+            Assert.Equal(DbProvider.Existing, result.DatabaseProvider);
+            efService.Verify(e => e.GetModelMetadata(existingFullName, modelType, string.Empty, DbProvider.Existing, false), Times.Once);
+            efService.VerifyNoOtherCalls();
+        }
+
         [Fact]
         public async Task TestGetModelEFMetadataMinimalAsync()
         {

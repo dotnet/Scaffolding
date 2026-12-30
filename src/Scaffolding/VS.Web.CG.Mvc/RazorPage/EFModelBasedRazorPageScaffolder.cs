@@ -90,7 +90,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Razor
                 _entityFrameworkService,
                 _modelTypesLocator,
                 _logger,
-                string.Empty);
+                string.Empty,
+                _projectContext.RootNamespace);
 
             TemplateModel = GetRazorPageWithContextTemplateModel(razorGeneratorModel, modelTypeAndContextModel);
 
@@ -150,7 +151,8 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc.Razor
                 _entityFrameworkService,
                 _modelTypesLocator,
                 _logger,
-                string.Empty);
+                string.Empty,
+                _projectContext.RootNamespace);
 
             TemplateModel = GetRazorPageWithContextTemplateModel(razorPageGeneratorModel, modelTypeAndContextModel);
 

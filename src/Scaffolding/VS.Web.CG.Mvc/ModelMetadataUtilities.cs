@@ -5,7 +5,6 @@ using System;
 using System.Diagnostics.Contracts;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.DotNet.Scaffolding.Shared;
 using Microsoft.DotNet.Scaffolding.Shared.Project;
 using Microsoft.VisualStudio.Web.CodeGeneration.EntityFrameworkCore;
@@ -79,8 +78,12 @@ namespace Microsoft.VisualStudio.Web.CodeGenerators.Mvc
                 if (dataContext == null && rootNamespace != null && !dbContextClass.Contains('.'))
                 {
                     var contextNamespace = NameSpaceUtilities.GetSafeNamespaceFromPath("Data", rootNamespace);
-                    contextNamespace = string.Join(".", contextNamespace.Split('.')
-                        .Select(segment => SyntaxFacts.GetKeywordKind(segment) != SyntaxKind.None ? "_" + segment : segment));
+                    var defaultContextNamespace = contextNamespace;
+                    var suffix = 1;
+                    while (modelTypesLocator.GetType(contextNamespace).Any())
+                    {
+                        contextNamespace = defaultContextNamespace + suffix++;
+                    }
                     dbContextFullName = $"{contextNamespace}.{dbContextClass}";
                 }
                 dbProvider = dataContext == null ? ValidateDatabaseProvider(dbProviderString, logger) : DbProvider.Existing;

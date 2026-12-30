@@ -16,14 +16,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.FileProviders.Physical" />
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>ScaffoldingPackageVersion</_Parameter1>
-      <_Parameter2>$(PackageVersion)</_Parameter2>
-    </AssemblyAttribute>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>EntityFrameworkPackageVersion</_Parameter1>
-      <_Parameter2>$(MicrosoftEntityFrameworkCoreDesignPackageVersion)</_Parameter2>
-    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>

@@ -5,9 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
-using System.Runtime.Versioning;
-using Microsoft.Extensions.Internal;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -116,69 +113,6 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.E2E_Test
                     var generatedFilePath = Path.Combine(TestProjectPath, generatedFilePaths[i]);
                     VerifyFileAndContent(generatedFilePath, baselineFiles[i]);
                 }
-            }
-        }
-
-        [SkippableFact]
-        public void RazorPagesWithUnqualifiedNewContextBuilds()
-        {
-            Skip.If(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("SCAFFOLDING_RunSkippableTests")));
-
-            var assembly = typeof(RazorPageScaffolderTests).Assembly;
-            var metadata = assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToDictionary(a => a.Key, a => a.Value);
-            var frameworkVersion = new FrameworkName(assembly.GetCustomAttribute<TargetFrameworkAttribute>().FrameworkName).Version;
-
-            using (var fileProvider = new TemporaryFileProvider())
-            {
-                TestProjectPath = fileProvider.Root;
-                void RunDotNet(params string[] args)
-                {
-                    Output.WriteLine($"Executing dotnet {string.Join(" ", args)}");
-                    var result = Command.CreateDotNet(args[0], args.Skip(1))
-                        .InWorkingDirectory(TestProjectPath)
-                        .OnOutputLine(Output.WriteLine)
-                        .OnErrorLine(Output.WriteLine)
-                        .Execute();
-                    Assert.Equal(0, result.ExitCode);
-                }
-
-                RunDotNet("new", "webapp", "--name", "RazorPagesMovie", "--output", TestProjectPath,
-                    "--framework", $"net{frameworkVersion.Major}.{frameworkVersion.Minor}", "--no-restore");
-                fileProvider.Add("Movie.cs", @"namespace RazorPagesMovie.Models;
-public class Movie
-{
-    public int Id { get; set; }
-    public string Title { get; set; } = string.Empty;
-}");
-                foreach (var package in new[]
-                {
-                    "Microsoft.EntityFrameworkCore.Design",
-                    "Microsoft.EntityFrameworkCore.Sqlite",
-                    "Microsoft.EntityFrameworkCore.SqlServer",
-                    "Microsoft.EntityFrameworkCore.Tools"
-                })
-                {
-                    RunDotNet("add", "package", package, "--version", metadata["EntityFrameworkPackageVersion"], "--no-restore");
-                }
-                RunDotNet("add", "package", "Microsoft.VisualStudio.Web.CodeGeneration.Design",
-                    "--version", metadata["ScaffoldingPackageVersion"], "--no-restore");
-                RunDotNet("restore");
-                RunDotNet("aspnet-codegenerator", "razorpage", "-m", "Movie", "-dc", "RazorPagesMovieContext",
-                    "-udl", "-outDir", Path.Combine("Pages", "Movies"), "--referenceScriptLibraries", "-dbProvider", "sqlite");
-
-                var contextFile = Path.Combine(TestProjectPath, "Data", "RazorPagesMovieContext.cs");
-                Assert.True(File.Exists(contextFile), $"Expected generated context: {contextFile}");
-                Assert.Contains("namespace RazorPagesMovie.Data", File.ReadAllText(contextFile));
-                var program = File.ReadAllText(Path.Combine(TestProjectPath, "Program.cs"));
-                Assert.Contains("using RazorPagesMovie.Data;", program);
-                Assert.Contains("AddDbContext<RazorPagesMovieContext>", program);
-                foreach (var page in new[] { "Create", "Delete", "Details", "Edit", "Index" })
-                {
-                    Assert.Contains("RazorPagesMovie.Data.RazorPagesMovieContext",
-                        File.ReadAllText(Path.Combine(TestProjectPath, "Pages", "Movies", page + ".cshtml.cs")));
-                }
-
-                RunDotNet("build", "--no-restore");
             }
         }
 

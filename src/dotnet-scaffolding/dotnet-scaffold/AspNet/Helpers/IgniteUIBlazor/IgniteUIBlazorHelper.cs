@@ -320,7 +320,8 @@ internal static class IgniteUIBlazorHelper
         {
             // Swap within the active element as written rather than the bare path, so that a commented-out link to a
             // different theme is neither changed instead of the active one nor taken as the swapped link.
-            var (existing, swapped) = GetThemeSwap(hostPageContent, linkElement.Index, linkElement.Length, linkElement.Index + linkedTheme.Index, linkedTheme.Length, stylesheetPath);
+            var (existing, swapped) = GetThemeSwap(hostPageContent, MarkupHelper.MaskComments(hostPagePath, hostPageContent),
+                linkElement.Index, linkElement.Length, linkElement.Index + linkedTheme.Index, linkedTheme.Length, stylesheetPath);
             properties["$(IgniteUIExistingThemeLink)"] = existing;
             properties["$(IgniteUISwappedThemeLink)"] = swapped;
             return ([hostPageOption, SwapThemeRecipeOption], properties);
@@ -344,20 +345,21 @@ internal static class IgniteUIBlazorHelper
     /// <summary>
     /// Returns the host page text that the swap recipe replaces and its replacement: the active theme &lt;link&gt; with
     /// the requested stylesheet path. The recipe skips a change whose replacement the page already contains (ignoring
-    /// whitespace), even inside a comment, and replaces every occurrence of the replaced text. So when the page also has
-    /// the requested link (e.g. commented out) or another copy of the active one, the text is widened by whole lines
+    /// whitespace) and replaces every active occurrence of the replaced text. So when the page also has
+    /// the requested active link or another active copy of the existing one, the text is widened by whole lines
     /// around the active link until the replacement is new to the page and the replaced text occurs only there.
     /// </summary>
     /// <param name="content">The host page content.</param>
+    /// <param name="activeContent">The host page content with comments masked.</param>
     /// <param name="linkIndex">The index of the active theme &lt;link&gt; element in <paramref name="content"/>.</param>
     /// <param name="linkLength">The length of the &lt;link&gt; element.</param>
     /// <param name="stylesheetIndex">The index of the linked theme stylesheet path in <paramref name="content"/>.</param>
     /// <param name="stylesheetLength">The length of the linked theme stylesheet path.</param>
     /// <param name="stylesheetPath">The theme stylesheet path to link.</param>
     private static (string Existing, string Swapped) GetThemeSwap(
-        string content, int linkIndex, int linkLength, int stylesheetIndex, int stylesheetLength, string stylesheetPath)
+        string content, string activeContent, int linkIndex, int linkLength, int stylesheetIndex, int stylesheetLength, string stylesheetPath)
     {
-        var trimmedContent = TrimRecipeWhitespace(content);
+        var trimmedContent = TrimRecipeWhitespace(activeContent);
         var (start, end) = (linkIndex, linkIndex + linkLength);
         while (true)
         {
@@ -366,7 +368,7 @@ internal static class IgniteUIBlazorHelper
             if (swapped == existing ||
                 (start == 0 && end == content.Length) ||
                 (!trimmedContent.Contains(TrimRecipeWhitespace(swapped), StringComparison.Ordinal) &&
-                 content.IndexOf(existing, StringComparison.Ordinal) == content.LastIndexOf(existing, StringComparison.Ordinal)))
+                 activeContent.IndexOf(existing, StringComparison.Ordinal) == activeContent.LastIndexOf(existing, StringComparison.Ordinal)))
             {
                 return (existing, swapped);
             }

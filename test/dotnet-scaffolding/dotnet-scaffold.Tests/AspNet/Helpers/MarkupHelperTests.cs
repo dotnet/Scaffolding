@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-using Microsoft.DotNet.Tools.Scaffold.AspNet.Helpers;
+using Microsoft.DotNet.Scaffolding.CodeModification.Helpers;
 using Xunit;
 
 namespace Microsoft.DotNet.Tools.Scaffold.Tests.AspNet.Helpers;
@@ -19,6 +19,31 @@ public class MarkupHelperTests
 
         Assert.Equal(expected, masked);
         Assert.Equal(content.Length, masked.Length);
+    }
+
+    [Theory]
+    [InlineData("<script>const marker = '<!--';</script>")]
+    [InlineData("<SCRIPT type=\"text/javascript\">const marker = '<!--';</SCRIPT>")]
+    [InlineData("<style>p::after { content: '<!--'; }</style>")]
+    [InlineData("<textarea><!-- text --></textarea>")]
+    [InlineData("<title><!-- text --></title>")]
+    [InlineData("<div data-marker=\"<!--\"></div>")]
+    [InlineData("<div data-marker='<!--'></div>")]
+    public void MaskComments_PreservesLiteralHtmlMarkersAndStillMasksFollowingComments(string prefix)
+    {
+        var content = prefix + "<link /><!-- x -->";
+        var masked = MarkupHelper.MaskComments(content, htmlComments: true, razorComments: true);
+
+        Assert.Equal(prefix + "<link />          ", masked);
+        Assert.Equal(content.Length, masked.Length);
+    }
+
+    [Fact]
+    public void MaskComments_RazorCommentsStillApplyInsideScriptAndAttributes()
+    {
+        const string content = "<script>@* x *@</script><div title=\"@* y *@\"></div>";
+        Assert.Equal("<script>       </script><div title=\"       \"></div>",
+            MarkupHelper.MaskComments(content, htmlComments: true, razorComments: true));
     }
 
     [Theory]

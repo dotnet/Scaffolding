@@ -28,6 +28,7 @@ internal class Constants
         public const string NameOption = "--name";
         public const string RelativeFolderPathOption = "--relativeFolderPath";
         public const string OverwriteOption = "--overwrite";
+        public const string CreateInitialMigrationOption = "--create-initial-migration";
         //model with ef options
         public const string ModelCliOption = "--model";
         public const string DataContextOption = "--dataContext";

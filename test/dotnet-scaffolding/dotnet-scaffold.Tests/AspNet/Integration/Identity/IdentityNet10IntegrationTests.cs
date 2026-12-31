@@ -82,6 +82,7 @@ public class IdentityNet10IntegrationTests : IdentityIntegrationTestsBase
             "DbContext file should be created.");
         Assert.True(File.Exists(Path.Combine(_testProjectDir, "Data", "ApplicationUser.cs")),
             "ApplicationUser file should be created.");
+        Assert.Empty(Directory.GetDirectories(_testProjectDir, "Migrations", SearchOption.AllDirectories));
         var programContent = File.ReadAllText(Path.Combine(_testProjectDir, "Program.cs"));
         Assert.Contains("TestDbContext", programContent);
 
@@ -107,6 +108,89 @@ public class IdentityNet10IntegrationTests : IdentityIntegrationTestsBase
         var (postExitCode, postOutput, postError) = await RunBuildAsync(_testProjectDir);
         Assert.True(postExitCode == 0,
             $"Project should build after scaffolding.\nExit code: {postExitCode}\nOutput: {postOutput}\nError: {postError}");
+    }
+
+    [Fact]
+    public async Task Scaffold_Identity_Net10_InitialMigrationIsGeneratedOnlyForNewContext()
+    {
+        File.WriteAllText(_testProjectPath, ProjectContent);
+        File.WriteAllText(Path.Combine(_testProjectDir, "Program.cs"), ScaffoldCliHelper.GetMinimalProgramCs());
+        File.WriteAllText(Path.Combine(_testProjectDir, "appsettings.json"), "{}");
+        var manifest = await ScaffoldCliHelper.RunDotNetAsync(_testProjectDir, "new", "tool-manifest");
+        Assert.True(manifest.ExitCode == 0, $"{manifest.Output}\n{manifest.Error}");
+        var install = await ScaffoldCliHelper.RunDotNetAsync(_testProjectDir, "tool", "install", "dotnet-ef", "--version", "10.0.16");
+        Assert.True(install.ExitCode == 0, $"{install.Output}\n{install.Error}");
+
+        string[] args = [
+            "--project", _testProjectPath,
+            "--dataContext", "TestDbContext",
+            "--dbProvider", "sqlite-efcore",
+            "--create-initial-migration"
+        ];
+        var result = await ScaffoldCliHelper.RunScaffoldAsync(TargetFramework, "identity", args);
+        Assert.True(result.ExitCode == 0, $"{result.Output}\n{result.Error}");
+
+        var migrationsPath = Path.Combine(_testProjectDir, "Data", "Migrations");
+        var migration = Assert.Single(Directory.GetFiles(migrationsPath, "*_CreateIdentitySchema.cs"));
+        Assert.Contains("AspNetUsers", File.ReadAllText(migration));
+        Assert.Single(Directory.GetFiles(migrationsPath, "*_CreateIdentitySchema.Designer.cs"));
+        Assert.True(File.Exists(Path.Combine(migrationsPath, "TestDbContextModelSnapshot.cs")));
+        Assert.Empty(Directory.GetFiles(_testProjectDir, "*.db", SearchOption.AllDirectories));
+
+        var build = await RunBuildAsync(_testProjectDir);
+        Assert.True(build.ExitCode == 0,
+            $"Project should build with the generated migration files.\nOutput: {build.Output}\nError: {build.Error}");
+
+        var rerun = await ScaffoldCliHelper.RunScaffoldAsync(TargetFramework, "identity", [.. args, "--overwrite"]);
+        Assert.NotEqual(0, rerun.ExitCode);
+        Assert.Contains("'TestDbContext' already exists", rerun.Output + rerun.Error);
+        Assert.Equal(migration, Assert.Single(Directory.GetFiles(migrationsPath, "*_CreateIdentitySchema.cs")));
+    }
+
+    [Fact]
+    public async Task Scaffold_Identity_Net10_InitialMigrationRequiresAvailableEfTool()
+    {
+        File.WriteAllText(_testProjectPath, ProjectContent);
+        var programPath = Path.Combine(_testProjectDir, "Program.cs");
+        var programContent = ScaffoldCliHelper.GetMinimalProgramCs();
+        File.WriteAllText(programPath, programContent);
+        var appSettingsPath = Path.Combine(_testProjectDir, "appsettings.json");
+        File.WriteAllText(appSettingsPath, "{}");
+
+        // An unrestored local command prevents fallback to a globally installed dotnet-ef.
+        var manifestDirectory = Path.Combine(_testProjectDir, ".config");
+        Directory.CreateDirectory(manifestDirectory);
+        File.WriteAllText(Path.Combine(manifestDirectory, "dotnet-tools.json"), """
+            {
+              "version": 1,
+              "isRoot": true,
+              "tools": {
+                "dotnet-ef": {
+                  "version": "0.0.0",
+                  "commands": [ "dotnet-ef" ]
+                }
+              }
+            }
+            """);
+
+        var result = await ScaffoldCliHelper.RunScaffoldInDirectoryAsync(
+            _testProjectDir,
+            TargetFramework,
+            "identity",
+            "--project", _testProjectPath,
+            "--dataContext", "TestDbContext",
+            "--dbProvider", "sqlite-efcore",
+            "--create-initial-migration");
+
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("Unable to run 'dotnet ef'", result.Output + result.Error);
+        Assert.Contains("Install or restore dotnet-ef", result.Output + result.Error);
+        Assert.False(Directory.Exists(Path.Combine(_testProjectDir, "Data")));
+        Assert.False(Directory.Exists(Path.Combine(_testProjectDir, "Areas")));
+        Assert.Empty(Directory.GetDirectories(_testProjectDir, "Migrations", SearchOption.AllDirectories));
+        Assert.Equal(ProjectContent, File.ReadAllText(_testProjectPath));
+        Assert.Equal(programContent, File.ReadAllText(programPath));
+        Assert.Equal("{}", File.ReadAllText(appSettingsPath));
     }
 
     // identityMinimalHostingChanges.json does not exist for net10.0+; only net8.0 uses it.

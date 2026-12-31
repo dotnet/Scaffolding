@@ -22,6 +22,7 @@ internal class AspNetOptions
     public ScaffolderOption<string> DatabaseProvider { get; }
     public ScaffolderOption<string> DatabaseProviderRequired { get; }
     public ScaffolderOption<string> IdentityDbProviderRequired { get; }
+    public ScaffolderOption<bool> CreateInitialMigration { get; }
     public ScaffolderOption<string> DataContextClass { get; }
     public ScaffolderOption<string> DataContextClassRequired { get; }
     public ScaffolderOption<bool> OpenApi { get; }
@@ -134,6 +135,13 @@ internal class AspNetOptions
             Required = true,
             PickerType = InteractivePickerType.CustomPicker,
             CustomPickerValues = [.. AspNetDbContextHelper.IdentityDbContextTypeDefaults.Keys]
+        };
+
+        CreateInitialMigration = new ScaffolderOption<bool>
+        {
+            DisplayName = AspnetStrings.Options.CreateInitialMigration.DisplayName,
+            CliOption = Constants.CliOptions.CreateInitialMigrationOption,
+            Description = AspnetStrings.Options.CreateInitialMigration.Description
         };
 
         DataContextClass = new ScaffolderOption<string>

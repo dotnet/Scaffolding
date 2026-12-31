@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
+using Newtonsoft.Json;
 
 namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
 {
@@ -40,6 +42,10 @@ namespace Microsoft.DotNet.Scaffolding.Shared.ProjectModel
 
         /// <inheritdoc/>
         public string PackagesDirectory { get; set; }
+
+        [JsonInclude]
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        internal string ProjectAssetsFile { get; set; }
 
         /// <inheritdoc/>
         public string Platform { get; set; }

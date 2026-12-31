@@ -119,10 +119,10 @@ namespace Microsoft.VisualStudio.Web.CodeGeneration.Core.FunctionalTest
             var publishOutput = Path.Combine(buildOutput, "publish");
             await RunDotNetAsync(directory, "build", "--no-restore");
             var generatorOutput = await RunDotNetAsync(directory, Path.Combine(toolOutput, "dotnet-aspnet-codegenerator.dll"),
-                "-c", "Debug", "controller", "--controllerName", "GeneratedController", "--relativeFolderPath", "Controllers", "--no-build");
-            var controller = Path.Combine(directory, "Controllers", "GeneratedController.cs");
-            Assert.True(File.Exists(controller), $"Scaffolding must generate the controller source file in {directory}:\n{generatorOutput}");
-            Assert.Contains("class GeneratedController", File.ReadAllText(controller));
+                "-c", "Debug", "area", "GeneratedArea", "--no-build");
+            var readme = Path.Combine(directory, "ScaffoldingReadMe.txt");
+            Assert.True(File.Exists(readme), $"Scaffolding must render the Area README from the NuGet package's template in {directory}:\n{generatorOutput}");
+            Assert.True(Directory.Exists(Path.Combine(directory, "Areas", "GeneratedArea", "Controllers")));
             using (var assets = System.Text.Json.JsonDocument.Parse(File.ReadAllText(
                 Path.Combine(directory, assetsPath ?? Path.Combine("obj", "project.assets.json")))))
             {

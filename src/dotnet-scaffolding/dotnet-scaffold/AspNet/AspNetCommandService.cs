@@ -30,6 +30,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                 typeof(AddAspNetConnectionStringStep),
                 typeof(AddDbSetToExistingContextStep),
                 typeof(AddFileStep),
+                typeof(CreateIdentityMigrationStep),
                 typeof(IgniteUIBlazorGuidanceStep),
                 typeof(IgniteUICodeModificationStep),
                 typeof(AddRazorImportsStep),
@@ -367,7 +368,7 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                 .WithDescription(AspnetStrings.Identity.Description)
                 .WithExample(AspnetStrings.Identity.IdentityExample1, AspnetStrings.Identity.IdentityExample1Description)
                 .WithExample(AspnetStrings.Identity.IdentityExample2, AspnetStrings.Identity.IdentityExample2Description)
-                .WithOptions([options.Project, options.DataContextClassRequired, options.IdentityDbProviderRequired, options.Overwrite, options.Prerelease])
+                .WithOptions([options.Project, options.DataContextClassRequired, options.IdentityDbProviderRequired, options.Overwrite, options.Prerelease, options.CreateInitialMigration])
                 .WithStep<ValidateIdentityStep>(config =>
                 {
                     var step = config.Step;
@@ -377,12 +378,15 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet
                     step.DatabaseProvider = context.GetOptionResult(options.IdentityDbProviderRequired);
                     step.Prerelease = context.GetOptionResult(options.Prerelease);
                     step.Overwrite = context.GetOptionResult(options.Overwrite);
+                    step.CreateInitialMigration = context.GetOptionResult(options.CreateInitialMigration);
                 })
                 .WithIdentityAddPackagesStep()
                 .WithIdentityDbContextStep()
                 .WithAspNetConnectionStringStep()
                 .WithIdentityTextTemplatingStep()
-                .WithIdentityCodeChangeStep();
+                .WithIdentityCodeChangeStep()
+                .WithStep<CreateIdentityMigrationStep>(config =>
+                    config.Step.SkipStep = !config.Context.GetOptionResult(options.CreateInitialMigration));
 
             _builder.AddScaffolder(ScaffolderCatagory.AspNet, AspnetStrings.EntraId.Name)
                     .WithDisplayName(AspnetStrings.EntraId.DisplayName)

@@ -264,6 +264,12 @@ namespace Microsoft.DotNet.Tools.Scaffold.AspNet.Commands
                 internal const string Description = "Overwrite existing Identity files or managed configuration values. Use --overwrite to enable, omit the flag to preserve existing content (default: false).";
             }
 
+            internal static class CreateInitialMigration
+            {
+                internal const string DisplayName = "Create initial Identity migration (true/false)";
+                internal const string Description = "Generate an initial EF Core migration for a new Identity DbContext. Requires dotnet-ef. Does not apply the migration to the database.";
+            }
+
             internal static class Username
             {
                 internal const string DisplayName = "Select username";

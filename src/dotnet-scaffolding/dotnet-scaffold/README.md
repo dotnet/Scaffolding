@@ -50,6 +50,46 @@ Interactive ASP.NET and Aspire failures include logged errors along with the
 command exit code. A failed operation may have already modified the project;
 review those changes before retrying.
 
+### Initial Identity migration
+
+This option applies only to the modern `dotnet scaffold aspnet identity`
+command. It provides partial support for
+[dotnet/Scaffolding#739](https://github.com/dotnet/Scaffolding/issues/739);
+it does not change legacy `dotnet aspnet-codegenerator identity`, the Visual
+Studio Identity wizard, or `blazor-identity`. Those experiences remain outside
+this change, so this feature alone should not be used to close the issue.
+
+By default, `dotnet scaffold aspnet identity` does not create EF Core
+migrations. To generate the initial migration when scaffolding a **new**
+Identity `DbContext`, use `--create-initial-migration`:
+
+```powershell
+$project = (Resolve-Path .\MyWebApp\MyWebApp.csproj).Path
+dotnet scaffold aspnet identity --project $project --dataContext ApplicationDbContext --dbProvider sqlite-efcore --create-initial-migration
+```
+
+Install or restore `dotnet-ef` for the project first, using a version
+compatible with the project's EF Core packages. Create a local tool manifest
+with `dotnet new tool-manifest` if one does not already exist. For example,
+for a .NET 10 project with EF Core 10, use
+`dotnet tool install dotnet-ef --version "10.0.*"` from the project directory.
+
+The scaffolder writes `CreateIdentitySchema` and the model snapshot to
+`Data/Migrations`. It does not apply the migration. Review the generated
+files before running `dotnet ef database update`. If the selected context
+already exists, omit the flag and manage that context's migrations separately,
+even when using `--overwrite`.
+
+The scaffolder checks that `dotnet ef` is available before writing Identity
+source files. This check can still restore project dependencies and write
+build metadata; it does not guarantee an untouched project directory.
+EF Core must be able to create the context at design time. For a project
+without `appsettings.json`, provide the context's connection string through
+the project's configuration before generating the migration.
+If migration generation fails after scaffolding, generated Identity files are
+not rolled back. Fix the reported EF error and run the
+`dotnet ef migrations add` command shown in the output.
+
 ### Empty MVC Razor views
 
 For .NET 8, 9, 10 and 11 projects, `razorview-empty` can place a view under a

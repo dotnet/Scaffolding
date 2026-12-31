@@ -56,6 +56,7 @@ internal class ValidateIdentityStep : ScaffoldStep
     /// Name of the DbContext class.
     /// </summary>
     public string? DataContext { get; set; }
+    public bool CreateInitialMigration { get; set; }
 
     /// <summary>
     /// Constructor for ValidateIdentityStep.
@@ -245,6 +246,27 @@ internal class ValidateIdentityStep : ScaffoldStep
         if (!string.IsNullOrEmpty(dbContextClassName) && !string.IsNullOrEmpty(settings.DatabaseProvider))
         {
             var dbContextClassSymbol = allClasses.FirstOrDefault(x => x.Name.Equals(dbContextClassName, StringComparison.OrdinalIgnoreCase));
+            if (CreateInitialMigration)
+            {
+                if (dbContextClassSymbol is not null)
+                {
+                    _logger.LogError(
+                        "{Option} requires a new Identity DbContext. '{ContextName}' already exists. Omit the option to scaffold without generating a migration.",
+                        AspNetConstants.CliOptions.CreateInitialMigrationOption, dbContextClassName);
+                    return null;
+                }
+
+                var efRunner = DotnetCliRunner.CreateDotNet("ef", ["--version"]);
+                efRunner._psi.WorkingDirectory = projectDirectory;
+                if (efRunner.ExecuteAndCaptureOutput(out var efOutput, out var efError) != 0)
+                {
+                    _logger.LogError(
+                        "Unable to run 'dotnet ef' in '{ProjectDirectory}'. Install or restore dotnet-ef with a version compatible with the project's EF Core packages, then retry.\n{Output}\n{Error}",
+                        projectDirectory, efOutput, efError);
+                    return null;
+                }
+            }
+
             dbContextInfo = ClassAnalyzers.GetIdentityDbContextInfo(settings.Project, dbContextClassSymbol, dbContextClassName, settings.DatabaseProvider);
             dbContextInfo.EfScenario = true;
         }
